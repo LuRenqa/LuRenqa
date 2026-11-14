@@ -1,6 +1,6 @@
 # DSH AI娘集中营（dsh-ai-widget-hub）
 
-> v0.4.9 · 音效设置：新增 25/50/75/100% 音量快捷档位（点击即试听）、音量数值同步；音效窗口按钮/开关圆角化；音量播放仍走 WPF MediaPlayer（WMP COM 在本机不播放已回退）。
+> v0.4.10 · 音效：在 MediaOpened 后再设置一次音量、IsMuted=false，并写音量日志便于定位「50% 以下无声」。
 
 DeepSeek Harness（DSH）Web 界面左侧栏的一个入口：**「AI娘」**。
 打开后是一页卡片式的「AI娘挂件中心」，把 **9 只显示余额的桌宠挂件**（AI娘，含 MIMO娘）列成卡片，
@@ -68,6 +68,11 @@ MIMO娘只切换形态、不额外放大。
 | 运行期诊断 | 无 | `$DSH_HOME/dsh-ai-widget-hub.runtime.json` |
 | 包体积 | 很小（只含面板与图标） | 约 76 MiB（内嵌 9 只挂件运行时） |
 | 并存风险 | 无 | **不能**与 8 个独立包同时安装（`/dsh-*` 路由重复注册；MIMO娘无独立包） |
+
+## v0.4.10 音效诊断
+
+> - MediaPlayer 在 `MediaOpened` 事件里再次设置 Volume，并强制 `IsMuted=false`（部分机器上 Open 后会重置音量）；
+> - 每次播放写入日志：`<DSH_HOME>/dsh-ai-widget-hub.desktop.pos.json.snd.log`，记录 raw/eff 音量与文件名，便于确认 25%/50%/100% 实际传入值。
 
 ## v0.4.9 修复（音效）
 

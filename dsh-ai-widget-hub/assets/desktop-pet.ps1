@@ -106,20 +106,28 @@ function Format-Money($value, [string]$currency) {
 
 function Play-Sound($st, [string]$path) {
   try {
-    if (-not $st.Prefs.soundOn) { return }
+    if (-not $st.Prefs.soundOn) {
+      try { Add-Content -LiteralPath ($PosFile + '.snd.log') -Value ((Get-Date -Format 'HH:mm:ss') + ' skip soundOn=false ' + (Split-Path -Leaf $path)) -Encoding UTF8 } catch {}
+      return
+    }
     if ([string]::IsNullOrWhiteSpace($path)) { return }
     if (-not (Test-Path -LiteralPath $path)) { return }
     $rawVol = [math]::Max(0, [math]::Min(1, [double]$st.Prefs.volume))
     $effVol = [math]::Pow($rawVol, 0.6)
     if ($rawVol -gt 0 -and $effVol -lt 0.06) { $effVol = 0.06 }
     $player = New-Object System.Windows.Media.MediaPlayer
+    $state = @{ vol = $effVol }
+    $player.add_MediaOpened({ param($sender, $e) try { $sender.IsMuted = $false; $sender.Volume = $state.vol } catch {} }.GetNewClosure())
     $player.Open((New-Object System.Uri($path)))
     $player.Volume = $effVol
     $player.Play()
     $player.Volume = $effVol
     [void]$script:Players.Add($player)
     if ($script:Players.Count -gt 12) { $script:Players.RemoveAt(0) }
-  } catch {}
+    try { Add-Content -LiteralPath ($PosFile + '.snd.log') -Value ((Get-Date -Format 'HH:mm:ss') + ' play raw=' + $rawVol + ' eff=' + $effVol + ' ' + (Split-Path -Leaf $path)) -Encoding UTF8 } catch {}
+  } catch {
+    try { Add-Content -LiteralPath ($PosFile + '.snd.log') -Value ((Get-Date -Format 'HH:mm:ss') + ' error ' + $_.Exception.Message) -Encoding UTF8 } catch {}
+  }
 }
 
 function Bounce($st) {
