@@ -13726,6 +13726,23 @@ function refresh(manual) {
         state.usageLabel = data.usageLabel || '本地估算'
         if (data.stale) state.usageLabel += ' · 余额未刷新'
         state.isPeak = !!data.isPeak
+        // v0.4.3：把余额/峰谷/今日消耗转给桌面助手（助手只读 Host 配置，不做鉴权）
+        try {
+          fetch('/dsh-ai-hub/pet-data', {
+            method: 'POST', credentials: 'same-origin', cache: 'no-store',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pets: { 'gptniang': {
+              ok: true,
+              balance: isFinite(nb) ? nb : null,
+              currency: nc,
+              isPeak: !!data.isPeak,
+              peakNextChangeAt: (typeof data.peakNextChangeAt === 'number') ? data.peakNextChangeAt : null,
+              todayUsage: (typeof state.todayUsage === 'number') ? state.todayUsage : null,
+              todayUsageCurrency: state.todayUsageCurrency || nc,
+              usageLabel: state.usageLabel || ''
+            } } })
+          }).catch(function () {})
+        } catch (err) {}
         state.peakNextChangeAt = isFinite(Number(data.peakNextChangeAt)) ? Number(data.peakNextChangeAt) : null
         state.peakHolidays = Array.isArray(data.peakHolidays) ? data.peakHolidays : null
         checkUsageAlerts(nb, state.todayUsage)

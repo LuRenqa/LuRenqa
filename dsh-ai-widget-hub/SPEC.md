@@ -65,6 +65,8 @@
     冷却内该挂件忽略新点击；计时变量在各自 script 内，互不影响。
 18. **v0.2.13**：Client 面板按 `widgets.enabled === true` 统计数量，`enabledCount >= 4` 时在 header 渲染
     `.dshaihub-memwarn` 警告条（「开启过多AI娘可能引起卡顿，请合理规划内存。」）。
+34. **v0.4.3**：① 9 只 widget client 在余额成功后直接 POST `/dsh-ai-hub/pet-data`；② `New-RoundButton` 圆角按钮，
+    菜单 20→14、☰ 14→10；③ `Position-Menu` 统一菜单位置并在 MouseMove 中跟随拖动。
 33. **v0.4.2**：① 菜单定位改为紧贴角色 + WorkArea 夹取；② ☰ 菜单在 MouseDown 打开并 Activate；
     ③ 气泡在 MouseDown 先显示（JustShowedInfo 控制第二次点击收起）；④ Client 轮询 last-turn → POST /dsh-ai-hub/pet-event，
     Host 写 pet.event，助手 Sync-Config 检测新 event 后 Show-Info 8s。

@@ -19511,6 +19511,23 @@ function refresh(manual) {
         state.usageLabel = data.usageLabel || '本地估算'
         if (data.stale) state.usageLabel += ' · 余额未刷新'
         state.isPeak = !!data.isPeak
+        // v0.4.3：把余额/峰谷/今日消耗转给桌面助手（助手只读 Host 配置，不做鉴权）
+        try {
+          fetch('/dsh-ai-hub/pet-data', {
+            method: 'POST', credentials: 'same-origin', cache: 'no-store',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pets: { 'kimi': {
+              ok: true,
+              balance: isFinite(nb) ? nb : null,
+              currency: nc,
+              isPeak: !!data.isPeak,
+              peakNextChangeAt: (typeof data.peakNextChangeAt === 'number') ? data.peakNextChangeAt : null,
+              todayUsage: (typeof state.todayUsage === 'number') ? state.todayUsage : null,
+              todayUsageCurrency: state.todayUsageCurrency || nc,
+              usageLabel: state.usageLabel || ''
+            } } })
+          }).catch(function () {})
+        } catch (err) {}
   // v790（用户要求）：菜单底部那行版本小字（宿主下发 versionLabel；老宿主没有就退回 version）
   // v794：宿主现在**成功失败都带** versionLabel ⇒ 余额失败也不会让版号空着
   setVersionLabel(data.versionLabel || data.version)

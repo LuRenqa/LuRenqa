@@ -240,6 +240,41 @@ function Apply-PetLayout($st) {
   } catch {}
 }
 
+function New-RoundButton([string]$text, [string]$bg, [string]$fg, [double]$height, [double]$radius) {
+  $b = New-Object System.Windows.Controls.Border
+  $b.CornerRadius = New-Object System.Windows.CornerRadius($radius)
+  $b.Background = New-Brush $bg 1
+  $b.Height = $height
+  $b.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Stretch
+  $b.Margin = New-Object System.Windows.Thickness(0, 8, 0, 0)
+  $b.Cursor = [System.Windows.Input.Cursors]::Hand
+  $tb = New-Object System.Windows.Controls.TextBlock
+  $tb.Text = $text
+  $tb.FontSize = 12
+  $tb.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Center
+  $tb.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+  $tb.Foreground = New-Brush $fg 1
+  $b.Child = $tb
+  return $b
+}
+
+function Position-Menu($st) {
+  try {
+    if (-not $st.MenuWin) { return }
+    $wa = [System.Windows.SystemParameters]::WorkArea
+    $w = [double]$st.MenuWin.Width
+    $h = [double]$st.MenuWin.Height
+    $left = [double]($st.Win.Left - $w - 10)
+    if ($left -lt $wa.Left) { $left = [double]($st.Win.Left + $st.Win.Width + 10) }
+    if (($left + $w) -gt $wa.Right) { $left = [double]($wa.Right - $w) }
+    $top = [double]($st.Win.Top + $st.Win.Height - $h - 10)
+    if ($top -lt $wa.Top) { $top = [double]$wa.Top }
+    if (($top + $h) -gt $wa.Bottom) { $top = [double]($wa.Bottom - $h) }
+    $st.MenuWin.Left = $left
+    $st.MenuWin.Top = $top
+  } catch {}
+}
+
 function Open-Menu($st) {
   try {
     if ($st.MenuWin) { try { $st.MenuWin.Close() } catch {}; $st.MenuWin = $null; return }
@@ -252,10 +287,10 @@ function Open-Menu($st) {
     $win.Topmost = $true
     $win.ResizeMode = [System.Windows.ResizeMode]::NoResize
     $win.Width = 340
-    $win.Height = 470
+    $win.Height = 500
 
     $border = New-Object System.Windows.Controls.Border
-    $border.CornerRadius = New-Object System.Windows.CornerRadius(20)
+    $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
     $border.Background = New-Brush '#fbfaff' 0.98
     $border.BorderThickness = New-Object System.Windows.Thickness(1.5)
     $border.BorderBrush = New-Brush $accent 0.9
@@ -344,16 +379,11 @@ function Open-Menu($st) {
     [void]$stack.Children.Add($tsRow)
     $st.TsVal = $tsVal
 
-    $btnForm = New-Object System.Windows.Controls.Button
+    $formText = '状态切换：状态1'
+    if ($st.Prefs.form2) { $formText = '状态切换：状态2' }
+    $btnForm = New-RoundButton $formText $accent '#ffffff' 30 10
     $btnForm.Tag = $st
-    if ($st.Prefs.form2) { $btnForm.Content = '状态切换：状态2' } else { $btnForm.Content = '状态切换：状态1' }
-    $btnForm.FontSize = 12
-    $btnForm.Height = 30
-    $btnForm.Margin = New-Object System.Windows.Thickness(0, 12, 0, 0)
-    $btnForm.Background = New-Brush $accent 1
-    $btnForm.Foreground = [System.Windows.Media.Brushes]::White
-    $btnForm.BorderThickness = New-Object System.Windows.Thickness(0)
-    $btnForm.add_Click({
+    $btnForm.add_MouseLeftButtonUp({
       param($sender, $e)
       try {
         $s2 = $sender.Tag
@@ -364,68 +394,40 @@ function Open-Menu($st) {
         Apply-PetLayout $s2
         Bounce $s2
         Save-Prefs
-        if ($s2.Prefs.form2) { $sender.Content = '状态切换：状态2' } else { $sender.Content = '状态切换：状态1' }
+        if ($s2.Prefs.form2) { $sender.Child.Text = '状态切换：状态2' } else { $sender.Child.Text = '状态切换：状态1' }
+        $e.Handled = $true
       } catch {}
     })
     [void]$stack.Children.Add($btnForm)
 
-    $btnBook = New-Object System.Windows.Controls.Button
-    $btnBook.Content = '记账（余额 / 今日消耗）'
-    $btnBook.FontSize = 12
-    $btnBook.Height = 30
-    $btnBook.Margin = New-Object System.Windows.Thickness(0, 8, 0, 0)
+    $btnBook = New-RoundButton '记账（余额 / 今日消耗）' '#eef0f7' '#2a2140' 30 10
     $btnBook.Tag = $st
-    $btnBook.add_Click({ param($sender, $e) try { Open-Accounting $sender.Tag } catch {} })
+    $btnBook.add_MouseLeftButtonUp({ param($sender, $e) try { Open-Accounting $sender.Tag; $e.Handled = $true } catch {} })
     [void]$stack.Children.Add($btnBook)
 
-    $btnSound = New-Object System.Windows.Controls.Button
-    $btnSound.Content = '音效设置'
-    $btnSound.FontSize = 12
-    $btnSound.Height = 30
-    $btnSound.Margin = New-Object System.Windows.Thickness(0, 8, 0, 0)
+    $btnSound = New-RoundButton '音效设置' '#eef0f7' '#2a2140' 30 10
     $btnSound.Tag = $st
-    $btnSound.add_Click({ param($sender, $e) try { Open-SoundMenu $sender.Tag } catch {} })
+    $btnSound.add_MouseLeftButtonUp({ param($sender, $e) try { Open-SoundMenu $sender.Tag; $e.Handled = $true } catch {} })
     [void]$stack.Children.Add($btnSound)
 
-    $btnVoice = New-Object System.Windows.Controls.Button
-    $btnVoice.Content = '语音（即将推出）'
-    $btnVoice.FontSize = 12
-    $btnVoice.Height = 28
-    $btnVoice.Margin = New-Object System.Windows.Thickness(0, 8, 0, 0)
-    $btnVoice.IsEnabled = $false
+    $btnVoice = New-RoundButton '语音（即将推出）' '#f2f3f7' '#9a96a8' 28 10
+    $btnVoice.Opacity = 0.75
     [void]$stack.Children.Add($btnVoice)
 
-    $btnMutter = New-Object System.Windows.Controls.Button
-    $btnMutter.Content = '碎碎念（即将推出）'
-    $btnMutter.FontSize = 12
-    $btnMutter.Height = 28
-    $btnMutter.Margin = New-Object System.Windows.Thickness(0, 4, 0, 0)
-    $btnMutter.IsEnabled = $false
+    $btnMutter = New-RoundButton '碎碎念（即将推出）' '#f2f3f7' '#9a96a8' 28 10
+    $btnMutter.Opacity = 0.75
     [void]$stack.Children.Add($btnMutter)
 
-    $btnClose = New-Object System.Windows.Controls.Button
-    $btnClose.Content = '关闭菜单'
-    $btnClose.FontSize = 12
-    $btnClose.Height = 28
-    $btnClose.Margin = New-Object System.Windows.Thickness(0, 10, 0, 0)
+    $btnClose = New-RoundButton '关闭菜单' '#eef0f7' '#2a2140' 28 10
     $btnClose.Tag = $st
-    $btnClose.add_Click({ param($sender, $e) try { $s2 = $sender.Tag; if ($s2.MenuWin) { $s2.MenuWin.Close() }; $s2.MenuWin = $null } catch {} })
+    $btnClose.add_MouseLeftButtonUp({ param($sender, $e) try { $s2 = $sender.Tag; if ($s2.MenuWin) { $s2.MenuWin.Close() }; $s2.MenuWin = $null; $e.Handled = $true } catch {} })
     [void]$stack.Children.Add($btnClose)
 
     $st.MenuWin = $win
-    $waM = [System.Windows.SystemParameters]::WorkArea
-    $mw = [double]$win.Width
-    $mh = [double]$win.Height
-    $leftM = [double]($st.Win.Left - $mw - 10)
-    if ($leftM -lt $waM.Left) { $leftM = [double]($st.Win.Left + $st.Win.Width + 10) }
-    if (($leftM + $mw) -gt $waM.Right) { $leftM = [double]($waM.Right - $mw) }
-    $topM = [double]($st.Win.Top + $st.Win.Height - $mh - 10)
-    if ($topM -lt $waM.Top) { $topM = [double]$waM.Top }
-    if (($topM + $mh) -gt $waM.Bottom) { $topM = [double]($waM.Bottom - $mh) }
-    $win.Left = $leftM
-    $win.Top = $topM
+    Position-Menu $st
     $win.Show()
     try { $win.Activate() } catch {}
+
   } catch {}
 }
 
@@ -454,7 +456,7 @@ function Open-Accounting($st) {
     $win.Width = 330
     $win.Height = 260
     $border = New-Object System.Windows.Controls.Border
-    $border.CornerRadius = New-Object System.Windows.CornerRadius(20)
+    $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
     $border.Background = New-Brush '#fbfaff' 0.98
     $border.BorderThickness = New-Object System.Windows.Thickness(1.5)
     $border.BorderBrush = New-Brush ([string]$st.Cfg.accent) 0.9
@@ -484,7 +486,7 @@ function Open-SoundMenu($st) {
     $win.Width = 300
     $win.Height = 230
     $border = New-Object System.Windows.Controls.Border
-    $border.CornerRadius = New-Object System.Windows.CornerRadius(20)
+    $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
     $border.Background = New-Brush '#fbfaff' 0.98
     $border.BorderThickness = New-Object System.Windows.Thickness(1.5)
     $border.BorderBrush = New-Brush ([string]$st.Cfg.accent) 0.9
@@ -616,7 +618,7 @@ function New-Pet($cfg) {
   [void]$grid.Children.Add($img)
 
   $info = New-Object System.Windows.Controls.Border
-  $info.CornerRadius = New-Object System.Windows.CornerRadius(20)
+  $info.CornerRadius = New-Object System.Windows.CornerRadius(14)
   $info.Background = New-Brush '#fffdf7' 0.97
   $info.BorderThickness = New-Object System.Windows.Thickness(2)
   $info.BorderBrush = New-Brush ([string]$cfg.accent) 1
@@ -724,6 +726,7 @@ function New-Pet($cfg) {
         if ($nt -gt ($wa.Bottom - $sender.Height)) { $nt = $wa.Bottom - $sender.Height }
         $sender.Left = $nl
         $sender.Top = $nt
+        if ($s2.MenuWin) { Position-Menu $s2 }
       }
     } catch {}
   })
@@ -753,7 +756,7 @@ function New-Pet($cfg) {
   })
 
   $gear = New-Object System.Windows.Controls.Border
-  $gear.CornerRadius = New-Object System.Windows.CornerRadius(20)
+  $gear.CornerRadius = New-Object System.Windows.CornerRadius(10)
   $gear.Background = New-Brush ([string]$cfg.accent) 0.92
   $gear.Padding = New-Object System.Windows.Thickness(9, 3, 9, 3)
   $gear.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Left
