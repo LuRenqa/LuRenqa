@@ -401,6 +401,7 @@ function Open-Menu($st) {
     [void]$sizeRow.Children.Add($sizeMinus)
     [void]$sizeRow.Children.Add($sizePlus)
     [void]$stack.Children.Add($sizeRow)
+    $st.SizeVal = $sizeVal
 
 
     $lbl2 = New-Object System.Windows.Controls.TextBlock
@@ -448,6 +449,7 @@ function Open-Menu($st) {
     [void]$tsRow.Children.Add($tsMinus)
     [void]$tsRow.Children.Add($tsPlus)
     [void]$stack.Children.Add($tsRow)
+    $st.TsVal = $tsVal
 
 
     $formText = '状态切换：状态1'
@@ -525,7 +527,7 @@ function Open-Accounting($st) {
     $win.ShowInTaskbar = $false
     $win.Topmost = $true
     $win.Width = 330
-    $win.Height = 260
+    $win.Height = 320
     $border = New-Object System.Windows.Controls.Border
     $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
     $border.Background = New-Brush '#fbfaff' 0.98
@@ -537,12 +539,19 @@ function Open-Accounting($st) {
     $tb.FontSize = 12.5
     $tb.Foreground = New-Brush '#2a2140' 1
     $tb.TextWrapping = [System.Windows.TextWrapping]::Wrap
-    $border.Child = $tb
+    $stackA = New-Object System.Windows.Controls.StackPanel
+    [void]$stackA.Children.Add($tb)
+    $btnCloseA = New-RoundButton '关闭' '#eef0f7' '#2a2140' 28 10
+    $btnCloseA.Tag = $win
+    $btnCloseA.add_MouseLeftButtonUp({ param($sender, $e) try { $sender.Tag.Close(); $e.Handled = $true } catch {} })
+    [void]$stackA.Children.Add($btnCloseA)
+    $border.Child = $stackA
     $win.Content = $border
     $win.Left = [double]($st.Win.Left - 340)
     if ($win.Left -lt 0) { $win.Left = [double]($st.Win.Left + $st.Win.Width + 8) }
     $win.Top = [double]$st.Win.Top
     $win.Show()
+    try { $win.Activate() } catch {}
   } catch {}
 }
 

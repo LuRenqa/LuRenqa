@@ -65,6 +65,7 @@
     冷却内该挂件忽略新点击；计时变量在各自 script 内，互不影响。
 18. **v0.2.13**：Client 面板按 `widgets.enabled === true` 统计数量，`enabledCount >= 4` 时在 header 渲染
     `.dshaihub-memwarn` 警告条（「开启过多AI娘可能引起卡顿，请合理规划内存。」）。
+36. **v0.4.5**：① 记账窗口加「关闭」按钮并 Activate；② 补 $st.SizeVal / $st.TsVal 引用，滑杆与 ± 后数值同步。
 35. **v0.4.4**：① 滑杆改 1–20 档（Size-Level/Level-Size、Text-Level/Level-Text）并加 New-StepButton +/−；
     ② ☰ 按钮移到角色左下角，菜单间距缩小；③ 气泡宽度 0.72×角色、字号 15×、内边距加大；
     ④ 峰谷文案改剩余时间，峰时红/谷时绿。
