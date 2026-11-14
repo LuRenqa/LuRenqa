@@ -168,17 +168,20 @@ function Fetch-PetData($st) {
 
 function Peak-Text($st) {
   try {
+    $isPeak = ($st.Data.isPeak -eq $true)
     $txt = '谷时'
-    if ($st.Data.isPeak) { $txt = '峰时' }
+    if ($isPeak) { $txt = '峰时' }
     $at = [double]$st.Data.peakAt
-    if ($at -gt 0) {
-      $dt = [DateTimeOffset]::FromUnixTimeSeconds([long]$at).ToLocalTime()
-      $txt = $txt + ' · ' + $dt.ToString('HH:mm') + '切换'
-    }
-    return $txt
+    if ($at -le 0) { return $txt + ' · 剩余 —' }
+    $remain = [long]($at - [DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+    if ($remain -lt 0) { $remain = 0 }
+    $h = [int][math]::Floor($remain / 3600)
+    $m = [int][math]::Floor(($remain % 3600) / 60)
+    if ($h -gt 0) { return $txt + ' · 剩余 ' + $h + ' 小时 ' + $m + ' 分' }
+    if ($m -gt 0) { return $txt + ' · 剩余 ' + $m + ' 分' }
+    return $txt + ' · 剩余 ' + $remain + ' 秒'
   } catch { return '—' }
 }
-
 function Update-PetInfo($st) {
   try {
     if ($null -eq $st.TxtBalance) { return }
@@ -191,6 +194,11 @@ function Update-PetInfo($st) {
       $st.TxtBalance.Text = '余额 —'
     }
     $st.TxtPeak.Text = '峰谷 ' + (Peak-Text $st)
+    if ($st.Data.isPeak -eq $true) {
+      $st.TxtPeak.Foreground = New-Brush '#e04545' 1
+    } else {
+      $st.TxtPeak.Foreground = New-Brush '#2fa36b' 1
+    }
     if ($null -ne $data.today) {
       $cur = [string]$data.todayCurrency
       if ([string]::IsNullOrWhiteSpace($cur)) { $cur = [string]$data.currency }
@@ -209,10 +217,10 @@ function Apply-PetLayout($st) {
     $ts = [double]$st.Prefs.textScale
     if ($ts -lt 0.7) { $ts = 0.7 }
     if ($ts -gt 2.0) { $ts = 2.0 }
-    $font = [math]::Round(13.0 * $ts, 1)
+    $font = [math]::Round(15.0 * $ts, 1)
     $lineH = [math]::Round($font * 1.5, 1)
-    $infoH = [math]::Round(4 * $lineH + 24, 1)
-    $infoW = [math]::Round([math]::Max($size * 0.95, 190 * $ts), 1)
+    $infoH = [math]::Round(4 * $lineH + 34, 1)
+    $infoW = [math]::Round([math]::Max($size * 0.72, 175 * $ts), 1)
     $w = [math]::Round([math]::Max($infoW + 16, $size * 1.12), 1)
     $h = [math]::Round($size + $infoH + 14, 1)
 
@@ -221,6 +229,7 @@ function Apply-PetLayout($st) {
     $st.Win.Width = $w
     $st.Win.Height = $h
     $st.InfoBorder.Width = $infoW
+    $st.InfoBorder.Padding = New-Object System.Windows.Thickness(10, 10, 10, 10)
     try {
       $waL = [System.Windows.SystemParameters]::WorkArea
       $l2 = [double]$st.Win.Left
@@ -238,6 +247,46 @@ function Apply-PetLayout($st) {
     $st.TxtToday.FontSize = [math]::Max(9, $font - 1.5)
     $st.Size = $size
   } catch {}
+}
+
+function Size-Level([double]$size) {
+  $l = [int][math]::Round((($size - 140) / 31))
+  if ($l -lt 1) { $l = 1 }
+  if ($l -gt 20) { $l = 20 }
+  return $l
+}
+function Level-Size([int]$level) {
+  if ($level -lt 1) { $level = 1 }
+  if ($level -gt 20) { $level = 20 }
+  return [double](140 + $level * 31)
+}
+function Text-Level([double]$ts) {
+  $l = [int][math]::Round((($ts - 0.7) / 0.0684)) + 1
+  if ($l -lt 1) { $l = 1 }
+  if ($l -gt 20) { $l = 20 }
+  return $l
+}
+function Level-Text([int]$level) {
+  if ($level -lt 1) { $level = 1 }
+  if ($level -gt 20) { $level = 20 }
+  return [double](0.7 + ($level - 1) * 0.0684)
+}
+function New-StepButton([string]$text) {
+  $b = New-Object System.Windows.Controls.Border
+  $b.CornerRadius = New-Object System.Windows.CornerRadius(8)
+  $b.Background = New-Brush '#eef0f7' 1
+  $b.Width = 28
+  $b.Height = 24
+  $b.Cursor = [System.Windows.Input.Cursors]::Hand
+  $b.Margin = New-Object System.Windows.Thickness(5, 0, 0, 0)
+  $tb = New-Object System.Windows.Controls.TextBlock
+  $tb.Text = $text
+  $tb.FontSize = 14
+  $tb.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Center
+  $tb.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+  $tb.Foreground = New-Brush '#2a2140' 1
+  $b.Child = $tb
+  return $b
 }
 
 function New-RoundButton([string]$text, [string]$bg, [string]$fg, [double]$height, [double]$radius) {
@@ -264,10 +313,10 @@ function Position-Menu($st) {
     $wa = [System.Windows.SystemParameters]::WorkArea
     $w = [double]$st.MenuWin.Width
     $h = [double]$st.MenuWin.Height
-    $left = [double]($st.Win.Left - $w - 10)
+    $left = [double]($st.Win.Left - $w - 4)
     if ($left -lt $wa.Left) { $left = [double]($st.Win.Left + $st.Win.Width + 10) }
     if (($left + $w) -gt $wa.Right) { $left = [double]($wa.Right - $w) }
-    $top = [double]($st.Win.Top + $st.Win.Height - $h - 10)
+    $top = [double]($st.Win.Top + $st.Win.Height - $h - 6)
     if ($top -lt $wa.Top) { $top = [double]$wa.Top }
     if (($top + $h) -gt $wa.Bottom) { $top = [double]($wa.Bottom - $h) }
     $st.MenuWin.Left = $left
@@ -315,33 +364,44 @@ function Open-Menu($st) {
     [void]$stack.Children.Add($lbl1)
 
     $sizeVal = New-Object System.Windows.Controls.TextBlock
-    $sizeVal.Text = [string]([int]$st.Prefs.size)
+    $sizeVal.Text = [string](Size-Level ([double]$st.Prefs.size))
     $sizeVal.FontSize = 11
     $sizeVal.Margin = New-Object System.Windows.Thickness(8, 4, 0, 0)
+    $sizeVal.MinWidth = 20
     $sizeRow = New-Object System.Windows.Controls.StackPanel
     $sizeRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
     $sizeSlider = New-Object System.Windows.Controls.Slider
-    $sizeSlider.Minimum = 120
-    $sizeSlider.Maximum = 760
-    $sizeSlider.TickFrequency = 20
-    $sizeSlider.Width = 250
-    $sizeSlider.Value = [double]$st.Prefs.size
+    $sizeSlider.Minimum = 1
+    $sizeSlider.Maximum = 20
+    $sizeSlider.TickFrequency = 1
+    $sizeSlider.IsSnapToTickEnabled = $true
+    $sizeSlider.Width = 220
+    $sizeSlider.Value = [double](Size-Level ([double]$st.Prefs.size))
     $sizeSlider.Tag = $st
     $sizeSlider.add_ValueChanged({
       param($sender, $e)
       try {
         $s2 = $sender.Tag
         if ($null -eq $s2) { return }
-        $s2.Prefs.size = [double]$sender.Value
-        if ($s2.SizeVal) { $s2.SizeVal.Text = [string]([int]$sender.Value) }
+        $lvl = [int][math]::Round([double]$sender.Value)
+        $s2.Prefs.size = Level-Size $lvl
+        if ($s2.SizeVal) { $s2.SizeVal.Text = [string]$lvl }
         Apply-PetLayout $s2
         Save-Prefs
       } catch {}
     })
+    $sizeMinus = New-StepButton '−'
+    $sizeMinus.Tag = $sizeSlider
+    $sizeMinus.add_MouseLeftButtonUp({ param($sender, $e) try { $sl = $sender.Tag; if ($sl.Value -gt $sl.Minimum) { $sl.Value = $sl.Value - 1 }; $e.Handled = $true } catch {} })
+    $sizePlus = New-StepButton '+'
+    $sizePlus.Tag = $sizeSlider
+    $sizePlus.add_MouseLeftButtonUp({ param($sender, $e) try { $sl = $sender.Tag; if ($sl.Value -lt $sl.Maximum) { $sl.Value = $sl.Value + 1 }; $e.Handled = $true } catch {} })
     [void]$sizeRow.Children.Add($sizeSlider)
     [void]$sizeRow.Children.Add($sizeVal)
+    [void]$sizeRow.Children.Add($sizeMinus)
+    [void]$sizeRow.Children.Add($sizePlus)
     [void]$stack.Children.Add($sizeRow)
-    $st.SizeVal = $sizeVal
+
 
     $lbl2 = New-Object System.Windows.Controls.TextBlock
     $lbl2.Text = '文本框大小'
@@ -351,33 +411,44 @@ function Open-Menu($st) {
     [void]$stack.Children.Add($lbl2)
 
     $tsVal = New-Object System.Windows.Controls.TextBlock
-    $tsVal.Text = [string]([math]::Round([double]$st.Prefs.textScale, 2))
+    $tsVal.Text = [string](Text-Level ([double]$st.Prefs.textScale))
     $tsVal.FontSize = 11
     $tsVal.Margin = New-Object System.Windows.Thickness(8, 4, 0, 0)
+    $tsVal.MinWidth = 20
     $tsRow = New-Object System.Windows.Controls.StackPanel
     $tsRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
     $tsSlider = New-Object System.Windows.Controls.Slider
-    $tsSlider.Minimum = 0.7
-    $tsSlider.Maximum = 2.0
-    $tsSlider.TickFrequency = 0.05
-    $tsSlider.Width = 250
-    $tsSlider.Value = [double]$st.Prefs.textScale
+    $tsSlider.Minimum = 1
+    $tsSlider.Maximum = 20
+    $tsSlider.TickFrequency = 1
+    $tsSlider.IsSnapToTickEnabled = $true
+    $tsSlider.Width = 220
+    $tsSlider.Value = [double](Text-Level ([double]$st.Prefs.textScale))
     $tsSlider.Tag = $st
     $tsSlider.add_ValueChanged({
       param($sender, $e)
       try {
         $s2 = $sender.Tag
         if ($null -eq $s2) { return }
-        $s2.Prefs.textScale = [double]$sender.Value
-        if ($s2.TsVal) { $s2.TsVal.Text = [string]([math]::Round([double]$sender.Value, 2)) }
+        $lvl = [int][math]::Round([double]$sender.Value)
+        $s2.Prefs.textScale = Level-Text $lvl
+        if ($s2.TsVal) { $s2.TsVal.Text = [string]$lvl }
         Apply-PetLayout $s2
         Save-Prefs
       } catch {}
     })
+    $tsMinus = New-StepButton '−'
+    $tsMinus.Tag = $tsSlider
+    $tsMinus.add_MouseLeftButtonUp({ param($sender, $e) try { $sl = $sender.Tag; if ($sl.Value -gt $sl.Minimum) { $sl.Value = $sl.Value - 1 }; $e.Handled = $true } catch {} })
+    $tsPlus = New-StepButton '+'
+    $tsPlus.Tag = $tsSlider
+    $tsPlus.add_MouseLeftButtonUp({ param($sender, $e) try { $sl = $sender.Tag; if ($sl.Value -lt $sl.Maximum) { $sl.Value = $sl.Value + 1 }; $e.Handled = $true } catch {} })
     [void]$tsRow.Children.Add($tsSlider)
     [void]$tsRow.Children.Add($tsVal)
+    [void]$tsRow.Children.Add($tsMinus)
+    [void]$tsRow.Children.Add($tsPlus)
     [void]$stack.Children.Add($tsRow)
-    $st.TsVal = $tsVal
+
 
     $formText = '状态切换：状态1'
     if ($st.Prefs.form2) { $formText = '状态切换：状态2' }
@@ -760,8 +831,8 @@ function New-Pet($cfg) {
   $gear.Background = New-Brush ([string]$cfg.accent) 0.92
   $gear.Padding = New-Object System.Windows.Thickness(9, 3, 9, 3)
   $gear.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Left
-  $gear.VerticalAlignment = [System.Windows.VerticalAlignment]::Top
-  $gear.Margin = New-Object System.Windows.Thickness(6, 6, 0, 0)
+  $gear.VerticalAlignment = [System.Windows.VerticalAlignment]::Bottom
+  $gear.Margin = New-Object System.Windows.Thickness(6, 0, 0, 8)
   $gear.Cursor = [System.Windows.Input.Cursors]::Hand
   $gearText = New-Object System.Windows.Controls.TextBlock
   $gearText.Text = '☰ 菜单'
