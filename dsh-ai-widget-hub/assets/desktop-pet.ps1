@@ -16,6 +16,7 @@ $script:ConfigMtime = [datetime]::MinValue
 $script:LastRecenterAt = 0
 $script:PrefsFile = $PosFile + '.prefs.json'
 $script:Prefs = @{}
+$script:Wmp = $null
 $script:App = New-Object System.Windows.Application
 $script:App.ShutdownMode = [System.Windows.ShutdownMode]::OnExplicitShutdown
 
@@ -108,13 +109,14 @@ function Play-Sound($st, [string]$path) {
     if (-not $st.Prefs.soundOn) { return }
     if ([string]::IsNullOrWhiteSpace($path)) { return }
     if (-not (Test-Path -LiteralPath $path)) { return }
-    $player = New-Object System.Windows.Media.MediaPlayer
-    $player.Open((New-Object System.Uri($path)))
     $rawVol = [math]::Max(0, [math]::Min(1, [double]$st.Prefs.volume))
     $effVol = [math]::Pow($rawVol, 0.6)
     if ($rawVol -gt 0 -and $effVol -lt 0.06) { $effVol = 0.06 }
+    $player = New-Object System.Windows.Media.MediaPlayer
+    $player.Open((New-Object System.Uri($path)))
     $player.Volume = $effVol
     $player.Play()
+    $player.Volume = $effVol
     [void]$script:Players.Add($player)
     if ($script:Players.Count -gt 12) { $script:Players.RemoveAt(0) }
   } catch {}
@@ -567,8 +569,8 @@ function Open-SoundMenu($st) {
     $win.Background = [System.Windows.Media.Brushes]::Transparent
     $win.ShowInTaskbar = $false
     $win.Topmost = $true
-    $win.Width = 300
-    $win.Height = 230
+    $win.Width = 340
+    $win.Height = 330
     $border = New-Object System.Windows.Controls.Border
     $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
     $border.Background = New-Brush '#fbfaff' 0.98
@@ -586,13 +588,31 @@ function Open-SoundMenu($st) {
     $title.Foreground = New-Brush ([string]$st.Cfg.accent) 1
     [void]$stack.Children.Add($title)
 
-    $chk = New-Object System.Windows.Controls.CheckBox
-    $chk.Content = '开启点击音效'
-    $chk.IsChecked = [bool]$st.Prefs.soundOn
+    $chk = New-Object System.Windows.Controls.Border
+    $chk.CornerRadius = New-Object System.Windows.CornerRadius(8)
+    $chk.Background = New-Brush '#eef0f7' 1
+    $chk.Padding = New-Object System.Windows.Thickness(10, 5, 10, 5)
     $chk.Margin = New-Object System.Windows.Thickness(0, 10, 0, 0)
+    $chk.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Left
+    $chk.Cursor = [System.Windows.Input.Cursors]::Hand
+    $chkText = New-Object System.Windows.Controls.TextBlock
+    $chkText.FontSize = 12
+    $chkText.Foreground = New-Brush '#2a2140' 1
+    if ($st.Prefs.soundOn) { $chkText.Text = '✅ 开启点击音效' } else { $chkText.Text = '⬜ 开启点击音效' }
+    $chk.Child = $chkText
     $chk.Tag = $st
-    $chk.add_Click({ param($sender, $e) try { $sender.Tag.Prefs.soundOn = [bool]$sender.IsChecked; Save-Prefs } catch {} })
+    $chk.add_MouseLeftButtonUp({
+      param($sender, $e)
+      try {
+        $s2 = $sender.Tag
+        $s2.Prefs.soundOn = (-not $s2.Prefs.soundOn)
+        if ($s2.Prefs.soundOn) { $sender.Child.Text = '✅ 开启点击音效' } else { $sender.Child.Text = '⬜ 开启点击音效' }
+        Save-Prefs
+        $e.Handled = $true
+      } catch {}
+    })
     [void]$stack.Children.Add($chk)
+
 
     $volLabel = New-Object System.Windows.Controls.TextBlock
     $volLabel.Text = '音量 ' + [string]([int]([double]$st.Prefs.volume * 100)) + '%'
@@ -600,11 +620,17 @@ function Open-SoundMenu($st) {
     $volLabel.Margin = New-Object System.Windows.Thickness(0, 10, 0, 2)
     [void]$stack.Children.Add($volLabel)
 
+    $volRow = New-Object System.Windows.Controls.StackPanel
+    $volRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+
     $vol = New-Object System.Windows.Controls.Slider
     $vol.Minimum = 0
     $vol.Maximum = 100
     $vol.SmallChange = 5
     $vol.LargeChange = 10
+    $vol.TickFrequency = 5
+    $vol.IsSnapToTickEnabled = $true
+    $vol.Width = 150
     $vol.Tag = $st
     $vol.Value = [math]::Max(0, [math]::Min(100, [double]$st.Prefs.volume * 100))
     $vol.add_ValueChanged({
@@ -614,18 +640,61 @@ function Open-SoundMenu($st) {
         if ($null -eq $st2) { return }
         $st2.Prefs.volume = [double]$sender.Value / 100.0
         if ($st2.VolLabel2) { $st2.VolLabel2.Text = '音量 ' + [string]([int]$sender.Value) + '%' }
+        if ($st2.VolNum) { $st2.VolNum.Text = [string]([int]$sender.Value) + '%' }
         Save-Prefs
       } catch {}
     })
     $st.VolLabel2 = $volLabel
-    [void]$stack.Children.Add($vol)
 
-    $btnTest = New-Object System.Windows.Controls.Button
-    $btnTest.Content = '试听按压音效'
-    $btnTest.Height = 28
-    $btnTest.Margin = New-Object System.Windows.Thickness(0, 10, 0, 0)
+    $volVal = New-Object System.Windows.Controls.TextBlock
+    $volVal.Text = [string]([int]([double]$st.Prefs.volume * 100)) + '%'
+    $volVal.FontSize = 11
+    $volVal.MinWidth = 38
+    $volVal.Margin = New-Object System.Windows.Thickness(6, 6, 0, 0)
+    $st.VolNum = $volVal
+
+    $volMinus = New-StepButton '−'
+    $volMinus.Tag = $vol
+    $volMinus.add_MouseLeftButtonUp({ param($sender, $e) try { $sl = $sender.Tag; if ($sl.Value -ge 5) { $sl.Value = $sl.Value - 5 }; $e.Handled = $true } catch {} })
+    $volPlus = New-StepButton '+'
+    $volPlus.Tag = $vol
+    $volPlus.add_MouseLeftButtonUp({ param($sender, $e) try { $sl = $sender.Tag; if ($sl.Value -le 95) { $sl.Value = $sl.Value + 5 }; $e.Handled = $true } catch {} })
+
+    [void]$volRow.Children.Add($vol)
+    [void]$volRow.Children.Add($volVal)
+    [void]$volRow.Children.Add($volMinus)
+    [void]$volRow.Children.Add($volPlus)
+    [void]$stack.Children.Add($volRow)
+
+    # VolumePresets: 快速档位，点一下立即生效并试听
+    $presetRow = New-Object System.Windows.Controls.StackPanel
+    $presetRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+    foreach ($pct in @(25, 50, 75, 100)) {
+      $pb = New-RoundButton ([string]$pct + '%') '#eef0f7' '#2a2140' 24 8
+      $pb.Width = 58
+      $pb.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Left
+      $pb.Margin = New-Object System.Windows.Thickness(0, 8, 6, 0)
+      $pb.Tag = @{ st = $st; pct = $pct; vol = $vol }
+      $pb.add_MouseLeftButtonUp({
+        param($sender, $e)
+        try {
+          $tag = $sender.Tag
+          $tag.st.Prefs.volume = [double]$tag.pct / 100.0
+          $tag.vol.Value = [double]$tag.pct
+          if ($tag.st.VolLabel2) { $tag.st.VolLabel2.Text = '音量 ' + [string]$tag.pct + '%' }
+          if ($tag.st.VolNum) { $tag.st.VolNum.Text = [string]$tag.pct + '%' }
+          Save-Prefs
+          Play-Sound $tag.st ([string]$tag.st.Cfg.sound1)
+          $e.Handled = $true
+        } catch {}
+      })
+      [void]$presetRow.Children.Add($pb)
+    }
+    [void]$stack.Children.Add($presetRow)
+
+    $btnTest = New-RoundButton '试听按压音效' '#eef0f7' '#2a2140' 28 10
     $btnTest.Tag = $st
-    $btnTest.add_Click({ param($sender, $e) try { Play-Sound $sender.Tag ([string]$sender.Tag.Cfg.sound1) } catch {} })
+    $btnTest.add_MouseLeftButtonUp({ param($sender, $e) try { Play-Sound $sender.Tag ([string]$sender.Tag.Cfg.sound1); $e.Handled = $true } catch {} })
     [void]$stack.Children.Add($btnTest)
 
     $btnClose = New-RoundButton '关闭' '#eef0f7' '#2a2140' 28 10

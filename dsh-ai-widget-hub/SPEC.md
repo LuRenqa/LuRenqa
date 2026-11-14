@@ -65,6 +65,8 @@
     冷却内该挂件忽略新点击；计时变量在各自 script 内，互不影响。
 18. **v0.2.13**：Client 面板按 `widgets.enabled === true` 统计数量，`enabledCount >= 4` 时在 header 渲染
     `.dshaihub-memwarn` 警告条（「开启过多AI娘可能引起卡顿，请合理规划内存。」）。
+38. **v0.4.9**：① 音效窗口加 25/50/75/100% 快捷档位（直接写 prefs + Play-Sound）；② 音量数值 VolNum 同步；
+    ③ 开关/试听/关闭/档位全部 New-RoundButton 圆角；④ 放弃 WMP COM（本机不播放），回退 MediaPlayer。
 37. **v0.4.6**：① 音效窗口关闭按钮用 Tag 关闭；② 状态切换调用 Play-Sound；③ 音量 0.6 次方感知曲线 + Play 后重设，修复低音量无声。
 36. **v0.4.5**：① 记账窗口加「关闭」按钮并 Activate；② 补 $st.SizeVal / $st.TsVal 引用，滑杆与 ± 后数值同步。
 35. **v0.4.4**：① 滑杆改 1–20 档（Size-Level/Level-Size、Text-Level/Level-Text）并加 New-StepButton +/−；
