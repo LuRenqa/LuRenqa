@@ -110,7 +110,10 @@ function Play-Sound($st, [string]$path) {
     if (-not (Test-Path -LiteralPath $path)) { return }
     $player = New-Object System.Windows.Media.MediaPlayer
     $player.Open((New-Object System.Uri($path)))
-    $player.Volume = [math]::Max(0, [math]::Min(1, [double]$st.Prefs.volume))
+    $rawVol = [math]::Max(0, [math]::Min(1, [double]$st.Prefs.volume))
+    $effVol = [math]::Pow($rawVol, 0.6)
+    if ($rawVol -gt 0 -and $effVol -lt 0.06) { $effVol = 0.06 }
+    $player.Volume = $effVol
     $player.Play()
     [void]$script:Players.Add($player)
     if ($script:Players.Count -gt 12) { $script:Players.RemoveAt(0) }
@@ -466,6 +469,7 @@ function Open-Menu($st) {
         Set-PetImage $s2 $target
         Apply-PetLayout $s2
         Bounce $s2
+        Play-Sound $s2 ([string]$s2.Cfg.sound1)
         Save-Prefs
         if ($s2.Prefs.form2) { $sender.Child.Text = '状态切换：状态2' } else { $sender.Child.Text = '状态切换：状态1' }
         $e.Handled = $true
@@ -599,8 +603,10 @@ function Open-SoundMenu($st) {
     $vol = New-Object System.Windows.Controls.Slider
     $vol.Minimum = 0
     $vol.Maximum = 100
-    $vol.Value = [double]$st.Prefs.volume * 100
+    $vol.SmallChange = 5
+    $vol.LargeChange = 10
     $vol.Tag = $st
+    $vol.Value = [math]::Max(0, [math]::Min(100, [double]$st.Prefs.volume * 100))
     $vol.add_ValueChanged({
       param($sender, $e)
       try {
@@ -622,17 +628,22 @@ function Open-SoundMenu($st) {
     $btnTest.add_Click({ param($sender, $e) try { Play-Sound $sender.Tag ([string]$sender.Tag.Cfg.sound1) } catch {} })
     [void]$stack.Children.Add($btnTest)
 
-    $btnClose = New-Object System.Windows.Controls.Button
-    $btnClose.Content = '关闭'
-    $btnClose.Height = 26
-    $btnClose.Margin = New-Object System.Windows.Thickness(0, 8, 0, 0)
-    $btnClose.add_Click({ param($sender, $e) try { $win.Close() } catch {} })
+    $btnClose = New-RoundButton '关闭' '#eef0f7' '#2a2140' 28 10
+    $btnClose.Tag = $win
+    $btnClose.add_MouseLeftButtonUp({ param($sender, $e) try { $sender.Tag.Close(); $e.Handled = $true } catch {} })
     [void]$stack.Children.Add($btnClose)
 
-    $win.Left = [double]($st.Win.Left - 310)
-    if ($win.Left -lt 0) { $win.Left = [double]($st.Win.Left + $st.Win.Width + 8) }
-    $win.Top = [double]$st.Win.Top
+    $waS = [System.Windows.SystemParameters]::WorkArea
+    $leftS = [double]($st.Win.Left - 310)
+    if ($leftS -lt $waS.Left) { $leftS = [double]($st.Win.Left + $st.Win.Width + 8) }
+    if (($leftS + $win.Width) -gt $waS.Right) { $leftS = [double]($waS.Right - $win.Width) }
+    $topS = [double]($st.Win.Top + $st.Win.Height - $win.Height)
+    if ($topS -lt $waS.Top) { $topS = [double]$waS.Top }
+    if (($topS + $win.Height) -gt $waS.Bottom) { $topS = [double]($waS.Bottom - $win.Height) }
+    $win.Left = $leftS
+    $win.Top = $topS
     $win.Show()
+    try { $win.Activate() } catch {}
   } catch {}
 }
 
