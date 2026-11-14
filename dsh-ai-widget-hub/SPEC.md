@@ -65,6 +65,9 @@
     冷却内该挂件忽略新点击；计时变量在各自 script 内，互不影响。
 18. **v0.2.13**：Client 面板按 `widgets.enabled === true` 统计数量，`enabledCount >= 4` 时在 header 渲染
     `.dshaihub-memwarn` 警告条（「开启过多AI娘可能引起卡顿，请合理规划内存。」）。
+31. **v0.4.0 统一桌面模式**：Client 改名「AI娘集中营」并全局隐藏 `[data-dsh-widget-root]`（DSH 内不显示挂件）；
+    Host 的 desktopPets 改为「所有 mounted 挂件」，助手重写为：透明角色 + 常驻信息框（名字/余额/峰谷/今日消耗）+ 菜单窗口
+    （size / textScale / form / 记账 / 音效），prefs 存 `<pos>.prefs.json`；预留 Invoke-PetVoice / Show-PetMutter。
 30. **v0.3.1**：① buildState 增加 `recenterAt`，widget 3s 轮询 `/dsh-ai-hub/state` 触发 `<id>Recenter()`；
     桌面配置带 `recenterAt`，助手 Sync-Config 检测变化后把全部宠物窗口移到 WorkArea 中央；
     ② 9 只 widget host 的 `publicBalance` 接入 `hubSharedToday()`，共享 `$DSH_HOME/dsh-ai-widget-hub-today-usage.json`

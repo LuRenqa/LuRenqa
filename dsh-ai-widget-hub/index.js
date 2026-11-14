@@ -355,9 +355,9 @@ export default {
     let desktopChild = null
     let desktopRecenterAt = 0
     function desktopPets() {
+      // v0.4.0：统一桌面显示 —— 只要 AI娘 在面板里开启，就由桌面助手显示，DSH 内不再显示挂件本体
       const pets = []
       for (const widget of CATALOG) {
-        if (state.desktop[widget.id] !== true) continue
         if (!mounted.has(widget.id)) continue
         const pair = DESKTOP_ASSETS[widget.id]
         if (!pair) continue
@@ -370,8 +370,10 @@ export default {
           accent: widget.accent,
           size: 340,
           balanceUrl: DESKTOP_ROUTE_BASE() + '/dsh-' + widget.id + '/balance.json',
+          usageUrl: DESKTOP_ROUTE_BASE() + '/dsh-' + widget.id + '/usage-records.json',
           apiUrl: DESKTOP_ROUTE_BASE() + '/dsh-ai-hub/desktop/toggle',
           sound1: path.join(assetsDir, 'Ya1.mp3'),
+          sound2: path.join(assetsDir, 'Ya2.mp3'),
         })
       }
       return pets
@@ -414,6 +416,7 @@ export default {
     }
     function syncDesktopHelper() {
       try {
+        if (process.env.DSH_AI_HUB_NO_DESKTOP === '1') { try { writeDesktopConfig() } catch (err) {}; return }
         const pets = desktopPets().length
         if (pets === 0) {
           try { writeDesktopConfig() } catch (err) {}

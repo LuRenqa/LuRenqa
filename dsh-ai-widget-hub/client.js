@@ -58,9 +58,9 @@ window.__ModuleLoader__.load({
     /* ── 文案（zh 为内置兜底，en 随语言切换） ─────────────────────────────── */
     var DICT = {
       zh: {
-        sidebarLabel: 'AI娘',
-        pageTitle: 'AI娘挂件中心',
-        pageSubtitle: '已内置全部 9 只挂件，选择要在右下角显示的余额桌宠；开关即时生效，下次启动沿用',
+        sidebarLabel: 'AI娘集中营',
+        pageTitle: 'AI娘集中营',
+        pageSubtitle: '已内置全部 9 只 AI娘：开启后以透明桌面挂件显示（DSH 内不再显示本体）；尺寸/文本框/形态/记账/音效请在桌面挂件菜单里调',
         searchPlaceholder: '搜索挂件名称或风格…',
         searchLabel: '搜索挂件',
         desktopShow: '显示到桌面',
@@ -95,7 +95,7 @@ window.__ModuleLoader__.load({
       en: {
         sidebarLabel: 'AI Widgets',
         pageTitle: 'AI Widget Hub',
-        pageSubtitle: 'All 9 widgets are bundled in this plugin. Choose which balance pet appears in the bottom-right corner; toggles apply instantly and persist across launches.',
+        pageSubtitle: 'All 9 AI pets are bundled. Enabling one shows it as a transparent desktop pet (no in-DSH widget). Use its ☰ menu for size, text box, form, accounting and sound.',
         searchPlaceholder: 'Search widgets by name or style…',
         searchLabel: 'Search widgets',
         desktopShow: 'Show on desktop',
@@ -281,6 +281,7 @@ window.__ModuleLoader__.load({
         if (!w || !w.id || !w.rootClass) continue;
         rules.push('html.' + OFF_PREFIX + w.id + ' ' + w.rootClass + '{display:none!important}');
         rules.push('html.dshaihub-desk-' + w.id + ' ' + w.rootClass + '{display:none!important}');
+        rules.push('html body [data-dsh-widget-root]{display:none!important}');
       }
       return rules.join('\n');
     }
@@ -668,14 +669,6 @@ window.__ModuleLoader__.load({
             h('span', { className: 'dshaihub-dot', 'aria-hidden': 'true' }),
             h('span', { className: 'dshaihub-statusText' }, statusText)
           ),
-          h('button', {
-            type: 'button',
-            className: 'dshaihub-deskBtn' + (widget.desktop === true ? ' dshaihub-deskBtnOn' : ''),
-            title: widget.desktop === true ? '取消桌面显示' : '显示到桌面',
-            disabled: !installed || !enabled || busy,
-            style: { borderColor: widget.desktop === true ? (widget.accent || '#888') : undefined, color: widget.desktop === true ? (widget.accent || '#888') : undefined },
-            onClick: function () { props.onDesktop(widget, widget.desktop !== true); },
-          }, '桌面'),
           h(ToggleSwitch, {
             checked: enabled,
             disabled: !installed || busy,
@@ -1156,13 +1149,7 @@ window.__ModuleLoader__.load({
                 'aria-busy': bulk === 'off' ? 'true' : 'false',
                 onClick: function () { runBulk(false); },
               }, bulk === 'off' ? t('working') : t('disableAll')),
-              h('button', {
-                type: 'button',
-                className: 'dshaihub-btn',
-                disabled: buttonsDisabled,
-                title: anyDesktop ? t('desktopHide') : t('desktopShow'),
-                onClick: function () { runDesktop(!anyDesktop); },
-              }, anyDesktop ? t('desktopHide') : t('desktopShow')),
+
               h('button', {
                 type: 'button',
                 className: 'dshaihub-btn',

@@ -1,4 +1,6 @@
-﻿# DSH AI pet desktop helper - shipped with the plugin, no extra install.
+﻿# DSH AI娘集中营 - 桌面挂件助手（单文件，随插件分发，不需要额外安装）
+# v0.4.0: 统一透明桌面显示 + 常驻信息框（名字/余额/峰谷/今日消耗）+ 桌面菜单（大小/文本框/形态/记账/音效）
+# 预留: 语音(Invoke-PetVoice) 与 碎碎念(Show-PetMutter) 入口。
 param(
   [Parameter(Mandatory = $true)][string]$ConfigFile,
   [Parameter(Mandatory = $true)][string]$PosFile
@@ -12,36 +14,8 @@ $script:Players = New-Object System.Collections.ArrayList
 $script:Session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
 $script:ConfigMtime = [datetime]::MinValue
 $script:LastRecenterAt = 0
-$script:PidFile = $PosFile + '.pid'
-$script:Mutex = $null
-try {
-  $mutex = New-Object System.Threading.Mutex($false, 'GlobalDshAiHubDesktopPetHelper')
-  if (-not $mutex.WaitOne(0)) {
-    # 已有旧助手：按 pid 文件杀掉它再接管，避免出现两只桌面 AI娘
-    try {
-      if (Test-Path -LiteralPath $script:PidFile) {
-        $oldPid = 0
-        try { $oldPid = [int]((Get-Content -LiteralPath $script:PidFile -Raw) -replace '[^0-9]', '') } catch {}
-        if ($oldPid -gt 0 -and $oldPid -ne $PID) { Stop-Process -Id $oldPid -Force -ErrorAction SilentlyContinue }
-      }
-    } catch {}
-    Start-Sleep -Milliseconds 500
-    if (-not $mutex.WaitOne(4000)) { exit }
-  }
-  $script:Mutex = $mutex
-  try {
-    # 清理旧版本助手（0.2.20 及更早没有 Mutex/pid 文件，DSH 重启后会变孤儿进程 → 出现两只桌面 AI娘）
-    $allHelpers = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue
-    foreach ($hp in @($allHelpers)) {
-      if ($null -eq $hp) { continue }
-      if ($hp.ProcessId -ne $PID -and $hp.CommandLine -and $hp.CommandLine -like '*desktop-pet.ps1*') {
-        try { Stop-Process -Id $hp.ProcessId -Force -ErrorAction SilentlyContinue } catch {}
-      }
-    }
-  } catch {}
-  Start-Sleep -Milliseconds 250
-  try { Set-Content -LiteralPath $script:PidFile -Value $PID -Encoding ASCII } catch {}
-} catch {}
+$script:PrefsFile = $PosFile + '.prefs.json'
+$script:Prefs = @{}
 $script:App = New-Object System.Windows.Application
 $script:App.ShutdownMode = [System.Windows.ShutdownMode]::OnExplicitShutdown
 
@@ -55,11 +29,51 @@ function Read-JsonFile([string]$path) {
   return $null
 }
 
+function Write-JsonFile([string]$path, $value) {
+  try {
+    $dir = Split-Path -Parent $path
+    if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    ($value | ConvertTo-Json -Depth 8) | Set-Content -LiteralPath $path -Encoding UTF8
+  } catch {}
+}
+
+function Load-Prefs() {
+  $raw = Read-JsonFile $script:PrefsFile
+  $script:Prefs = @{}
+  if ($raw) {
+    try {
+      foreach ($p in $raw.PSObject.Properties) {
+        $v = $p.Value
+        $size = 340
+        $ts = 1.0
+        $form2 = $false
+        $soundOn = $true
+        $vol = 0.8
+        if ($null -ne $v.size) { $size = [double]$v.size }
+        if ($null -ne $v.textScale) { $ts = [double]$v.textScale }
+        $form2 = ($v.form2 -eq $true)
+        if ($null -ne $v.soundOn) { $soundOn = ($v.soundOn -ne $false) }
+        if ($null -ne $v.volume) { $vol = [double]$v.volume }
+        $script:Prefs[$p.Name] = @{ size = $size; textScale = $ts; form2 = $form2; soundOn = $soundOn; volume = $vol }
+      }
+    } catch {}
+  }
+}
+
+function Get-Prefs([string]$id) {
+  if (-not $script:Prefs.ContainsKey($id)) {
+    $script:Prefs[$id] = @{ size = 340; textScale = 1.0; form2 = $false; soundOn = $true; volume = 0.8 }
+  }
+  return $script:Prefs[$id]
+}
+
+function Save-Prefs() { Write-JsonFile $script:PrefsFile $script:Prefs }
+
 function Save-Positions() {
   try {
     $out = @{}
     foreach ($k in $script:Pos.Keys) { $out[$k] = $script:Pos[$k] }
-    ($out | ConvertTo-Json -Compress -Depth 4) | Set-Content -LiteralPath $PosFile -Encoding UTF8
+    Write-JsonFile $PosFile $out
   } catch {}
 }
 
@@ -67,6 +81,7 @@ if (Test-Path -LiteralPath $PosFile) {
   $saved = Read-JsonFile $PosFile
   if ($saved) { foreach ($p in $saved.PSObject.Properties) { $script:Pos[$p.Name] = $p.Value } }
 }
+Load-Prefs
 
 function New-Brush([string]$color, [double]$alpha = 1) {
   try {
@@ -77,13 +92,25 @@ function New-Brush([string]$color, [double]$alpha = 1) {
   } catch { return [System.Windows.Media.Brushes]::White }
 }
 
-function Play-Sound([string]$path) {
+function Format-Money($value, [string]$currency) {
   try {
+    if ($null -eq $value) { return '—' }
+    $v = [double]$value
+    $cur = [string]$currency
+    if ($cur -eq 'USD') { return ('$' + [math]::Round($v, 2)) }
+    if ($cur -eq 'CNY' -or $cur -eq '') { return ('¥' + [math]::Round($v, 2)) }
+    return ($cur + ' ' + [math]::Round($v, 2))
+  } catch { return '—' }
+}
+
+function Play-Sound($st, [string]$path) {
+  try {
+    if (-not $st.Prefs.soundOn) { return }
     if ([string]::IsNullOrWhiteSpace($path)) { return }
     if (-not (Test-Path -LiteralPath $path)) { return }
     $player = New-Object System.Windows.Media.MediaPlayer
     $player.Open((New-Object System.Uri($path)))
-    $player.Volume = 0.85
+    $player.Volume = [math]::Max(0, [math]::Min(1, [double]$st.Prefs.volume))
     $player.Play()
     [void]$script:Players.Add($player)
     if ($script:Players.Count -gt 12) { $script:Players.RemoveAt(0) }
@@ -101,44 +128,6 @@ function Bounce($st) {
   } catch {}
 }
 
-function Ensure-Session([string]$authUrl) {
-  try {
-    if ([string]::IsNullOrWhiteSpace($authUrl)) { return }
-    Invoke-WebRequest -Uri $authUrl -WebSession $script:Session -UseBasicParsing -MaximumRedirection 6 -TimeoutSec 6 | Out-Null
-  } catch {}
-}
-
-function Get-BalanceText($st) {
-  $name = [string]$st.Cfg.name
-  $url = [string]$st.Cfg.balanceUrl
-  if ([string]::IsNullOrWhiteSpace($url)) { return "$name`n余额：—" }
-  try {
-    $resp = Invoke-WebRequest -Uri $url -WebSession $script:Session -UseBasicParsing -TimeoutSec 6
-    $r = $resp.Content | ConvertFrom-Json
-    if ($r -and $r.ok -eq $true -and $null -ne $r.totalBalance) {
-      $cur = [string]$r.currency
-      if ($cur -eq 'USD') { $sym = '$' } elseif ($cur -eq 'CNY' -or $cur -eq '') { $sym = '¥' } else { $sym = "$cur " }
-      $val = [math]::Round([double]$r.totalBalance, 2)
-      return "$name`n$sym$val"
-    }
-    return "$name`n余额获取失败"
-  } catch {
-    return "$name`n余额：—"
-  }
-}
-
-function Show-Bubble($st) {
-  try {
-    if ($st.BubbleTimer) { $st.BubbleTimer.Stop() }
-    $st.Text.Text = Get-BalanceText $st
-    $st.Bubble.Visibility = [System.Windows.Visibility]::Visible
-    $st.BubbleTimer = New-Object System.Windows.Threading.DispatcherTimer
-    $st.BubbleTimer.Interval = [TimeSpan]::FromSeconds(5)
-    $st.BubbleTimer.add_Tick({ try { $st.Bubble.Visibility = [System.Windows.Visibility]::Collapsed; $st.BubbleTimer.Stop() } catch {} }.GetNewClosure())
-    $st.BubbleTimer.Start()
-  } catch {}
-}
-
 function Set-PetImage($st, [string]$path) {
   try {
     if ([string]::IsNullOrWhiteSpace($path)) { return }
@@ -149,33 +138,421 @@ function Set-PetImage($st, [string]$path) {
     $bmp.EndInit()
     $bmp.Freeze()
     $st.Img.Source = $bmp
-    $st.Form2 = ($path -eq [string]$st.Cfg.img2)
   } catch {}
 }
 
-function Toggle-PetForm($st) {
+function Ensure-Session([string]$authUrl) {
   try {
-    $target = if ($st.Form2) { [string]$st.Cfg.img1 } else { [string]$st.Cfg.img2 }
-    Set-PetImage $st $target
-    Bounce $st
+    if ([string]::IsNullOrWhiteSpace($authUrl)) { return }
+    Invoke-WebRequest -Uri $authUrl -WebSession $script:Session -UseBasicParsing -MaximumRedirection 6 -TimeoutSec 5 | Out-Null
   } catch {}
 }
 
-function Disable-Desktop($st) {
-  # 不在这里同步发 HTTP（会在 UI 线程上等好几秒 → 看起来像卡死）。
-  # 只写一个 off 信号文件并立即关窗口，由 Host 轮询处理状态。
+function Fetch-PetData($st) {
+  $result = @{ ok = $false; balance = $null; currency = ''; isPeak = $false; peakAt = 0; today = $null; todayCurrency = ''; usageLabel = ''; at = 0 }
   try {
-    Add-Content -LiteralPath ($PosFile + '.off') -Value ([string]$st.Cfg.id) -Encoding ASCII
+    $url = [string]$st.Cfg.balanceUrl
+    if ([string]::IsNullOrWhiteSpace($url)) { return $result }
+    $resp = Invoke-WebRequest -Uri $url -WebSession $script:Session -UseBasicParsing -TimeoutSec 8
+    $r = $resp.Content | ConvertFrom-Json
+    if ($r) {
+      $result.ok = ($r.ok -eq $true)
+      if ($null -ne $r.totalBalance) { $result.balance = [double]$r.totalBalance }
+      $result.currency = [string]$r.currency
+      $result.isPeak = ($r.isPeak -eq $true)
+      if ($null -ne $r.peakNextChangeAt) { $result.peakAt = [double]$r.peakNextChangeAt }
+      if ($null -ne $r.todayUsage) { $result.today = [double]$r.todayUsage }
+      $result.todayCurrency = [string]$r.todayUsageCurrency
+      $result.usageLabel = [string]$r.usageLabel
+      $result.at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    }
   } catch {}
-  try { $st.Win.Close() } catch {}
+  return $result
+}
+
+function Peak-Text($st) {
+  try {
+    $txt = '谷时'
+    if ($st.Data.isPeak) { $txt = '峰时' }
+    $at = [double]$st.Data.peakAt
+    if ($at -gt 0) {
+      $dt = [DateTimeOffset]::FromUnixTimeSeconds([long]$at).ToLocalTime()
+      $txt = $txt + ' · ' + $dt.ToString('HH:mm') + '切换'
+    }
+    return $txt
+  } catch { return '—' }
+}
+
+function Update-PetInfo($st) {
+  try {
+    if ($null -eq $st.TxtBalance) { return }
+    $data = Fetch-PetData $st
+    $st.Data = $data
+    $st.TxtName.Text = [string]$st.Cfg.name
+    if ($null -ne $data.balance) {
+      $st.TxtBalance.Text = '余额 ' + (Format-Money $data.balance $data.currency)
+    } else {
+      $st.TxtBalance.Text = '余额 —'
+    }
+    $st.TxtPeak.Text = '峰谷 ' + (Peak-Text $st)
+    if ($null -ne $data.today) {
+      $cur = [string]$data.todayCurrency
+      if ([string]::IsNullOrWhiteSpace($cur)) { $cur = [string]$data.currency }
+      $st.TxtToday.Text = '今日消耗 ' + (Format-Money $data.today $cur)
+    } else {
+      $st.TxtToday.Text = '今日消耗 —'
+    }
+  } catch {}
+}
+
+function Apply-PetLayout($st) {
+  try {
+    $size = [double]$st.Prefs.size
+    if ($size -lt 120) { $size = 120 }
+    if ($size -gt 760) { $size = 760 }
+    $ts = [double]$st.Prefs.textScale
+    if ($ts -lt 0.7) { $ts = 0.7 }
+    if ($ts -gt 2.0) { $ts = 2.0 }
+    $font = [math]::Round(13.0 * $ts, 1)
+    $lineH = [math]::Round($font * 1.5, 1)
+    $infoH = [math]::Round(4 * $lineH + 24, 1)
+    $infoW = [math]::Round([math]::Max($size * 0.95, 190 * $ts), 1)
+    $w = [math]::Round([math]::Max($infoW + 16, $size * 1.12), 1)
+    $h = [math]::Round($size + $infoH + 14, 1)
+
+    $st.Img.Width = $size
+    $st.Img.Height = $size
+    $st.Win.Width = $w
+    $st.Win.Height = $h
+    $st.InfoBorder.Width = $infoW
+    $st.TxtName.FontSize = $font
+    $st.TxtBalance.FontSize = $font
+    $st.TxtPeak.FontSize = [math]::Max(9, $font - 1.5)
+    $st.TxtToday.FontSize = [math]::Max(9, $font - 1.5)
+    $st.Size = $size
+  } catch {}
+}
+
+function Open-Menu($st) {
+  try {
+    if ($st.MenuWin) { try { $st.MenuWin.Close() } catch {}; $st.MenuWin = $null; return }
+    $accent = [string]$st.Cfg.accent
+    $win = New-Object System.Windows.Window
+    $win.WindowStyle = [System.Windows.WindowStyle]::None
+    $win.AllowsTransparency = $true
+    $win.Background = [System.Windows.Media.Brushes]::Transparent
+    $win.ShowInTaskbar = $false
+    $win.Topmost = $true
+    $win.ResizeMode = [System.Windows.ResizeMode]::NoResize
+    $win.Width = 340
+    $win.Height = 470
+
+    $border = New-Object System.Windows.Controls.Border
+    $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
+    $border.Background = New-Brush '#fbfaff' 0.98
+    $border.BorderThickness = New-Object System.Windows.Thickness(1.5)
+    $border.BorderBrush = New-Brush $accent 0.9
+    $border.Padding = New-Object System.Windows.Thickness(12)
+    $stack = New-Object System.Windows.Controls.StackPanel
+    $border.Child = $stack
+    $win.Content = $border
+
+    $title = New-Object System.Windows.Controls.TextBlock
+    $title.Text = [string]$st.Cfg.name + ' · 菜单'
+    $title.FontSize = 15
+    $title.FontWeight = [System.Windows.FontWeights]::SemiBold
+    $title.Foreground = New-Brush $accent 1
+    $title.Margin = New-Object System.Windows.Thickness(2, 0, 0, 8)
+    [void]$stack.Children.Add($title)
+
+    $lbl1 = New-Object System.Windows.Controls.TextBlock
+    $lbl1.Text = 'AI娘大小'
+    $lbl1.FontSize = 12
+    $lbl1.Foreground = New-Brush '#4b4660' 1
+    $lbl1.Margin = New-Object System.Windows.Thickness(0, 6, 0, 2)
+    [void]$stack.Children.Add($lbl1)
+
+    $sizeVal = New-Object System.Windows.Controls.TextBlock
+    $sizeVal.Text = [string]([int]$st.Prefs.size)
+    $sizeVal.FontSize = 11
+    $sizeVal.Margin = New-Object System.Windows.Thickness(8, 4, 0, 0)
+    $sizeRow = New-Object System.Windows.Controls.StackPanel
+    $sizeRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+    $sizeSlider = New-Object System.Windows.Controls.Slider
+    $sizeSlider.Minimum = 120
+    $sizeSlider.Maximum = 760
+    $sizeSlider.TickFrequency = 20
+    $sizeSlider.Width = 250
+    $sizeSlider.Value = [double]$st.Prefs.size
+    $sizeSlider.Tag = $st
+    $sizeSlider.add_ValueChanged({
+      param($sender, $e)
+      try {
+        $s2 = $sender.Tag
+        if ($null -eq $s2) { return }
+        $s2.Prefs.size = [double]$sender.Value
+        if ($s2.SizeVal) { $s2.SizeVal.Text = [string]([int]$sender.Value) }
+        Apply-PetLayout $s2
+        Save-Prefs
+      } catch {}
+    })
+    [void]$sizeRow.Children.Add($sizeSlider)
+    [void]$sizeRow.Children.Add($sizeVal)
+    [void]$stack.Children.Add($sizeRow)
+    $st.SizeVal = $sizeVal
+
+    $lbl2 = New-Object System.Windows.Controls.TextBlock
+    $lbl2.Text = '文本框大小'
+    $lbl2.FontSize = 12
+    $lbl2.Foreground = New-Brush '#4b4660' 1
+    $lbl2.Margin = New-Object System.Windows.Thickness(0, 8, 0, 2)
+    [void]$stack.Children.Add($lbl2)
+
+    $tsVal = New-Object System.Windows.Controls.TextBlock
+    $tsVal.Text = [string]([math]::Round([double]$st.Prefs.textScale, 2))
+    $tsVal.FontSize = 11
+    $tsVal.Margin = New-Object System.Windows.Thickness(8, 4, 0, 0)
+    $tsRow = New-Object System.Windows.Controls.StackPanel
+    $tsRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+    $tsSlider = New-Object System.Windows.Controls.Slider
+    $tsSlider.Minimum = 0.7
+    $tsSlider.Maximum = 2.0
+    $tsSlider.TickFrequency = 0.05
+    $tsSlider.Width = 250
+    $tsSlider.Value = [double]$st.Prefs.textScale
+    $tsSlider.Tag = $st
+    $tsSlider.add_ValueChanged({
+      param($sender, $e)
+      try {
+        $s2 = $sender.Tag
+        if ($null -eq $s2) { return }
+        $s2.Prefs.textScale = [double]$sender.Value
+        if ($s2.TsVal) { $s2.TsVal.Text = [string]([math]::Round([double]$sender.Value, 2)) }
+        Apply-PetLayout $s2
+        Save-Prefs
+      } catch {}
+    })
+    [void]$tsRow.Children.Add($tsSlider)
+    [void]$tsRow.Children.Add($tsVal)
+    [void]$stack.Children.Add($tsRow)
+    $st.TsVal = $tsVal
+
+    $btnForm = New-Object System.Windows.Controls.Button
+    $btnForm.Tag = $st
+    if ($st.Prefs.form2) { $btnForm.Content = '状态切换：状态2' } else { $btnForm.Content = '状态切换：状态1' }
+    $btnForm.FontSize = 12
+    $btnForm.Height = 30
+    $btnForm.Margin = New-Object System.Windows.Thickness(0, 12, 0, 0)
+    $btnForm.Background = New-Brush $accent 1
+    $btnForm.Foreground = [System.Windows.Media.Brushes]::White
+    $btnForm.BorderThickness = New-Object System.Windows.Thickness(0)
+    $btnForm.add_Click({
+      param($sender, $e)
+      try {
+        $s2 = $sender.Tag
+        $s2.Prefs.form2 = (-not $s2.Prefs.form2)
+        $target = [string]$s2.Cfg.img1
+        if ($s2.Prefs.form2) { $target = [string]$s2.Cfg.img2 }
+        Set-PetImage $s2 $target
+        Apply-PetLayout $s2
+        Bounce $s2
+        Save-Prefs
+        if ($s2.Prefs.form2) { $sender.Content = '状态切换：状态2' } else { $sender.Content = '状态切换：状态1' }
+      } catch {}
+    })
+    [void]$stack.Children.Add($btnForm)
+
+    $btnBook = New-Object System.Windows.Controls.Button
+    $btnBook.Content = '记账（余额 / 今日消耗）'
+    $btnBook.FontSize = 12
+    $btnBook.Height = 30
+    $btnBook.Margin = New-Object System.Windows.Thickness(0, 8, 0, 0)
+    $btnBook.Tag = $st
+    $btnBook.add_Click({ param($sender, $e) try { Open-Accounting $sender.Tag } catch {} })
+    [void]$stack.Children.Add($btnBook)
+
+    $btnSound = New-Object System.Windows.Controls.Button
+    $btnSound.Content = '音效设置'
+    $btnSound.FontSize = 12
+    $btnSound.Height = 30
+    $btnSound.Margin = New-Object System.Windows.Thickness(0, 8, 0, 0)
+    $btnSound.Tag = $st
+    $btnSound.add_Click({ param($sender, $e) try { Open-SoundMenu $sender.Tag } catch {} })
+    [void]$stack.Children.Add($btnSound)
+
+    $btnVoice = New-Object System.Windows.Controls.Button
+    $btnVoice.Content = '语音（即将推出）'
+    $btnVoice.FontSize = 12
+    $btnVoice.Height = 28
+    $btnVoice.Margin = New-Object System.Windows.Thickness(0, 8, 0, 0)
+    $btnVoice.IsEnabled = $false
+    [void]$stack.Children.Add($btnVoice)
+
+    $btnMutter = New-Object System.Windows.Controls.Button
+    $btnMutter.Content = '碎碎念（即将推出）'
+    $btnMutter.FontSize = 12
+    $btnMutter.Height = 28
+    $btnMutter.Margin = New-Object System.Windows.Thickness(0, 4, 0, 0)
+    $btnMutter.IsEnabled = $false
+    [void]$stack.Children.Add($btnMutter)
+
+    $btnClose = New-Object System.Windows.Controls.Button
+    $btnClose.Content = '关闭菜单'
+    $btnClose.FontSize = 12
+    $btnClose.Height = 28
+    $btnClose.Margin = New-Object System.Windows.Thickness(0, 10, 0, 0)
+    $btnClose.Tag = $st
+    $btnClose.add_Click({ param($sender, $e) try { $s2 = $sender.Tag; if ($s2.MenuWin) { $s2.MenuWin.Close() }; $s2.MenuWin = $null } catch {} })
+    [void]$stack.Children.Add($btnClose)
+
+    $st.MenuWin = $win
+    $win.Left = [double]($st.Win.Left - 350)
+    if ($win.Left -lt 0) { $win.Left = [double]($st.Win.Left + $st.Win.Width + 8) }
+    $win.Top = [double]$st.Win.Top
+    $win.Show()
+  } catch {}
+}
+
+function Open-Accounting($st) {
+  try {
+    Update-PetInfo $st
+    $data = $st.Data
+    $lines = New-Object System.Text.StringBuilder
+    [void]$lines.AppendLine([string]$st.Cfg.name)
+    [void]$lines.AppendLine('')
+    [void]$lines.AppendLine('余额：' + (Format-Money $data.balance $data.currency))
+    $cur = [string]$data.todayCurrency
+    if ([string]::IsNullOrWhiteSpace($cur)) { $cur = [string]$data.currency }
+    [void]$lines.AppendLine('今日消耗：' + (Format-Money $data.today $cur))
+    [void]$lines.AppendLine('峰谷：' + (Peak-Text $st))
+    if ($data.usageLabel) { [void]$lines.AppendLine('记账口径：' + [string]$data.usageLabel) }
+    [void]$lines.AppendLine('')
+    [void]$lines.AppendLine('（详细记账仍在 DSH 内的挂件设置中）')
+
+    $win = New-Object System.Windows.Window
+    $win.WindowStyle = [System.Windows.WindowStyle]::None
+    $win.AllowsTransparency = $true
+    $win.Background = [System.Windows.Media.Brushes]::Transparent
+    $win.ShowInTaskbar = $false
+    $win.Topmost = $true
+    $win.Width = 330
+    $win.Height = 260
+    $border = New-Object System.Windows.Controls.Border
+    $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
+    $border.Background = New-Brush '#fbfaff' 0.98
+    $border.BorderThickness = New-Object System.Windows.Thickness(1.5)
+    $border.BorderBrush = New-Brush ([string]$st.Cfg.accent) 0.9
+    $border.Padding = New-Object System.Windows.Thickness(14)
+    $tb = New-Object System.Windows.Controls.TextBlock
+    $tb.Text = $lines.ToString()
+    $tb.FontSize = 12.5
+    $tb.Foreground = New-Brush '#2a2140' 1
+    $tb.TextWrapping = [System.Windows.TextWrapping]::Wrap
+    $border.Child = $tb
+    $win.Content = $border
+    $win.Left = [double]($st.Win.Left - 340)
+    if ($win.Left -lt 0) { $win.Left = [double]($st.Win.Left + $st.Win.Width + 8) }
+    $win.Top = [double]$st.Win.Top
+    $win.Show()
+  } catch {}
+}
+
+function Open-SoundMenu($st) {
+  try {
+    $win = New-Object System.Windows.Window
+    $win.WindowStyle = [System.Windows.WindowStyle]::None
+    $win.AllowsTransparency = $true
+    $win.Background = [System.Windows.Media.Brushes]::Transparent
+    $win.ShowInTaskbar = $false
+    $win.Topmost = $true
+    $win.Width = 300
+    $win.Height = 230
+    $border = New-Object System.Windows.Controls.Border
+    $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
+    $border.Background = New-Brush '#fbfaff' 0.98
+    $border.BorderThickness = New-Object System.Windows.Thickness(1.5)
+    $border.BorderBrush = New-Brush ([string]$st.Cfg.accent) 0.9
+    $border.Padding = New-Object System.Windows.Thickness(14)
+    $stack = New-Object System.Windows.Controls.StackPanel
+    $border.Child = $stack
+    $win.Content = $border
+
+    $title = New-Object System.Windows.Controls.TextBlock
+    $title.Text = '音效设置'
+    $title.FontSize = 14
+    $title.FontWeight = [System.Windows.FontWeights]::SemiBold
+    $title.Foreground = New-Brush ([string]$st.Cfg.accent) 1
+    [void]$stack.Children.Add($title)
+
+    $chk = New-Object System.Windows.Controls.CheckBox
+    $chk.Content = '开启点击音效'
+    $chk.IsChecked = [bool]$st.Prefs.soundOn
+    $chk.Margin = New-Object System.Windows.Thickness(0, 10, 0, 0)
+    $chk.Tag = $st
+    $chk.add_Click({ param($sender, $e) try { $sender.Tag.Prefs.soundOn = [bool]$sender.IsChecked; Save-Prefs } catch {} })
+    [void]$stack.Children.Add($chk)
+
+    $volLabel = New-Object System.Windows.Controls.TextBlock
+    $volLabel.Text = '音量 ' + [string]([int]([double]$st.Prefs.volume * 100)) + '%'
+    $volLabel.FontSize = 12
+    $volLabel.Margin = New-Object System.Windows.Thickness(0, 10, 0, 2)
+    [void]$stack.Children.Add($volLabel)
+
+    $vol = New-Object System.Windows.Controls.Slider
+    $vol.Minimum = 0
+    $vol.Maximum = 100
+    $vol.Value = [double]$st.Prefs.volume * 100
+    $vol.Tag = $st
+    $vol.add_ValueChanged({
+      param($sender, $e)
+      try {
+        $st2 = $sender.Tag
+        if ($null -eq $st2) { return }
+        $st2.Prefs.volume = [double]$sender.Value / 100.0
+        if ($st2.VolLabel2) { $st2.VolLabel2.Text = '音量 ' + [string]([int]$sender.Value) + '%' }
+        Save-Prefs
+      } catch {}
+    })
+    $st.VolLabel2 = $volLabel
+    [void]$stack.Children.Add($vol)
+
+    $btnTest = New-Object System.Windows.Controls.Button
+    $btnTest.Content = '试听按压音效'
+    $btnTest.Height = 28
+    $btnTest.Margin = New-Object System.Windows.Thickness(0, 10, 0, 0)
+    $btnTest.Tag = $st
+    $btnTest.add_Click({ param($sender, $e) try { Play-Sound $sender.Tag ([string]$sender.Tag.Cfg.sound1) } catch {} })
+    [void]$stack.Children.Add($btnTest)
+
+    $btnClose = New-Object System.Windows.Controls.Button
+    $btnClose.Content = '关闭'
+    $btnClose.Height = 26
+    $btnClose.Margin = New-Object System.Windows.Thickness(0, 8, 0, 0)
+    $btnClose.add_Click({ param($sender, $e) try { $win.Close() } catch {} })
+    [void]$stack.Children.Add($btnClose)
+
+    $win.Left = [double]($st.Win.Left - 310)
+    if ($win.Left -lt 0) { $win.Left = [double]($st.Win.Left + $st.Win.Width + 8) }
+    $win.Top = [double]$st.Win.Top
+    $win.Show()
+  } catch {}
+}
+
+# 预留：语音
+function Invoke-PetVoice($st, [string]$text) {
+  # TODO(voice): 接入 TTS 后在这里播放；当前入口保留，不发声。
+  return
+}
+
+# 预留：碎碎念
+function Show-PetMutter($st) {
+  # TODO(mutter): 从台词库/LLM 生成一句后写入信息框或独立小气泡。
+  return
 }
 
 function New-Pet($cfg) {
   $id = [string]$cfg.id
-  $size = 340.0
-  try { if ($cfg.size) { $size = [double]$cfg.size } } catch {}
-  $w = $size * 1.20
-  $h = $size * 1.18
+  $prefs = Get-Prefs $id
 
   $win = New-Object System.Windows.Window
   $win.WindowStyle = [System.Windows.WindowStyle]::None
@@ -185,89 +562,74 @@ function New-Pet($cfg) {
   $win.ShowInTaskbar = $false
   $win.ShowActivated = $false
   $win.ResizeMode = [System.Windows.ResizeMode]::NoResize
-  $win.Width = $w
-  $win.Height = $h
-  $win.Title = "AI娘-$([string]$cfg.name)"
+  $win.Title = 'AI娘-' + [string]$cfg.name
 
   $grid = New-Object System.Windows.Controls.Grid
   $grid.Background = [System.Windows.Media.Brushes]::Transparent
 
   $img = New-Object System.Windows.Controls.Image
-  $img.Width = $size
-  $img.Height = $size
   $img.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
   $img.VerticalAlignment = [System.Windows.VerticalAlignment]::Bottom
   $img.Stretch = [System.Windows.Media.Stretch]::Uniform
   $img.RenderTransformOrigin = New-Object System.Windows.Point(0.5, 1.0)
   $scale = New-Object System.Windows.Media.ScaleTransform(1.0, 1.0)
   $img.RenderTransform = $scale
-  $grid.Children.Add($img) | Out-Null
+  [void]$grid.Children.Add($img)
 
-  $bubble = New-Object System.Windows.Controls.Border
-  $bubble.CornerRadius = New-Object System.Windows.CornerRadius(14)
-  $bubble.Background = New-Brush '#fffdf7' 0.97
-  $bubble.BorderThickness = New-Object System.Windows.Thickness(2)
-  $bubble.BorderBrush = New-Brush ([string]$cfg.accent) 1
-  $bubble.Padding = New-Object System.Windows.Thickness(12, 8, 12, 8)
-  $bubble.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
-  $bubble.VerticalAlignment = [System.Windows.VerticalAlignment]::Bottom
-  # 气泡贴着角色头顶（原来放在窗口左上角，离角色太远）
-  $bubble.Margin = New-Object System.Windows.Thickness(0, 0, ($size * 0.05), ($size - 10))
-  $bubble.MaxWidth = $size * 1.05
-  $bubble.Visibility = [System.Windows.Visibility]::Collapsed
-  $txt = New-Object System.Windows.Controls.TextBlock
-  $txt.FontSize = 15
-  $txt.FontWeight = [System.Windows.FontWeights]::SemiBold
-  $txt.Foreground = New-Brush '#2a2140' 1
-  $txt.Text = [string]$cfg.name
-  $bubble.Child = $txt
-  $grid.Children.Add($bubble) | Out-Null
+  $info = New-Object System.Windows.Controls.Border
+  $info.CornerRadius = New-Object System.Windows.CornerRadius(14)
+  $info.Background = New-Brush '#fffdf7' 0.97
+  $info.BorderThickness = New-Object System.Windows.Thickness(2)
+  $info.BorderBrush = New-Brush ([string]$cfg.accent) 1
+  $info.Padding = New-Object System.Windows.Thickness(10, 7, 10, 7)
+  $info.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
+  $info.VerticalAlignment = [System.Windows.VerticalAlignment]::Top
+  $info.Margin = New-Object System.Windows.Thickness(0, 6, 6, 0)
+  $infoStack = New-Object System.Windows.Controls.StackPanel
+  $info.Child = $infoStack
 
-  # 左上角常驻两个小按钮：切换状态1/2、关闭桌面显示
-  $bar = New-Object System.Windows.Controls.StackPanel
-  $bar.Orientation = [System.Windows.Controls.Orientation]::Horizontal
-  $bar.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Left
-  $bar.VerticalAlignment = [System.Windows.VerticalAlignment]::Top
-  $bar.Margin = New-Object System.Windows.Thickness(6, 6, 0, 0)
-  $btnForm = New-Object System.Windows.Controls.Button
-  $btnForm.Content = '切换形态'
-  $btnForm.FontSize = 11
-  $btnForm.Padding = New-Object System.Windows.Thickness(6, 2, 6, 2)
-  $btnForm.Margin = New-Object System.Windows.Thickness(0, 0, 4, 0)
-  $btnForm.Background = New-Brush ([string]$cfg.accent) 0.92
-  $btnForm.Foreground = New-Brush '#ffffff' 1
-  $btnForm.BorderThickness = New-Object System.Windows.Thickness(0)
-  $btnForm.Tag = $st
-  $btnForm.add_Click({ param($sender, $e) try { Toggle-PetForm $sender.Tag } catch {} })
-  $bar.Children.Add($btnForm) | Out-Null
-  $btnDesk = New-Object System.Windows.Controls.Button
-  $btnDesk.Content = '关闭桌面'
-  $btnDesk.FontSize = 11
-  $btnDesk.Padding = New-Object System.Windows.Thickness(6, 2, 6, 2)
-  $btnDesk.Background = New-Brush '#111827' 0.85
-  $btnDesk.Foreground = New-Brush '#ffffff' 1
-  $btnDesk.BorderThickness = New-Object System.Windows.Thickness(0)
-  $btnDesk.Tag = $st
-  $btnDesk.add_Click({ param($sender, $e) try { Disable-Desktop $sender.Tag } catch {} })
-  $bar.Children.Add($btnDesk) | Out-Null
-  $grid.Children.Add($bar) | Out-Null
+  $txtName = New-Object System.Windows.Controls.TextBlock
+  $txtName.Text = [string]$cfg.name
+  $txtName.FontWeight = [System.Windows.FontWeights]::SemiBold
+  $txtName.Foreground = New-Brush ([string]$cfg.accent) 1
+  [void]$infoStack.Children.Add($txtName)
+  $txtBalance = New-Object System.Windows.Controls.TextBlock
+  $txtBalance.Foreground = New-Brush '#2a2140' 1
+  [void]$infoStack.Children.Add($txtBalance)
+  $txtPeak = New-Object System.Windows.Controls.TextBlock
+  $txtPeak.Foreground = New-Brush '#6b6580' 1
+  [void]$infoStack.Children.Add($txtPeak)
+  $txtToday = New-Object System.Windows.Controls.TextBlock
+  $txtToday.Foreground = New-Brush '#6b6580' 1
+  [void]$infoStack.Children.Add($txtToday)
+  [void]$grid.Children.Add($info)
 
   $win.Content = $grid
 
-  $st = @{ Win = $win; Img = $img; Scale = $scale; Bubble = $bubble; Text = $txt; Cfg = $cfg; Size = $size; BubbleTimer = $null; Drag = $null; Moved = $false; Form2 = $false }
+  $st = @{
+    Win = $win; Img = $img; Scale = $scale; InfoBorder = $info
+    TxtName = $txtName; TxtBalance = $txtBalance; TxtPeak = $txtPeak; TxtToday = $txtToday
+    Cfg = $cfg; Prefs = $prefs; Size = [double]$prefs.size; MenuWin = $null
+    Drag = $null; Moved = $false; Data = @{}
+    SizeVal = $null; TsVal = $null; VolLabel2 = $null
+  }
   $win.Tag = $st
 
-  Set-PetImage $st ([string]$cfg.img1)
+  $form2 = [bool]$prefs.form2
+  $imgPath = [string]$cfg.img1
+  if ($form2) { $imgPath = [string]$cfg.img2 }
+  Set-PetImage $st $imgPath
+  Apply-PetLayout $st
 
-  $left = $null; $top = $null
+  $left = $null
+  $top = $null
   if ($script:Pos.ContainsKey($id)) {
     try { $left = [double]$script:Pos[$id][0]; $top = [double]$script:Pos[$id][1] } catch {}
   }
   if ($null -eq $left) {
-    # 默认放在屏幕正中央（用 WorkArea：和 Window.Left 同一套 DIP 坐标，避免 DPI 虚拟化错位）
     $wa = [System.Windows.SystemParameters]::WorkArea
-    $left = [double]($wa.Left + ($wa.Width - $w) / 2)
-    $top = [double]($wa.Top + ($wa.Height - $h) / 2 + ($script:Pets.Count * 26))
+    $left = [double]($wa.Left + ($wa.Width - $win.Width) / 2)
+    $top = [double]($wa.Top + ($wa.Height - $win.Height) / 2 + ($script:Pets.Count * 30))
   }
   $win.Left = $left
   $win.Top = $top
@@ -283,15 +645,12 @@ function New-Pet($cfg) {
       $e.Handled = $true
     } catch {}
   })
-
   $win.Add_MouseMove({
     param($sender, $e)
     try {
       $s2 = $sender.Tag
       if (-not $s2.Drag) { return }
       $p = $sender.PointToScreen($e.GetPosition($sender))
-      # PointToScreen 是物理像素，Window.Left/Top 是 DIP：用 WPF 的 TransformFromDevice 做换算，
-      # 否则 150% 缩放下桌宠会比鼠标快 1.5 倍。
       $dx = ($p.X - $s2.Drag.sx)
       $dy = ($p.Y - $s2.Drag.sy)
       try {
@@ -305,7 +664,6 @@ function New-Pet($cfg) {
       if ($s2.Moved) { $sender.Left = $s2.Drag.wx + $dx; $sender.Top = $s2.Drag.wy + $dy }
     } catch {}
   })
-
   $win.Add_MouseLeftButtonUp({
     param($sender, $e)
     try {
@@ -320,73 +678,41 @@ function New-Pet($cfg) {
         return
       }
       Bounce $s2
-      Play-Sound ([string]$s2.Cfg.sound1)
-      Show-Bubble $s2
+      Play-Sound $s2 ([string]$s2.Cfg.sound1)
+      Invoke-PetVoice $s2 ''
       $e.Handled = $true
     } catch {}
   })
-
-  $menu = New-Object System.Windows.Controls.ContextMenu
-  $miForm = New-Object System.Windows.Controls.MenuItem
-  $miForm.Header = '切换形态'
-  $miForm.Tag = $st
-  $miForm.add_Click({
+  $win.Add_MouseRightButtonUp({
     param($sender, $e)
-    try {
-      $s2 = $sender.Tag
-      $target = if ($s2.Form2) { [string]$s2.Cfg.img1 } else { [string]$s2.Cfg.img2 }
-      Set-PetImage $s2 $target
-      Bounce $s2
-    } catch {}
+    try { Open-Menu $sender.Tag; $e.Handled = $true } catch {}
   })
-  [void]$menu.Items.Add($miForm)
 
-  $miBig = New-Object System.Windows.Controls.MenuItem
-  $miBig.Header = '放大'
-  $miBig.Tag = $st
-  $miBig.add_Click({ param($sender, $e) try { Resize-Pet $sender.Tag 1.12 } catch {} })
-  [void]$menu.Items.Add($miBig)
-
-  $miSmall = New-Object System.Windows.Controls.MenuItem
-  $miSmall.Header = '缩小'
-  $miSmall.Tag = $st
-  $miSmall.add_Click({ param($sender, $e) try { Resize-Pet $sender.Tag 0.89 } catch {} })
-  [void]$menu.Items.Add($miSmall)
-
-  $miClose = New-Object System.Windows.Controls.MenuItem
-  $miDesk = New-Object System.Windows.Controls.MenuItem
-  $miDesk.Header = '关闭桌面显示'
-  $miDesk.Tag = $st
-  $miDesk.add_Click({ param($sender, $e) try { Disable-Desktop $sender.Tag } catch {} })
-  [void]$menu.Items.Add($miDesk)
-
-  $miClose.Header = '关闭窗口'
-  $miClose.Tag = $st
-  $miClose.add_Click({ param($sender, $e) try { $sender.Tag.Win.Close() } catch {} })
-  [void]$menu.Items.Add($miClose)
-
-  $grid.ContextMenu = $menu
+  $gear = New-Object System.Windows.Controls.Button
+  $gear.Content = '☰ 菜单'
+  $gear.FontSize = 11
+  $gear.Padding = New-Object System.Windows.Thickness(6, 2, 6, 2)
+  $gear.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Left
+  $gear.VerticalAlignment = [System.Windows.VerticalAlignment]::Top
+  $gear.Margin = New-Object System.Windows.Thickness(6, 6, 0, 0)
+  $gear.Background = New-Brush ([string]$cfg.accent) 0.92
+  $gear.Foreground = [System.Windows.Media.Brushes]::White
+  $gear.BorderThickness = New-Object System.Windows.Thickness(0)
+  $gear.Tag = $st
+  $gear.add_Click({ param($sender, $e) try { Open-Menu $sender.Tag } catch {} })
+  [void]$grid.Children.Add($gear)
 
   $script:Pets[$id] = $st
-  try { $btnForm.Tag = $st; $btnDesk.Tag = $st } catch {}
   $win.Add_Closed({ param($sender, $e) try { $script:Pets.Remove([string]$sender.Tag.Cfg.id) | Out-Null } catch {} })
   $win.Show()
+  Update-PetInfo $st
   return $st
-}
-
-function Resize-Pet($st, [double]$factor) {
-  if (-not $st) { return }
-  $newSize = [math]::Max(120, [math]::Min(900, [double]$st.Size * $factor))
-  $st.Size = $newSize
-  $st.Img.Width = $newSize
-  $st.Img.Height = $newSize
-  $st.Win.Width = $newSize * 1.20
-  $st.Win.Height = $newSize * 1.18
 }
 
 function Close-Pet([string]$id) {
   $st = $script:Pets[$id]
   if (-not $st) { return }
+  try { if ($st.MenuWin) { $st.MenuWin.Close() } } catch {}
   try { $st.Win.Close() } catch {}
   $script:Pets.Remove($id) | Out-Null
 }
@@ -402,19 +728,23 @@ function Sync-Config() {
     $pets = @()
     try { $pets = @($cfg.pets) } catch {}
     if ($pets.Count -eq 0) {
-      foreach ($pid2 in @($script:Pets.Keys)) { Close-Pet $pid2 }
+      foreach ($id in @($script:Pets.Keys)) { Close-Pet $id }
       return
     }
-
     if (-not [string]::IsNullOrWhiteSpace([string]$cfg.authUrl)) { Ensure-Session ([string]$cfg.authUrl) }
 
     $wanted = @{}
-    foreach ($p in $cfg.pets) { $wanted[[string]$p.id] = $p }
+    foreach ($p in $pets) { $wanted[[string]$p.id] = $p }
     foreach ($id in @($script:Pets.Keys)) { if (-not $wanted.ContainsKey($id)) { Close-Pet $id } }
     foreach ($id in $wanted.Keys) {
-      if ($script:Pets.ContainsKey($id)) { $script:Pets[$id].Cfg = $wanted[$id] }
-      else { New-Pet $wanted[$id] | Out-Null }
+      if ($script:Pets.ContainsKey($id)) {
+        $script:Pets[$id].Cfg = $wanted[$id]
+        Update-PetInfo $script:Pets[$id]
+      } else {
+        New-Pet $wanted[$id] | Out-Null
+      }
     }
+
     try {
       $recAt = 0
       try { $recAt = [double]$cfg.recenterAt } catch {}
@@ -437,17 +767,56 @@ function Sync-Config() {
   } catch {}
 }
 
+$script:PidFile = $PosFile + '.pid'
+try {
+  $mutex = New-Object System.Threading.Mutex($false, 'Global\DshAiHubDesktopPetHelper')
+  if (-not $mutex.WaitOne(0)) {
+    try {
+      if (Test-Path -LiteralPath $script:PidFile) {
+        $oldPid = 0
+        try { $oldPid = [int]((Get-Content -LiteralPath $script:PidFile -Raw) -replace '[^0-9]', '') } catch {}
+        if ($oldPid -gt 0 -and $oldPid -ne $PID) { Stop-Process -Id $oldPid -Force -ErrorAction SilentlyContinue }
+      }
+    } catch {}
+    Start-Sleep -Milliseconds 500
+    if (-not $mutex.WaitOne(4000)) { exit }
+  }
+  $script:Mutex = $mutex
+  try {
+    $allHelpers = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue
+    foreach ($hp in @($allHelpers)) {
+      if ($null -eq $hp) { continue }
+      if ($hp.ProcessId -ne $PID -and $hp.CommandLine -and $hp.CommandLine -like '*desktop-pet.ps1*') {
+        try { Stop-Process -Id $hp.ProcessId -Force -ErrorAction SilentlyContinue } catch {}
+      }
+    }
+  } catch {}
+  Start-Sleep -Milliseconds 250
+  try { Set-Content -LiteralPath $script:PidFile -Value $PID -Encoding ASCII } catch {}
+} catch {}
+
 $timer = New-Object System.Windows.Threading.DispatcherTimer
 $timer.Interval = [TimeSpan]::FromMilliseconds(1200)
 $timer.add_Tick({ Sync-Config })
 $timer.Start()
+
+$dataTimer = New-Object System.Windows.Threading.DispatcherTimer
+$dataTimer.Interval = [TimeSpan]::FromSeconds(20)
+$dataTimer.add_Tick({
+  try {
+    foreach ($id in @($script:Pets.Keys)) {
+      try { Update-PetInfo $script:Pets[$id] } catch {}
+    }
+  } catch {}
+})
+$dataTimer.Start()
 
 $script:IdleStarted = [datetime]::Now
 $idleTimer = New-Object System.Windows.Threading.DispatcherTimer
 $idleTimer.Interval = [TimeSpan]::FromSeconds(5)
 $idleTimer.add_Tick({
   try {
-    if ($script:Pets.Count -eq 0 -and ([datetime]::Now - $script:IdleStarted).TotalSeconds -gt 25) {
+    if ($script:Pets.Count -eq 0 -and ([datetime]::Now - $script:IdleStarted).TotalSeconds -gt 30) {
       $idleTimer.Stop()
       $script:App.Shutdown()
     }
