@@ -413,10 +413,19 @@ function Open-Menu($st) {
     [void]$stack.Children.Add($btnClose)
 
     $st.MenuWin = $win
-    $win.Left = [double]($st.Win.Left - 350)
-    if ($win.Left -lt 0) { $win.Left = [double]($st.Win.Left + $st.Win.Width + 8) }
-    $win.Top = [double]$st.Win.Top
+    $waM = [System.Windows.SystemParameters]::WorkArea
+    $mw = [double]$win.Width
+    $mh = [double]$win.Height
+    $leftM = [double]($st.Win.Left - $mw - 10)
+    if ($leftM -lt $waM.Left) { $leftM = [double]($st.Win.Left + $st.Win.Width + 10) }
+    if (($leftM + $mw) -gt $waM.Right) { $leftM = [double]($waM.Right - $mw) }
+    $topM = [double]($st.Win.Top + $st.Win.Height - $mh - 10)
+    if ($topM -lt $waM.Top) { $topM = [double]$waM.Top }
+    if (($topM + $mh) -gt $waM.Bottom) { $topM = [double]($waM.Bottom - $mh) }
+    $win.Left = $leftM
+    $win.Top = $topM
     $win.Show()
+    try { $win.Activate() } catch {}
   } catch {}
 }
 
@@ -557,6 +566,18 @@ function Show-PetMutter($st) {
   return
 }
 
+function Show-Info($st, [int]$seconds = 8) {
+  try {
+    Update-PetInfo $st
+    $st.InfoBorder.Visibility = [System.Windows.Visibility]::Visible
+    if ($st.InfoTimer) { $st.InfoTimer.Stop() }
+    $st.InfoTimer = New-Object System.Windows.Threading.DispatcherTimer
+    $st.InfoTimer.Interval = [TimeSpan]::FromSeconds([math]::Max(2, $seconds))
+    $st.InfoTimer.add_Tick({ try { $st.InfoBorder.Visibility = [System.Windows.Visibility]::Collapsed; $st.InfoTimer.Stop(); $st.InfoTimer = $null } catch {} }.GetNewClosure())
+    $st.InfoTimer.Start()
+  } catch {}
+}
+
 function Toggle-Info($st) {
   try {
     if ($st.InfoBorder.Visibility -eq [System.Windows.Visibility]::Visible) {
@@ -564,13 +585,7 @@ function Toggle-Info($st) {
       if ($st.InfoTimer) { $st.InfoTimer.Stop(); $st.InfoTimer = $null }
       return
     }
-    Update-PetInfo $st
-    $st.InfoBorder.Visibility = [System.Windows.Visibility]::Visible
-    if ($st.InfoTimer) { $st.InfoTimer.Stop() }
-    $st.InfoTimer = New-Object System.Windows.Threading.DispatcherTimer
-    $st.InfoTimer.Interval = [TimeSpan]::FromSeconds(8)
-    $st.InfoTimer.add_Tick({ try { $st.InfoBorder.Visibility = [System.Windows.Visibility]::Collapsed; $st.InfoTimer.Stop(); $st.InfoTimer = $null } catch {} }.GetNewClosure())
-    $st.InfoTimer.Start()
+    Show-Info $st 8
   } catch {}
 }
 
@@ -635,7 +650,7 @@ function New-Pet($cfg) {
     Win = $win; Img = $img; Scale = $scale; InfoBorder = $info
     TxtName = $txtName; TxtBalance = $txtBalance; TxtPeak = $txtPeak; TxtToday = $txtToday
     Cfg = $cfg; Prefs = $prefs; Size = [double]$prefs.size; MenuWin = $null
-    Drag = $null; Moved = $false; Data = @{}; InfoTimer = $null
+    Drag = $null; Moved = $false; Data = @{}; InfoTimer = $null; LastEventAt = 0; JustShowedInfo = $false
     SizeVal = $null; TsVal = $null; VolLabel2 = $null
   }
   $win.Tag = $st
@@ -671,6 +686,12 @@ function New-Pet($cfg) {
     try {
       $s2 = $sender.Tag
       $p = $sender.PointToScreen($e.GetPosition($sender))
+      if ($s2.InfoBorder.Visibility -ne [System.Windows.Visibility]::Visible) {
+        $s2.JustShowedInfo = $true
+        Show-Info $s2 8
+      } else {
+        $s2.JustShowedInfo = $false
+      }
       $s2.Drag = @{ sx = $p.X; sy = $p.Y; wx = $sender.Left; wy = $sender.Top }
       $s2.Moved = $false
       [void]$sender.CaptureMouse()
@@ -722,7 +743,7 @@ function New-Pet($cfg) {
       Bounce $s2
       Play-Sound $s2 ([string]$s2.Cfg.sound1)
       Invoke-PetVoice $s2 ''
-      Toggle-Info $s2
+      if (-not $s2.JustShowedInfo) { Toggle-Info $s2 }
       $e.Handled = $true
     } catch {}
   })
@@ -745,7 +766,7 @@ function New-Pet($cfg) {
   $gearText.Foreground = [System.Windows.Media.Brushes]::White
   $gear.Child = $gearText
   $gear.Tag = $st
-  $gear.add_MouseLeftButtonUp({ param($sender, $e) try { $s2 = $sender.Tag; try { $s2.Win.ReleaseMouseCapture() } catch {}; $s2.Drag = $null; Open-Menu $s2; $e.Handled = $true } catch {} })
+  $gear.add_MouseLeftButtonDown({ param($sender, $e) try { Open-Menu $sender.Tag; $e.Handled = $true } catch {} })
   [void]$grid.Children.Add($gear)
 
   $script:Pets[$id] = $st
@@ -786,6 +807,17 @@ function Sync-Config() {
       if ($script:Pets.ContainsKey($id)) {
         $script:Pets[$id].Cfg = $wanted[$id]
         Update-PetInfo $script:Pets[$id]
+        try {
+          $ev = $wanted[$id].event
+          if ($null -ne $ev -and $null -ne $ev.at) {
+            $evAt = [double]$ev.at
+            if ($evAt -gt [double]$script:Pets[$id].LastEventAt) {
+              $script:Pets[$id].LastEventAt = $evAt
+              $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+              if (($nowMs - $evAt) -lt 30000) { Show-Info $script:Pets[$id] 8 }
+            }
+          }
+        } catch {}
       } else {
         New-Pet $wanted[$id] | Out-Null
       }

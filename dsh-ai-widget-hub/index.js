@@ -355,6 +355,7 @@ export default {
     let desktopChild = null
     let desktopRecenterAt = 0
     const petData = {}
+    const petEvents = {}
     function desktopPets() {
       // v0.4.0：统一桌面显示 —— 只要 AI娘 在面板里开启，就由桌面助手显示，DSH 内不再显示挂件本体
       const pets = []
@@ -376,6 +377,7 @@ export default {
           sound1: path.join(assetsDir, 'Ya1.mp3'),
           sound2: path.join(assetsDir, 'Ya2.mp3'),
           data: petData[widget.id] || null,
+          event: petEvents[widget.id] || null,
         })
       }
       return pets
@@ -884,6 +886,34 @@ export default {
                 updatedAt: Date.now(),
               }
             }
+            try { writeDesktopConfig() } catch (err) {}
+            sendJson(res, 200, { ok: true })
+          }),
+        )
+
+        // POST /dsh-ai-hub/pet-event —— Client 上报（例如对话结束），Host 转给桌面助手弹气泡
+        register(
+          'exact',
+          '/dsh-ai-hub/pet-event',
+          routed(async (req, res) => {
+            const method = String((req && req.method) || 'GET').toUpperCase()
+            if (method !== 'POST') { sendMethodNotAllowed(res, 'POST'); return }
+            let payload
+            try { payload = await readJsonBody(req, MAX_BODY_BYTES) } catch (err) {
+              const code = (err && err.code) || 'bad-request'
+              sendJson(res, code === 'body-too-large' ? 413 : 400, { ok: false, error: { code, message: String((err && err.message) || err) } })
+              return
+            }
+            if (payload === null || typeof payload !== 'object' || typeof payload.id !== 'string') {
+              sendJson(res, 400, { ok: false, error: { code: 'bad-json', message: 'body must be { id, type }' } })
+              return
+            }
+            const widget = findWidget(payload.id)
+            if (widget === undefined) {
+              sendJson(res, 400, { ok: false, error: { code: 'unknown-id', message: 'unknown widget id' } })
+              return
+            }
+            petEvents[widget.id] = { type: typeof payload.type === 'string' ? payload.type : 'turn-end', at: Date.now() }
             try { writeDesktopConfig() } catch (err) {}
             sendJson(res, 200, { ok: true })
           }),

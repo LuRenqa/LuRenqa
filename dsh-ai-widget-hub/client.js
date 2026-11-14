@@ -38,6 +38,7 @@ window.__ModuleLoader__.load({
     var API_DESKTOP = '/dsh-ai-hub/desktop/toggle';
     var API_RECENTER = '/dsh-ai-hub/recenter';
     var API_PET_DATA = '/dsh-ai-hub/pet-data';
+    var API_PET_EVENT = '/dsh-ai-hub/pet-event';
     var OFF_PREFIX = 'dshaihub-off-';
     var POLL_MS = 4000; // 状态轮询（桌面开关由助手信号驱动，4s 内同步 UI）
 
@@ -750,6 +751,7 @@ window.__ModuleLoader__.load({
       var phaseRef = useRef('loading');
       var busyRef = useRef({});
       var bulkRef = useRef(false);
+      var lastTurnSeqRef = useRef({});
       var inflightRef = useRef(false);
       var aliveRef = useRef(true);
 
@@ -901,6 +903,33 @@ window.__ModuleLoader__.load({
           markBusy(widget.id, false);
           return result;
         });
+      }
+
+      /** 轮询各挂件最近一轮消耗（last-turn），对话结束时通知 Host 让桌面助手自动弹气泡。 */
+      function pollTurnEvents() {
+        try {
+          var list = widgetsRef.current || [];
+          for (var i = 0; i < list.length; i++) {
+            (function (w) {
+              if (!w || w.enabled !== true) return;
+              fetch('/dsh-' + w.id + '/last-turn.json', { credentials: 'same-origin', cache: 'no-store' })
+                .then(function (r) { return r.json() })
+                .then(function (d) {
+                  if (!d || typeof d.seq !== 'number') return;
+                  var last = lastTurnSeqRef.current[w.id];
+                  lastTurnSeqRef.current[w.id] = d.seq;
+                  if (typeof last !== 'number') return;
+                  if (d.seq > last && d.amount !== null && d.amount !== undefined) {
+                    fetch(API_PET_EVENT, {
+                      method: 'POST', credentials: 'same-origin', cache: 'no-store',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ id: w.id, type: 'turn-end' }),
+                    }).catch(function () {});
+                  }
+                }).catch(function () {});
+            })(list[i]);
+          }
+        } catch (err) {}
       }
 
       /** 把各挂件余额接口的数据抓给 Host（桌面助手只读 Host 配置文件，不做鉴权）。 */
@@ -1065,6 +1094,8 @@ window.__ModuleLoader__.load({
           load({ silent: true });
         }, POLL_MS);
         pushPetData();
+        pollTurnEvents();
+        var turnEventTimer = window.setInterval(function () { pollTurnEvents(); }, 4000);
         var petDataTimer = window.setInterval(function () { pushPetData(); }, 20000);
         var onFocus = function () { load({ silent: true }); };
         var onDesktopChanged = function () { load({ silent: true }); };
@@ -1074,6 +1105,7 @@ window.__ModuleLoader__.load({
           aliveRef.current = false;
           window.clearInterval(timer);
           window.clearInterval(petDataTimer);
+          window.clearInterval(turnEventTimer);
           window.removeEventListener('focus', onFocus);
           window.removeEventListener('dsh-ai-hub:desktop-changed', onDesktopChanged);
         };
