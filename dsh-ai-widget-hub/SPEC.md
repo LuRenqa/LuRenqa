@@ -65,6 +65,9 @@
     冷却内该挂件忽略新点击；计时变量在各自 script 内，互不影响。
 18. **v0.2.13**：Client 面板按 `widgets.enabled === true` 统计数量，`enabledCount >= 4` 时在 header 渲染
     `.dshaihub-memwarn` 警告条（「开启过多AI娘可能引起卡顿，请合理规划内存。」）。
+32. **v0.4.1**：① 拖动/启动/缩放都按 WorkArea 夹取位置；② 菜单按钮与菜单圆角加大；
+    ③ 信息气泡默认隐藏，点击 AI娘 Toggle-Info（8s 自动收起）；④ 数据链路改为 Client 抓 `/dsh-<id>/balance.json` →
+    POST `/dsh-ai-hub/pet-data` → Host 写入桌面助手配置（pet.data），助手不再做 HTTP 鉴权。
 31. **v0.4.0 统一桌面模式**：Client 改名「AI娘集中营」并全局隐藏 `[data-dsh-widget-root]`（DSH 内不显示挂件）；
     Host 的 desktopPets 改为「所有 mounted 挂件」，助手重写为：透明角色 + 常驻信息框（名字/余额/峰谷/今日消耗）+ 菜单窗口
     （size / textScale / form / 记账 / 音效），prefs 存 `<pos>.prefs.json`；预留 Invoke-PetVoice / Show-PetMutter。

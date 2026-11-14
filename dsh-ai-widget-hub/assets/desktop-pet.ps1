@@ -151,21 +151,17 @@ function Ensure-Session([string]$authUrl) {
 function Fetch-PetData($st) {
   $result = @{ ok = $false; balance = $null; currency = ''; isPeak = $false; peakAt = 0; today = $null; todayCurrency = ''; usageLabel = ''; at = 0 }
   try {
-    $url = [string]$st.Cfg.balanceUrl
-    if ([string]::IsNullOrWhiteSpace($url)) { return $result }
-    $resp = Invoke-WebRequest -Uri $url -WebSession $script:Session -UseBasicParsing -TimeoutSec 8
-    $r = $resp.Content | ConvertFrom-Json
-    if ($r) {
-      $result.ok = ($r.ok -eq $true)
-      if ($null -ne $r.totalBalance) { $result.balance = [double]$r.totalBalance }
-      $result.currency = [string]$r.currency
-      $result.isPeak = ($r.isPeak -eq $true)
-      if ($null -ne $r.peakNextChangeAt) { $result.peakAt = [double]$r.peakNextChangeAt }
-      if ($null -ne $r.todayUsage) { $result.today = [double]$r.todayUsage }
-      $result.todayCurrency = [string]$r.todayUsageCurrency
-      $result.usageLabel = [string]$r.usageLabel
-      $result.at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-    }
+    $d = $st.Cfg.data
+    if ($null -eq $d) { return $result }
+    if ($d.ok -eq $true) { $result.ok = $true }
+    if ($null -ne $d.balance) { $result.balance = [double]$d.balance }
+    $result.currency = [string]$d.currency
+    $result.isPeak = ($d.isPeak -eq $true)
+    if ($null -ne $d.peakNextChangeAt) { $result.peakAt = [double]$d.peakNextChangeAt }
+    if ($null -ne $d.todayUsage) { $result.today = [double]$d.todayUsage }
+    $result.todayCurrency = [string]$d.todayUsageCurrency
+    $result.usageLabel = [string]$d.usageLabel
+    $result.at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
   } catch {}
   return $result
 }
@@ -225,6 +221,17 @@ function Apply-PetLayout($st) {
     $st.Win.Width = $w
     $st.Win.Height = $h
     $st.InfoBorder.Width = $infoW
+    try {
+      $waL = [System.Windows.SystemParameters]::WorkArea
+      $l2 = [double]$st.Win.Left
+      $t2 = [double]$st.Win.Top
+      if ($l2 -lt $waL.Left) { $l2 = $waL.Left }
+      if ($t2 -lt $waL.Top) { $t2 = $waL.Top }
+      if ($l2 -gt ($waL.Right - $w)) { $l2 = $waL.Right - $w }
+      if ($t2 -gt ($waL.Bottom - $h)) { $t2 = $waL.Bottom - $h }
+      $st.Win.Left = $l2
+      $st.Win.Top = $t2
+    } catch {}
     $st.TxtName.FontSize = $font
     $st.TxtBalance.FontSize = $font
     $st.TxtPeak.FontSize = [math]::Max(9, $font - 1.5)
@@ -248,7 +255,7 @@ function Open-Menu($st) {
     $win.Height = 470
 
     $border = New-Object System.Windows.Controls.Border
-    $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
+    $border.CornerRadius = New-Object System.Windows.CornerRadius(20)
     $border.Background = New-Brush '#fbfaff' 0.98
     $border.BorderThickness = New-Object System.Windows.Thickness(1.5)
     $border.BorderBrush = New-Brush $accent 0.9
@@ -438,7 +445,7 @@ function Open-Accounting($st) {
     $win.Width = 330
     $win.Height = 260
     $border = New-Object System.Windows.Controls.Border
-    $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
+    $border.CornerRadius = New-Object System.Windows.CornerRadius(20)
     $border.Background = New-Brush '#fbfaff' 0.98
     $border.BorderThickness = New-Object System.Windows.Thickness(1.5)
     $border.BorderBrush = New-Brush ([string]$st.Cfg.accent) 0.9
@@ -468,7 +475,7 @@ function Open-SoundMenu($st) {
     $win.Width = 300
     $win.Height = 230
     $border = New-Object System.Windows.Controls.Border
-    $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
+    $border.CornerRadius = New-Object System.Windows.CornerRadius(20)
     $border.Background = New-Brush '#fbfaff' 0.98
     $border.BorderThickness = New-Object System.Windows.Thickness(1.5)
     $border.BorderBrush = New-Brush ([string]$st.Cfg.accent) 0.9
@@ -550,6 +557,23 @@ function Show-PetMutter($st) {
   return
 }
 
+function Toggle-Info($st) {
+  try {
+    if ($st.InfoBorder.Visibility -eq [System.Windows.Visibility]::Visible) {
+      $st.InfoBorder.Visibility = [System.Windows.Visibility]::Collapsed
+      if ($st.InfoTimer) { $st.InfoTimer.Stop(); $st.InfoTimer = $null }
+      return
+    }
+    Update-PetInfo $st
+    $st.InfoBorder.Visibility = [System.Windows.Visibility]::Visible
+    if ($st.InfoTimer) { $st.InfoTimer.Stop() }
+    $st.InfoTimer = New-Object System.Windows.Threading.DispatcherTimer
+    $st.InfoTimer.Interval = [TimeSpan]::FromSeconds(8)
+    $st.InfoTimer.add_Tick({ try { $st.InfoBorder.Visibility = [System.Windows.Visibility]::Collapsed; $st.InfoTimer.Stop(); $st.InfoTimer = $null } catch {} }.GetNewClosure())
+    $st.InfoTimer.Start()
+  } catch {}
+}
+
 function New-Pet($cfg) {
   $id = [string]$cfg.id
   $prefs = Get-Prefs $id
@@ -577,7 +601,7 @@ function New-Pet($cfg) {
   [void]$grid.Children.Add($img)
 
   $info = New-Object System.Windows.Controls.Border
-  $info.CornerRadius = New-Object System.Windows.CornerRadius(14)
+  $info.CornerRadius = New-Object System.Windows.CornerRadius(20)
   $info.Background = New-Brush '#fffdf7' 0.97
   $info.BorderThickness = New-Object System.Windows.Thickness(2)
   $info.BorderBrush = New-Brush ([string]$cfg.accent) 1
@@ -602,6 +626,7 @@ function New-Pet($cfg) {
   $txtToday = New-Object System.Windows.Controls.TextBlock
   $txtToday.Foreground = New-Brush '#6b6580' 1
   [void]$infoStack.Children.Add($txtToday)
+  $info.Visibility = [System.Windows.Visibility]::Collapsed
   [void]$grid.Children.Add($info)
 
   $win.Content = $grid
@@ -610,7 +635,7 @@ function New-Pet($cfg) {
     Win = $win; Img = $img; Scale = $scale; InfoBorder = $info
     TxtName = $txtName; TxtBalance = $txtBalance; TxtPeak = $txtPeak; TxtToday = $txtToday
     Cfg = $cfg; Prefs = $prefs; Size = [double]$prefs.size; MenuWin = $null
-    Drag = $null; Moved = $false; Data = @{}
+    Drag = $null; Moved = $false; Data = @{}; InfoTimer = $null
     SizeVal = $null; TsVal = $null; VolLabel2 = $null
   }
   $win.Tag = $st
@@ -631,6 +656,13 @@ function New-Pet($cfg) {
     $left = [double]($wa.Left + ($wa.Width - $win.Width) / 2)
     $top = [double]($wa.Top + ($wa.Height - $win.Height) / 2 + ($script:Pets.Count * 30))
   }
+  try {
+    $wa0 = [System.Windows.SystemParameters]::WorkArea
+    if ($left -lt $wa0.Left) { $left = $wa0.Left }
+    if ($top -lt $wa0.Top) { $top = $wa0.Top }
+    if ($left -gt ($wa0.Right - $win.Width)) { $left = $wa0.Right - $win.Width }
+    if ($top -gt ($wa0.Bottom - $win.Height)) { $top = $wa0.Bottom - $win.Height }
+  } catch {}
   $win.Left = $left
   $win.Top = $top
 
@@ -661,7 +693,17 @@ function New-Pet($cfg) {
         $dy = $dip.Y
       } catch {}
       if ([math]::Abs($dx) + [math]::Abs($dy) -gt 5) { $s2.Moved = $true }
-      if ($s2.Moved) { $sender.Left = $s2.Drag.wx + $dx; $sender.Top = $s2.Drag.wy + $dy }
+      if ($s2.Moved) {
+        $wa = [System.Windows.SystemParameters]::WorkArea
+        $nl = $s2.Drag.wx + $dx
+        $nt = $s2.Drag.wy + $dy
+        if ($nl -lt $wa.Left) { $nl = $wa.Left }
+        if ($nt -lt $wa.Top) { $nt = $wa.Top }
+        if ($nl -gt ($wa.Right - $sender.Width)) { $nl = $wa.Right - $sender.Width }
+        if ($nt -gt ($wa.Bottom - $sender.Height)) { $nt = $wa.Bottom - $sender.Height }
+        $sender.Left = $nl
+        $sender.Top = $nt
+      }
     } catch {}
   })
   $win.Add_MouseLeftButtonUp({
@@ -680,6 +722,7 @@ function New-Pet($cfg) {
       Bounce $s2
       Play-Sound $s2 ([string]$s2.Cfg.sound1)
       Invoke-PetVoice $s2 ''
+      Toggle-Info $s2
       $e.Handled = $true
     } catch {}
   })
@@ -688,18 +731,21 @@ function New-Pet($cfg) {
     try { Open-Menu $sender.Tag; $e.Handled = $true } catch {}
   })
 
-  $gear = New-Object System.Windows.Controls.Button
-  $gear.Content = '☰ 菜单'
-  $gear.FontSize = 11
-  $gear.Padding = New-Object System.Windows.Thickness(6, 2, 6, 2)
+  $gear = New-Object System.Windows.Controls.Border
+  $gear.CornerRadius = New-Object System.Windows.CornerRadius(20)
+  $gear.Background = New-Brush ([string]$cfg.accent) 0.92
+  $gear.Padding = New-Object System.Windows.Thickness(9, 3, 9, 3)
   $gear.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Left
   $gear.VerticalAlignment = [System.Windows.VerticalAlignment]::Top
   $gear.Margin = New-Object System.Windows.Thickness(6, 6, 0, 0)
-  $gear.Background = New-Brush ([string]$cfg.accent) 0.92
-  $gear.Foreground = [System.Windows.Media.Brushes]::White
-  $gear.BorderThickness = New-Object System.Windows.Thickness(0)
+  $gear.Cursor = [System.Windows.Input.Cursors]::Hand
+  $gearText = New-Object System.Windows.Controls.TextBlock
+  $gearText.Text = '☰ 菜单'
+  $gearText.FontSize = 11
+  $gearText.Foreground = [System.Windows.Media.Brushes]::White
+  $gear.Child = $gearText
   $gear.Tag = $st
-  $gear.add_Click({ param($sender, $e) try { Open-Menu $sender.Tag } catch {} })
+  $gear.add_MouseLeftButtonUp({ param($sender, $e) try { $s2 = $sender.Tag; try { $s2.Win.ReleaseMouseCapture() } catch {}; $s2.Drag = $null; Open-Menu $s2; $e.Handled = $true } catch {} })
   [void]$grid.Children.Add($gear)
 
   $script:Pets[$id] = $st

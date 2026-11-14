@@ -37,6 +37,7 @@ window.__ModuleLoader__.load({
     var API_BULK = '/dsh-ai-hub/toggle-all';
     var API_DESKTOP = '/dsh-ai-hub/desktop/toggle';
     var API_RECENTER = '/dsh-ai-hub/recenter';
+    var API_PET_DATA = '/dsh-ai-hub/pet-data';
     var OFF_PREFIX = 'dshaihub-off-';
     var POLL_MS = 4000; // 状态轮询（桌面开关由助手信号驱动，4s 内同步 UI）
 
@@ -902,6 +903,45 @@ window.__ModuleLoader__.load({
         });
       }
 
+      /** 把各挂件余额接口的数据抓给 Host（桌面助手只读 Host 配置文件，不做鉴权）。 */
+      function pushPetData() {
+        try {
+          var list = widgetsRef.current || [];
+          var pets = {};
+          var jobs = [];
+          for (var i = 0; i < list.length; i++) {
+            (function (w) {
+              if (!w || w.enabled !== true) return;
+              jobs.push(fetch('/dsh-' + w.id + '/balance.json', { credentials: 'same-origin', cache: 'no-store' })
+                .then(function (r) { return r.json() })
+                .then(function (d) {
+                  if (!d || typeof d !== 'object') return;
+                  pets[w.id] = {
+                    ok: d.ok === true,
+                    balance: (typeof d.totalBalance === 'number') ? d.totalBalance : null,
+                    currency: typeof d.currency === 'string' ? d.currency : '',
+                    isPeak: d.isPeak === true,
+                    peakNextChangeAt: (typeof d.peakNextChangeAt === 'number') ? d.peakNextChangeAt : null,
+                    todayUsage: (typeof d.todayUsage === 'number') ? d.todayUsage : null,
+                    todayUsageCurrency: typeof d.todayUsageCurrency === 'string' ? d.todayUsageCurrency : '',
+                    usageLabel: typeof d.usageLabel === 'string' ? d.usageLabel : '',
+                  };
+                }).catch(function () {}));
+            })(list[i]);
+          }
+          if (!jobs.length) return;
+          Promise.all(jobs).then(function () {
+            if (!aliveRef.current) return;
+            if (!Object.keys(pets).length) return;
+            fetch(API_PET_DATA, {
+              method: 'POST', credentials: 'same-origin', cache: 'no-store',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ pets: pets }),
+            }).catch(function () {});
+          });
+        } catch (err) {}
+      }
+
       /** 防卡死：把所有开启的 AI娘拉回屏幕正中央（DSH 内实例 + 桌面宠物一起重置）。 */
       function recenterAll() {
         try {
@@ -1024,6 +1064,8 @@ window.__ModuleLoader__.load({
           if (document.hidden) return; // 页面在后台就不轮询
           load({ silent: true });
         }, POLL_MS);
+        pushPetData();
+        var petDataTimer = window.setInterval(function () { pushPetData(); }, 20000);
         var onFocus = function () { load({ silent: true }); };
         var onDesktopChanged = function () { load({ silent: true }); };
         window.addEventListener('dsh-ai-hub:desktop-changed', onDesktopChanged);
@@ -1031,6 +1073,7 @@ window.__ModuleLoader__.load({
         return function () {
           aliveRef.current = false;
           window.clearInterval(timer);
+          window.clearInterval(petDataTimer);
           window.removeEventListener('focus', onFocus);
           window.removeEventListener('dsh-ai-hub:desktop-changed', onDesktopChanged);
         };
