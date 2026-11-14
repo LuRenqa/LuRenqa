@@ -104,7 +104,7 @@ function Format-Money($value, [string]$currency) {
   } catch { return '—' }
 }
 
-function Play-Sound($st, [string]$path) {
+function Play-Sound($st, [string]$path, [double]$volOverride = -1) {
   try {
     if (-not $st.Prefs.soundOn) {
       try { Add-Content -LiteralPath ($PosFile + '.snd.log') -Value ((Get-Date -Format 'HH:mm:ss') + ' skip soundOn=false ' + (Split-Path -Leaf $path)) -Encoding UTF8 } catch {}
@@ -112,9 +112,10 @@ function Play-Sound($st, [string]$path) {
     }
     if ([string]::IsNullOrWhiteSpace($path)) { return }
     if (-not (Test-Path -LiteralPath $path)) { return }
-    $rawVol = [math]::Max(0, [math]::Min(1, [double]$st.Prefs.volume))
-    $effVol = [math]::Pow($rawVol, 0.6)
-    if ($rawVol -gt 0 -and $effVol -lt 0.06) { $effVol = 0.06 }
+    $rawVol = [double]$st.Prefs.volume
+    if ($volOverride -ge 0) { $rawVol = $volOverride }
+    $rawVol = [math]::Max(0, [math]::Min(1, $rawVol))
+    $effVol = 0.5 + 0.5 * $rawVol
     $player = New-Object System.Windows.Media.MediaPlayer
     $state = @{ vol = $effVol }
     $player.add_MediaOpened({ param($sender, $e) try { $sender.IsMuted = $false; $sender.Volume = $state.vol } catch {} }.GetNewClosure())
@@ -124,7 +125,7 @@ function Play-Sound($st, [string]$path) {
     $player.Volume = $effVol
     [void]$script:Players.Add($player)
     if ($script:Players.Count -gt 12) { $script:Players.RemoveAt(0) }
-    try { Add-Content -LiteralPath ($PosFile + '.snd.log') -Value ((Get-Date -Format 'HH:mm:ss') + ' play raw=' + $rawVol + ' eff=' + $effVol + ' ' + (Split-Path -Leaf $path)) -Encoding UTF8 } catch {}
+    try { Add-Content -LiteralPath ($PosFile + '.snd.log') -Value ((Get-Date -Format 'HH:mm:ss') + ' play raw=' + $rawVol + ' eff=' + $effVol + ' override=' + $volOverride + ' ' + (Split-Path -Leaf $path)) -Encoding UTF8 } catch {}
   } catch {
     try { Add-Content -LiteralPath ($PosFile + '.snd.log') -Value ((Get-Date -Format 'HH:mm:ss') + ' error ' + $_.Exception.Message) -Encoding UTF8 } catch {}
   }
@@ -653,6 +654,8 @@ function Open-SoundMenu($st) {
       } catch {}
     })
     $st.VolLabel2 = $volLabel
+    $st.VolSlider = $vol
+    $windowVol = $vol
 
     $volVal = New-Object System.Windows.Controls.TextBlock
     $volVal.Text = [string]([int]([double]$st.Prefs.volume * 100)) + '%'
@@ -688,11 +691,12 @@ function Open-SoundMenu($st) {
         try {
           $tag = $sender.Tag
           $tag.st.Prefs.volume = [double]$tag.pct / 100.0
+          try { Add-Content -LiteralPath ($PosFile + '.snd.log') -Value ((Get-Date -Format 'HH:mm:ss') + ' preset pct=' + $tag.pct + ' vol=' + $tag.st.Prefs.volume) -Encoding UTF8 } catch {}
           $tag.vol.Value = [double]$tag.pct
           if ($tag.st.VolLabel2) { $tag.st.VolLabel2.Text = '音量 ' + [string]$tag.pct + '%' }
           if ($tag.st.VolNum) { $tag.st.VolNum.Text = [string]$tag.pct + '%' }
           Save-Prefs
-          Play-Sound $tag.st ([string]$tag.st.Cfg.sound1)
+          Play-Sound $tag.st ([string]$tag.st.Cfg.sound1) ([double]$tag.pct / 100.0)
           $e.Handled = $true
         } catch {}
       })
@@ -702,7 +706,8 @@ function Open-SoundMenu($st) {
 
     $btnTest = New-RoundButton '试听按压音效' '#eef0f7' '#2a2140' 28 10
     $btnTest.Tag = $st
-    $btnTest.add_MouseLeftButtonUp({ param($sender, $e) try { Play-Sound $sender.Tag ([string]$sender.Tag.Cfg.sound1); $e.Handled = $true } catch {} })
+    $btnTest.Tag = $st
+    $btnTest.add_MouseLeftButtonUp({ param($sender, $e) try { $sl = $sender.Tag.VolSlider; Play-Sound $sender.Tag ([string]$sender.Tag.Cfg.sound1) ([double]$sl.Value / 100.0); $e.Handled = $true } catch {} })
     [void]$stack.Children.Add($btnTest)
 
     $btnClose = New-RoundButton '关闭' '#eef0f7' '#2a2140' 28 10
