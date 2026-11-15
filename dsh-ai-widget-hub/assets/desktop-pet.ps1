@@ -55,7 +55,15 @@ function Load-Prefs() {
         $form2 = ($v.form2 -eq $true)
         if ($null -ne $v.soundOn) { $soundOn = ($v.soundOn -ne $false) }
         if ($null -ne $v.volume) { $vol = [double]$v.volume }
-        $script:Prefs[$p.Name] = @{ size = $size; textScale = $ts; form2 = $form2; soundOn = $soundOn; volume = $vol }
+        $turns = @()
+        if ($v.turns) {
+          try {
+            foreach ($t in @($v.turns)) {
+              $turns += @{ at = [double]$t.at; amount = [double]$t.amount; currency = [string]$t.currency }
+            }
+          } catch {}
+        }
+        $script:Prefs[$p.Name] = @{ size = $size; textScale = $ts; form2 = $form2; soundOn = $soundOn; volume = $vol; turns = $turns }
       }
     } catch {}
   }
@@ -63,7 +71,7 @@ function Load-Prefs() {
 
 function Get-Prefs([string]$id) {
   if (-not $script:Prefs.ContainsKey($id)) {
-    $script:Prefs[$id] = @{ size = 340; textScale = 1.0; form2 = $false; soundOn = $true; volume = 0.8 }
+    $script:Prefs[$id] = @{ size = 340; textScale = 1.0; form2 = $false; soundOn = $true; volume = 0.8; turns = @() }
   }
   return $script:Prefs[$id]
 }
@@ -213,6 +221,18 @@ function Update-PetInfo($st) {
     } else {
       $st.TxtPeak.Foreground = New-Brush '#2fa36b' 1
     }
+    $turnText = '本次消耗 —'
+    if ($null -ne $st.LastTurn -and $null -ne $st.LastTurn.amount) {
+      $tcur = [string]$st.LastTurn.currency
+      if ([string]::IsNullOrWhiteSpace($tcur)) { $tcur = [string]$data.currency }
+      $turnText = '本次消耗 ' + (Format-Money $st.LastTurn.amount $tcur)
+    } elseif ($null -ne $st.Prefs.turns -and @($st.Prefs.turns).Count -gt 0) {
+      $lastT = @($st.Prefs.turns)[-1]
+      $tcur = [string]$lastT.currency
+      if ([string]::IsNullOrWhiteSpace($tcur)) { $tcur = [string]$data.currency }
+      $turnText = '本次消耗 ' + (Format-Money $lastT.amount $tcur)
+    }
+    $st.TxtTurn.Text = $turnText
     if ($null -ne $data.today) {
       $cur = [string]$data.todayCurrency
       if ([string]::IsNullOrWhiteSpace($cur)) { $cur = [string]$data.currency }
@@ -233,7 +253,7 @@ function Apply-PetLayout($st) {
     if ($ts -gt 2.0) { $ts = 2.0 }
     $font = [math]::Round(15.0 * $ts, 1)
     $lineH = [math]::Round($font * 1.5, 1)
-    $infoH = [math]::Round(4 * $lineH + 34, 1)
+    $infoH = [math]::Round(5 * $lineH + 38, 1)
     $infoW = [math]::Round([math]::Max($size * 0.72, 175 * $ts), 1)
     $w = [math]::Round([math]::Max($infoW + 16, $size * 1.12), 1)
     $h = [math]::Round($size + $infoH + 14, 1)
@@ -259,6 +279,7 @@ function Apply-PetLayout($st) {
     $st.TxtBalance.FontSize = $font
     $st.TxtPeak.FontSize = [math]::Max(9, $font - 1.5)
     $st.TxtToday.FontSize = [math]::Max(9, $font - 1.5)
+    if ($st.TxtTurn) { $st.TxtTurn.FontSize = [math]::Max(9, $font - 1.5) }
     $st.Size = $size
   } catch {}
 }
@@ -533,6 +554,26 @@ function Open-Accounting($st) {
     [void]$lines.AppendLine('峰谷：' + (Peak-Text $st))
     if ($data.usageLabel) { [void]$lines.AppendLine('记账口径：' + [string]$data.usageLabel) }
     [void]$lines.AppendLine('')
+    [void]$lines.AppendLine('')
+    [void]$lines.AppendLine('—— 最近对话消耗 ——')
+    try {
+      if ($null -eq $st.Prefs.turns) { $st.Prefs.turns = @() }
+      $turnsAll = @($st.Prefs.turns)
+      if ($turnsAll.Count -eq 0) {
+        [void]$lines.AppendLine('（暂无记录）')
+      } else {
+        $recent = @($turnsAll | Select-Object -Last 12)
+        [array]::Reverse($recent)
+        foreach ($t in $recent) {
+          $tsT = [double]$t.at
+          if ($tsT -gt 1000000000000) { $dtT = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$tsT).ToLocalTime() }
+          else { $dtT = [DateTimeOffset]::FromUnixTimeSeconds([long]$tsT).ToLocalTime() }
+          $curT = [string]$t.currency
+          if ([string]::IsNullOrWhiteSpace($curT)) { $curT = [string]$st.Data.currency }
+          [void]$lines.AppendLine($dtT.ToString('MM-dd HH:mm') + '   ' + (Format-Money $t.amount $curT))
+        }
+      }
+    } catch {}
     [void]$lines.AppendLine('（详细记账仍在 DSH 内的挂件设置中）')
 
     $win = New-Object System.Windows.Window
@@ -541,8 +582,8 @@ function Open-Accounting($st) {
     $win.Background = [System.Windows.Media.Brushes]::Transparent
     $win.ShowInTaskbar = $false
     $win.Topmost = $true
-    $win.Width = 330
-    $win.Height = 320
+    $win.Width = 350
+    $win.Height = 430
     $border = New-Object System.Windows.Controls.Border
     $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
     $border.Background = New-Brush '#fbfaff' 0.98
@@ -816,6 +857,9 @@ function New-Pet($cfg) {
   $txtToday = New-Object System.Windows.Controls.TextBlock
   $txtToday.Foreground = New-Brush '#6b6580' 1
   [void]$infoStack.Children.Add($txtToday)
+  $txtTurn = New-Object System.Windows.Controls.TextBlock
+  $txtTurn.Foreground = New-Brush '#2a2140' 1
+  [void]$infoStack.Children.Add($txtTurn)
   $info.Visibility = [System.Windows.Visibility]::Collapsed
   [void]$grid.Children.Add($info)
 
@@ -823,9 +867,9 @@ function New-Pet($cfg) {
 
   $st = @{
     Win = $win; Img = $img; Scale = $scale; InfoBorder = $info
-    TxtName = $txtName; TxtBalance = $txtBalance; TxtPeak = $txtPeak; TxtToday = $txtToday
+    TxtName = $txtName; TxtBalance = $txtBalance; TxtPeak = $txtPeak; TxtToday = $txtToday; TxtTurn = $txtTurn
     Cfg = $cfg; Prefs = $prefs; Size = [double]$prefs.size; MenuWin = $null
-    Drag = $null; Moved = $false; Data = @{}; InfoTimer = $null; LastEventAt = 0; JustShowedInfo = $false
+    Drag = $null; Moved = $false; Data = @{}; InfoTimer = $null; LastEventAt = 0; JustShowedInfo = $false; LastTurn = $null
     SizeVal = $null; TsVal = $null; VolLabel2 = $null
   }
   $win.Tag = $st
@@ -989,8 +1033,20 @@ function Sync-Config() {
             $evAt = [double]$ev.at
             if ($evAt -gt [double]$script:Pets[$id].LastEventAt) {
               $script:Pets[$id].LastEventAt = $evAt
+              $stEv = $script:Pets[$id]
+              $stEv.LastTurn = @{ amount = $ev.amount; currency = $ev.currency; ts = $ev.ts }
+              if ($null -eq $stEv.Prefs.turns) { $stEv.Prefs.turns = @() }
+              if ($null -ne $ev.amount) {
+                $turns = @($stEv.Prefs.turns)
+                $atTs = $ev.ts
+                if ($null -eq $atTs) { $atTs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
+                $turns += @{ at = [double]$atTs; amount = [double]$ev.amount; currency = [string]$ev.currency }
+                if ($turns.Count -gt 100) { $turns = @($turns | Select-Object -Last 100) }
+                $stEv.Prefs.turns = $turns
+                Save-Prefs
+              }
               $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-              if (($nowMs - $evAt) -lt 30000) { Show-Info $script:Pets[$id] 8 }
+              if (($nowMs - $evAt) -lt 60000) { Show-Info $stEv 8 }
             }
           }
         } catch {}

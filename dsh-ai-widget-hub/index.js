@@ -913,7 +913,13 @@ export default {
               sendJson(res, 400, { ok: false, error: { code: 'unknown-id', message: 'unknown widget id' } })
               return
             }
-            petEvents[widget.id] = { type: typeof payload.type === 'string' ? payload.type : 'turn-end', at: Date.now() }
+            petEvents[widget.id] = {
+              type: typeof payload.type === 'string' ? payload.type : 'turn-end',
+              at: Date.now(),
+              amount: (typeof payload.amount === 'number' && isFinite(payload.amount)) ? payload.amount : null,
+              currency: typeof payload.currency === 'string' ? payload.currency : '',
+              ts: (typeof payload.ts === 'number' && isFinite(payload.ts)) ? payload.ts : null,
+            }
             try { writeDesktopConfig() } catch (err) {}
             sendJson(res, 200, { ok: true })
           }),

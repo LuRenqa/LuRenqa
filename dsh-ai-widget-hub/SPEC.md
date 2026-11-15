@@ -65,6 +65,8 @@
     冷却内该挂件忽略新点击；计时变量在各自 script 内，互不影响。
 18. **v0.2.13**：Client 面板按 `widgets.enabled === true` 统计数量，`enabledCount >= 4` 时在 header 渲染
     `.dshaihub-memwarn` 警告条（「开启过多AI娘可能引起卡顿，请合理规划内存。」）。
+41. **v0.4.12**：① 气泡加 TxtTurn 第 5 行「本次消耗」；② Host pet-event 带 amount/currency/ts；
+    ③ 助手事件里记录 LastTurn 与 prefs.turns，Save-Prefs；④ 记账窗口列出最近 12 条「MM-dd HH:mm 金额」。
 40. **v0.4.11**：Play-Sound 加 volOverride；试听/档位显式传音量；eff=0.5+0.5*raw；日志加 preset/override。
 39. **v0.4.10**：Play-Sound 增加 MediaOpened 回调设 Volume/IsMuted，并写 .snd.log（raw/eff/文件名）。
 38. **v0.4.9**：① 音效窗口加 25/50/75/100% 快捷档位（直接写 prefs + Play-Sound）；② 音量数值 VolNum 同步；

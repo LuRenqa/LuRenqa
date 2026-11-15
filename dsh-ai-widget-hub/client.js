@@ -923,7 +923,7 @@ window.__ModuleLoader__.load({
                     fetch(API_PET_EVENT, {
                       method: 'POST', credentials: 'same-origin', cache: 'no-store',
                       headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ id: w.id, type: 'turn-end' }),
+                      body: JSON.stringify({ id: w.id, type: 'turn-end', amount: d.amount, currency: d.currency || '', ts: d.ts }),
                     }).catch(function () {});
                   }
                 }).catch(function () {});
