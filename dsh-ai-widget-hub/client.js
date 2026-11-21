@@ -909,6 +909,7 @@ window.__ModuleLoader__.load({
             var next = (typeof data.wallpaper === 'string') ? data.wallpaper : '';
             setWallpaperId(next);
             applyHubWallpaper(next);
+            try { window.dispatchEvent(new CustomEvent('dsh-ai-hub:wallpaper-changed', { detail: { id: next } })); } catch (err) {}
             setNotice({ kind: 'ok', text: next ? ('已切换至「' + (widget ? widget.title : '') + '」背景') : '已恢复默认背景' });
           } else {
             setNotice({ kind: 'error', text: '背景切换失败' });
@@ -1192,7 +1193,6 @@ window.__ModuleLoader__.load({
           window.clearInterval(timer);
           window.clearInterval(petDataTimer);
           window.clearInterval(turnEventTimer);
-          try { applyHubWallpaper(''); } catch (err) {}
           window.removeEventListener('focus', onFocus);
           window.removeEventListener('dsh-ai-hub:desktop-changed', onDesktopChanged);
         };
@@ -1478,6 +1478,40 @@ window.__ModuleLoader__.load({
         }, 'dsh-ai-widget-hub: gate css');
       } catch (err) {
         try { console.warn('[dsh-ai-widget-hub] 隐藏样式注入失败：', err); } catch (ignored) { /* noop */ }
+      }
+
+      // 4) 背景层：全局同步，不依赖面板是否打开
+      try {
+        ctx.effect(function () {
+          var lastId = null;
+          function pullWallpaper() {
+            try {
+              fetch(API_STATE, { credentials: 'same-origin', cache: 'no-store' })
+                .then(function (r) { return r.json() })
+                .then(function (d) {
+                  if (!d || d.ok !== true) return;
+                  var id = (typeof d.wallpaper === 'string') ? d.wallpaper : '';
+                  if (id === lastId) return;
+                  lastId = id;
+                  applyHubWallpaper(id);
+                }).catch(function () {});
+            } catch (err) {}
+          }
+          pullWallpaper();
+          var timer = window.setInterval(pullWallpaper, 5000);
+          function onChanged(ev) {
+            var id = (ev && ev.detail && typeof ev.detail.id === 'string') ? ev.detail.id : '';
+            lastId = id;
+            applyHubWallpaper(id);
+          }
+          window.addEventListener('dsh-ai-hub:wallpaper-changed', onChanged);
+          return function () {
+            window.clearInterval(timer);
+            window.removeEventListener('dsh-ai-hub:wallpaper-changed', onChanged);
+          };
+        }, 'dsh-ai-widget-hub: wallpaper-sync');
+      } catch (err) {
+        try { console.warn('[dsh-ai-widget-hub] 背景同步启动失败：', err); } catch (ignored) {}
       }
 
       // 4) 本页面自己的 UI 样式
