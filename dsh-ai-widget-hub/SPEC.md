@@ -65,6 +65,8 @@
     冷却内该挂件忽略新点击；计时变量在各自 script 内，互不影响。
 18. **v0.2.13**：Client 面板按 `widgets.enabled === true` 统计数量，`enabledCount >= 4` 时在 header 渲染
     `.dshaihub-memwarn` 警告条（「开启过多AI娘可能引起卡顿，请合理规划内存。」）。
+42. **v0.4.13 碎碎念**：① Load-MutterLines 解析桌面/内置台词文件（默认 + 9 只分区）；② TxtMutter 第 6 行；
+    ③ MutterTimer 默认 60s，点击信息框 Mutter-Pet + Reset；④ Open-MutterMenu：开关/内容来源/等待时间；prefs 持久化。
 41. **v0.4.12**：① 气泡加 TxtTurn 第 5 行「本次消耗」；② Host pet-event 带 amount/currency/ts；
     ③ 助手事件里记录 LastTurn 与 prefs.turns，Save-Prefs；④ 记账窗口列出最近 12 条「MM-dd HH:mm 金额」。
 40. **v0.4.11**：Play-Sound 加 volOverride；试听/档位显式传音量；eff=0.5+0.5*raw；日志加 preset/override。
