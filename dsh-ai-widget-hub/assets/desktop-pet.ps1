@@ -73,11 +73,13 @@ function Load-Prefs() {
         if ($null -ne $v.mutterWait) { $mutterWait = [double]$v.mutterWait }
         if ($mutterWait -lt 10) { $mutterWait = 60 }
         if ($mutterWait -gt 600) { $mutterWait = 600 }
+        $mutterFont = ''
+        if ($null -ne $v.mutterFont) { $mutterFont = [string]$v.mutterFont }
         $mutterOffDefault = @()
         $mutterOffOwn = @()
         try { if ($v.mutterOffDefault) { $mutterOffDefault = @($v.mutterOffDefault) } } catch {}
         try { if ($v.mutterOffOwn) { $mutterOffOwn = @($v.mutterOffOwn) } } catch {}
-        $script:Prefs[$p.Name] = @{ size = $size; textScale = $ts; form2 = $form2; soundOn = $soundOn; volume = $vol; turns = $turns; mutterOn = $mutterOn; mutterDefault = $mutterDefault; mutterOwn = $mutterOwn; mutterWait = $mutterWait; mutterOffDefault = $mutterOffDefault; mutterOffOwn = $mutterOffOwn }
+        $script:Prefs[$p.Name] = @{ size = $size; textScale = $ts; form2 = $form2; soundOn = $soundOn; volume = $vol; turns = $turns; mutterOn = $mutterOn; mutterDefault = $mutterDefault; mutterOwn = $mutterOwn; mutterWait = $mutterWait; mutterFont = $mutterFont; mutterOffDefault = $mutterOffDefault; mutterOffOwn = $mutterOffOwn }
       }
     } catch {}
   }
@@ -85,7 +87,7 @@ function Load-Prefs() {
 
 function Get-Prefs([string]$id) {
   if (-not $script:Prefs.ContainsKey($id)) {
-    $script:Prefs[$id] = @{ size = 340; textScale = 1.0; form2 = $false; soundOn = $true; volume = 0.8; turns = @(); mutterOn = $true; mutterDefault = $true; mutterOwn = $true; mutterWait = 60; mutterOffDefault = @(); mutterOffOwn = @() }
+    $script:Prefs[$id] = @{ size = 340; textScale = 1.0; form2 = $false; soundOn = $true; volume = 0.8; turns = @(); mutterOn = $true; mutterDefault = $true; mutterOwn = $true; mutterWait = 60; mutterFont = ''; mutterOffDefault = @(); mutterOffOwn = @() }
   }
   return $script:Prefs[$id]
 }
@@ -903,8 +905,10 @@ function Mutter-Pet($st) {
     $st.LastMutter = $line
     if ($st.TxtMutter) {
       $fontMap = @{ 'neko' = 'KaiTi'; 'kimi' = 'SimSun'; 'glm' = 'Microsoft YaHei'; 'qwen' = 'YouYuan'; 'grok' = 'DengXian'; 'whale' = 'FangSong'; 'xiaoke' = 'STKaiti'; 'gptniang' = 'Microsoft JhengHei'; 'mimo' = 'SimHei' }
-      $fontName = $fontMap[[string]$st.Cfg.id]
+      $fontName = [string]$st.Prefs.mutterFont
+      if ([string]::IsNullOrWhiteSpace($fontName)) { $fontName = $fontMap[[string]$st.Cfg.id] }
       if ([string]::IsNullOrWhiteSpace($fontName)) { $fontName = 'Microsoft YaHei' }
+      try { $st.TxtMutter.Foreground = New-Brush ([string]$st.Cfg.accent) 1 } catch {}
       try { $st.TxtMutter.FontFamily = New-Object System.Windows.Media.FontFamily($fontName) } catch {}
       $ts = [double]$st.Prefs.textScale
       $fs = 22 * $ts
@@ -1041,6 +1045,52 @@ function Open-MutterMenu($st) {
     [void]$waitRow.Children.Add($plus)
     [void]$stack.Children.Add($waitRow)
 
+    $fontRow = New-Object System.Windows.Controls.StackPanel
+    $fontRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+    $fontLbl = New-Object System.Windows.Controls.TextBlock
+    $fontLbl.Text = '字体'
+    $fontLbl.FontSize = 12
+    $fontLbl.Foreground = New-Brush '#4b4660' 1
+    $fontLbl.Margin = New-Object System.Windows.Thickness(0, 10, 8, 0)
+    [void]$fontRow.Children.Add($fontLbl)
+
+    $fontChoices = @(
+      @{ label = '自动（按 AI娘）'; family = '' },
+      @{ label = '微软雅黑'; family = 'Microsoft YaHei' },
+      @{ label = '宋体'; family = 'SimSun' },
+      @{ label = '楷体'; family = 'KaiTi' },
+      @{ label = '仿宋'; family = 'FangSong' },
+      @{ label = '黑体'; family = 'SimHei' },
+      @{ label = '幼圆'; family = 'YouYuan' },
+      @{ label = '等线'; family = 'DengXian' },
+      @{ label = '微软正黑'; family = 'Microsoft JhengHei' },
+      @{ label = '华文楷体'; family = 'STKaiti' }
+    )
+    $fontCombo = New-Object System.Windows.Controls.ComboBox
+    $fontCombo.Width = 150
+    $fontCombo.FontSize = 12
+    $fontCombo.Margin = New-Object System.Windows.Thickness(0, 4, 0, 0)
+    foreach ($fc in $fontChoices) { [void]$fontCombo.Items.Add([string]$fc.label) }
+    $selectedIdx = 0
+    for ($fi = 0; $fi -lt $fontChoices.Count; $fi++) {
+      if ([string]$fontChoices[$fi].family -eq [string]$st.Prefs.mutterFont) { $selectedIdx = $fi; break }
+    }
+    $fontCombo.Tag = @{ st = $st; choices = $fontChoices }
+    $fontCombo.add_SelectionChanged({
+      param($sender, $e)
+      try {
+        $tag = $sender.Tag
+        if ($null -eq $tag) { return }
+        $idx2 = [int]$sender.SelectedIndex
+        if ($idx2 -lt 0 -or $idx2 -ge $tag.choices.Count) { return }
+        $tag.st.Prefs.mutterFont = [string]$tag.choices[$idx2].family
+        Save-Prefs
+      } catch {}
+    })
+    $fontCombo.SelectedIndex = $selectedIdx
+    [void]$fontRow.Children.Add($fontCombo)
+    [void]$stack.Children.Add($fontRow)
+
     $hint = New-Object System.Windows.Controls.TextBlock
     $hint.Text = '点击下面的句子可勾选 / 取消（只影响这只 AI娘）'
     $hint.FontSize = 11
@@ -1049,7 +1099,7 @@ function Open-MutterMenu($st) {
     [void]$stack.Children.Add($hint)
 
     $scroll = New-Object System.Windows.Controls.ScrollViewer
-    $scroll.Height = 300
+    $scroll.Height = 250
     $scroll.VerticalScrollBarVisibility = [System.Windows.Controls.ScrollBarVisibility]::Auto
     $list = New-Object System.Windows.Controls.StackPanel
     $scroll.Content = $list

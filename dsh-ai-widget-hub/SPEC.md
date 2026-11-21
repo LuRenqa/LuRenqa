@@ -65,6 +65,7 @@
     冷却内该挂件忽略新点击；计时变量在各自 script 内，互不影响。
 18. **v0.2.13**：Client 面板按 `widgets.enabled === true` 统计数量，`enabledCount >= 4` 时在 header 渲染
     `.dshaihub-memwarn` 警告条（「开启过多AI娘可能引起卡顿，请合理规划内存。」）。
+44. **v0.4.15**：① TxtMutter.Foreground = Cfg.accent；② prefs.mutterFont + 设置字体 ComboBox；③ 选中保存并优先于默认映射。
 43. **v0.4.14**：① 表情包占位；② Open-MutterMenu 逐条 ScrollViewer + mutterOffDefault/mutterOffOwn；
     ③ Show-Info mutterOnly 只显示 TxtMutter，Mutter-Pet 按 id 映射字体并放大字号。
 42. **v0.4.13 碎碎念**：① Load-MutterLines 解析桌面/内置台词文件（默认 + 9 只分区）；② TxtMutter 第 6 行；
