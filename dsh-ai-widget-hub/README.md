@@ -1,6 +1,6 @@
 # DSH AI娘集中营（dsh-ai-widget-hub）
 
-> v0.4.15 · 碎碎念：台词颜色使用各 AI娘 主题色；碎碎念设置新增字体选择（自动/微软雅黑/宋体/楷体/仿宋/黑体/幼圆/等线/微软正黑/华文楷体）。
+> v0.5.0 · DSH 背景：9 只 AI娘 专属背景图（点击卡片「设为背景」或桌面菜单「切换至…专属背景」），body 级固定背景层 + 半透明遮罩，可一键恢复默认背景。
 
 DeepSeek Harness（DSH）Web 界面左侧栏的一个入口：**「AI娘」**。
 打开后是一页卡片式的「AI娘挂件中心」，把 **9 只显示余额的桌宠挂件**（AI娘，含 MIMO娘）列成卡片，
@@ -68,6 +68,14 @@ MIMO娘只切换形态、不额外放大。
 | 运行期诊断 | 无 | `$DSH_HOME/dsh-ai-widget-hub.runtime.json` |
 | 包体积 | 很小（只含面板与图标） | 约 76 MiB（内嵌 9 只挂件运行时） |
 | 并存风险 | 无 | **不能**与 8 个独立包同时安装（`/dsh-*` 路由重复注册；MIMO娘无独立包） |
+
+## v0.5.0 AI娘专属背景（仿 wallpaper-engine）
+
+> - 9 张 16:9 背景图内置在 `assets/wallpapers/<id>.png`，Host 路由 `/dsh-ai-hub/wallpaper/<id>.png`；
+> - Client 在 `body` 上挂 `#dshaihub-wallpaper-layer`（z-index:-2）+ `#dshaihub-wallpaper-scrim`（z-index:-1），并把 AppFrame/侧栏底色调透明；
+> - **左侧 AI娘集中营**：每张卡片新增「设为背景 / ✓ 当前背景」，点当前可恢复默认；工具栏新增「恢复默认背景」；
+> - **桌面菜单**：新增「切换至「<当前AI娘>」专属背景」，通过 `<pos>.bg` 文件通知 Host；
+> - 当前背景存在 state.wallpaper，刷新/重启保留；切换后 4 秒内同步到面板。
 
 ## v0.4.15 碎碎念颜色与字体
 

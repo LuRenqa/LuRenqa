@@ -39,6 +39,7 @@ window.__ModuleLoader__.load({
     var API_RECENTER = '/dsh-ai-hub/recenter';
     var API_PET_DATA = '/dsh-ai-hub/pet-data';
     var API_PET_EVENT = '/dsh-ai-hub/pet-event';
+    var API_WALLPAPER = '/dsh-ai-hub/wallpaper';
     var OFF_PREFIX = 'dshaihub-off-';
     var POLL_MS = 4000; // 状态轮询（桌面开关由助手信号驱动，4s 内同步 UI）
 
@@ -251,6 +252,17 @@ window.__ModuleLoader__.load({
       '.dshaihub-deskBtn{margin-right:8px;padding:2px 8px;font-size:12px;line-height:18px;border-radius:8px;border:1px solid var(--dshaihub-border-strong);background:transparent;color:var(--dshaihub-label2);cursor:pointer}',
       '.dshaihub-deskBtnOn{font-weight:600}',
       '.dshaihub-deskBtn:disabled{opacity:.45;cursor:default}',
+      '.dshaihub-cardBgRow{display:flex;justify-content:flex-end;margin-top:8px}',
+      '.dshaihub-bgBtn{padding:3px 10px;font-size:12px;line-height:18px;border-radius:8px;border:1px solid var(--dshaihub-border-strong);background:transparent;color:var(--dshaihub-label2);cursor:pointer}',
+      '.dshaihub-bgBtn:hover{border-color:var(--dshaihub-accent)}',
+      '.dshaihub-bgBtn:disabled{opacity:.45;cursor:default}',
+      '.dshaihub-bgBtnOn{font-weight:600;color:var(--dshaihub-accent);border-color:var(--dshaihub-accent)}',
+      '#dshaihub-wallpaper-layer{position:fixed;inset:0;z-index:-2;background-size:cover;background-position:center;background-repeat:no-repeat;pointer-events:none}',
+      '#dshaihub-wallpaper-scrim{position:fixed;inset:0;z-index:-1;background:rgba(0,0,0,.28);pointer-events:none}',
+      'body[data-aihub-wallpaper]{background:transparent!important;--dsw-alias-bg-base:transparent!important;--dsw-specific-sidebar-fill:transparent!important}',
+      'html:has(body[data-aihub-wallpaper]){background:transparent!important}',
+      'body[data-aihub-wallpaper] > #root,body[data-aihub-wallpaper] > #root > [class*="_frame"],body[data-aihub-wallpaper] > #root > [data-slot="root"] > [class*="_frame"],body[data-aihub-wallpaper] > #root > [class*="_frame"] > [class*="_root"],body[data-aihub-wallpaper] > #root > [data-slot="root"] > [class*="_frame"] > [class*="_root"]{background:transparent!important}',
+      'body[data-aihub-wallpaper] :has(> [data-shell-overlay]){background:transparent!important}',
       '.dshaihub-noticeOk{border-color:var(--dshaihub-success)}',
       '.dshaihub-noticeWarn{border-color:var(--dshaihub-warn)}',
       '.dshaihub-noticeError{border-color:var(--dshaihub-error)}',
@@ -328,6 +340,33 @@ window.__ModuleLoader__.load({
       return String(err);
     }
 
+    /** 应用/清除 DSH 背景层（仿 wallpaper-engine：body 级 fixed 层 + scrim） */
+    function applyHubWallpaper(id) {
+      try {
+        if (typeof document === 'undefined' || !document.body) return;
+        var layer = document.getElementById('dshaihub-wallpaper-layer');
+        var scrim = document.getElementById('dshaihub-wallpaper-scrim');
+        if (!id) {
+          if (layer && layer.parentNode) layer.parentNode.removeChild(layer);
+          if (scrim && scrim.parentNode) scrim.parentNode.removeChild(scrim);
+          document.body.removeAttribute('data-aihub-wallpaper');
+          return;
+        }
+        if (!layer) {
+          layer = document.createElement('div');
+          layer.id = 'dshaihub-wallpaper-layer';
+          document.body.appendChild(layer);
+        }
+        if (!scrim) {
+          scrim = document.createElement('div');
+          scrim.id = 'dshaihub-wallpaper-scrim';
+          document.body.appendChild(scrim);
+        }
+        layer.style.backgroundImage = 'url("/dsh-ai-hub/wallpaper/' + encodeURIComponent(id) + '.png")';
+        document.body.setAttribute('data-aihub-wallpaper', id);
+      } catch (err) {}
+    }
+
     function fetchState() {
       return fetch(API_STATE, {
         method: 'GET',
@@ -346,7 +385,15 @@ window.__ModuleLoader__.load({
           if (!data || data.ok !== true || !Array.isArray(data.widgets)) {
             throw new Error('unexpected state payload');
           }
-          return data.widgets;
+          var list = data.widgets;
+          try {
+            Object.defineProperty(list, '__wallpaper', {
+              value: (typeof data.wallpaper === 'string') ? data.wallpaper : '',
+              enumerable: false,
+              configurable: true,
+            });
+          } catch (err) {}
+          return list;
         });
       });
     }
@@ -677,6 +724,15 @@ window.__ModuleLoader__.load({
             label: widget.title + ' · ' + statusText,
             onChange: function (next) { props.onToggle(widget, next); },
           })
+        ),
+        h('div', { className: 'dshaihub-cardBgRow' },
+          h('button', {
+            type: 'button',
+            className: 'dshaihub-bgBtn' + (props.wallpaper === widget.id ? ' dshaihub-bgBtnOn' : ''),
+            disabled: !installed || busy,
+            title: props.wallpaper === widget.id ? '点击恢复默认背景' : ('把 DSH 背景换成「' + widget.title + '」专属背景'),
+            onClick: function () { props.onWallpaper(widget); },
+          }, props.wallpaper === widget.id ? '✓ 当前背景' : '设为背景')
         )
       );
     }
@@ -737,6 +793,9 @@ window.__ModuleLoader__.load({
       var busyIds = busyState[0];
       var setBusyIds = busyState[1];
       var bulkState = useState(''); // '' | 'on' | 'off'
+      var wallpaperState = useState('');
+      var wallpaperId = wallpaperState[0];
+      var setWallpaperId = wallpaperState[1];
       var bulk = bulkState[0];
       var setBulk = bulkState[1];
       var refreshState = useState(false);
@@ -811,6 +870,9 @@ window.__ModuleLoader__.load({
         fetchState().then(function (rawList) {
           if (!aliveRef.current) return;
           var clean = normalizeWidgets(rawList);
+          var wp = rawList && typeof rawList.__wallpaper === 'string' ? rawList.__wallpaper : '';
+          setWallpaperId(wp);
+          applyHubWallpaper(wp);
           commitWidgets(mergePending(clean, busyRef.current, widgetsRef.current));
           applyGateRules(clean); // 用 Host 的权威 rootClass 重写全局隐藏样式
           applyGateClasses(widgetsRef.current);
@@ -830,6 +892,30 @@ window.__ModuleLoader__.load({
         }).then(function () {
           inflightRef.current = false;
           if (aliveRef.current && manual) setRefreshing(false);
+        });
+      }
+
+      /** 切换 DSH 背景到某只 AI娘；传 null 恢复默认背景。 */
+      function runWallpaper(widget) {
+        var targetId = widget && widget.id ? widget.id : null;
+        if (targetId && targetId === wallpaperId) targetId = null;
+        return fetch(API_WALLPAPER, {
+          method: 'POST', cache: 'no-store', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ id: targetId }),
+        }).then(function (res) { return res.json(); }).then(function (data) {
+          if (!aliveRef.current) return;
+          if (data && data.ok) {
+            var next = (typeof data.wallpaper === 'string') ? data.wallpaper : '';
+            setWallpaperId(next);
+            applyHubWallpaper(next);
+            setNotice({ kind: 'ok', text: next ? ('已切换至「' + (widget ? widget.title : '') + '」背景') : '已恢复默认背景' });
+          } else {
+            setNotice({ kind: 'error', text: '背景切换失败' });
+          }
+        }).catch(function (err) {
+          if (!aliveRef.current) return;
+          setNotice({ kind: 'error', text: '背景切换失败：' + errorMessage(err) });
         });
       }
 
@@ -1106,6 +1192,7 @@ window.__ModuleLoader__.load({
           window.clearInterval(timer);
           window.clearInterval(petDataTimer);
           window.clearInterval(turnEventTimer);
+          try { applyHubWallpaper(''); } catch (err) {}
           window.removeEventListener('focus', onFocus);
           window.removeEventListener('dsh-ai-hub:desktop-changed', onDesktopChanged);
         };
@@ -1165,6 +1252,8 @@ window.__ModuleLoader__.load({
             busy: busyIds[widget.id] === true,
             onToggle: function (w, next) { toggleWidget(w, next, false); },
             onDesktop: function (w, next) { desktopWidget(w, next); },
+            wallpaper: wallpaperId,
+            onWallpaper: function (w) { runWallpaper(w); },
           }));
         }
         pageBody = h('div', { className: 'dshaihub-grid' }, cards);
@@ -1231,6 +1320,12 @@ window.__ModuleLoader__.load({
                 title: '把所有开启的 AI娘重新显示在屏幕正中央（位置丢失 / 卡住时用）',
                 onClick: function () { recenterAll(); },
               }, '重新居中（防卡死）'),
+              h('button', {
+                type: 'button',
+                className: 'dshaihub-btn',
+                title: '清除 AI娘专属背景，恢复 DSH 默认背景',
+                onClick: function () { runWallpaper(null); },
+              }, '恢复默认背景'),
               h('button', {
                 type: 'button',
                 className: 'dshaihub-btn',

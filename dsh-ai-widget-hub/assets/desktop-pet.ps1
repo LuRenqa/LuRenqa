@@ -387,7 +387,7 @@ function Open-Menu($st) {
     $win.Topmost = $true
     $win.ResizeMode = [System.Windows.ResizeMode]::NoResize
     $win.Width = 340
-    $win.Height = 560
+    $win.Height = 600
 
     $border = New-Object System.Windows.Controls.Border
     $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
@@ -539,6 +539,20 @@ function Open-Menu($st) {
     $btnMutterSet.Tag = $st
     $btnMutterSet.add_MouseLeftButtonUp({ param($sender, $e) try { Open-MutterMenu $sender.Tag; $e.Handled = $true } catch {} })
     [void]$stack.Children.Add($btnMutterSet)
+
+    $btnBg = New-RoundButton ('切换至「' + [string]$st.Cfg.name + '」专属背景') '#eef0f7' '#2a2140' 30 10
+    $btnBg.Tag = @{ st = $st; file = ($PosFile + '.bg') }
+    $btnBg.add_MouseLeftButtonUp({
+      param($sender, $e)
+      try {
+        $tag = $sender.Tag
+        Set-Content -LiteralPath $tag.file -Value ([string]$tag.st.Cfg.id) -Encoding ASCII
+        if ($tag.st.MenuWin) { $tag.st.MenuWin.Close() }
+        $tag.st.MenuWin = $null
+        $e.Handled = $true
+      } catch {}
+    })
+    [void]$stack.Children.Add($btnBg)
 
     $btnVoice = New-RoundButton '语音（即将推出）' '#f2f3f7' '#9a96a8' 28 10
     $btnVoice.Opacity = 0.75

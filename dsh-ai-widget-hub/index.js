@@ -49,6 +49,10 @@ const RUNTIME_DIAG_FILE = path.join(DSH_HOME, 'dsh-ai-widget-hub.runtime.json')
 const DESKTOP_CONFIG_FILE = path.join(DSH_HOME, 'dsh-ai-widget-hub.desktop.json')
 const DESKTOP_POS_FILE = path.join(DSH_HOME, 'dsh-ai-widget-hub.desktop.pos.json')
 const DESKTOP_OFF_FILE = DESKTOP_POS_FILE + '.off'
+const DESKTOP_BG_FILE = DESKTOP_POS_FILE + '.bg'
+const WALLPAPER_DIR = path.join(PKG_ROOT, 'assets', 'wallpapers')
+const WALLPAPER_PREFIX = '/dsh-ai-hub/wallpaper'
+const WALLPAPER_API_PATH = '/dsh-ai-hub/wallpaper'
 const DESKTOP_HELPER = path.join(PKG_ROOT, 'assets', 'desktop-pet.ps1')
 const DESKTOP_PS = 'powershell.exe'
 /** 每只挂件在桌面上使用的两张角色图（相对 widgets/<id>/assets/）。 */
@@ -263,7 +267,7 @@ function defaultState() {
   const enabled = {}
   const desktop = {}
   for (const widget of CATALOG) { enabled[widget.id] = true; desktop[widget.id] = false }
-  return { version: 1, enabled, desktop }
+  return { version: 1, enabled, desktop, wallpaper: null }
 }
 
 function sanitizeState(raw) {
@@ -280,6 +284,9 @@ function sanitizeState(raw) {
     for (const widget of CATALOG) {
       if (typeof desktop[widget.id] === 'boolean') out.desktop[widget.id] = desktop[widget.id]
     }
+  }
+  if (typeof raw.wallpaper === 'string' && raw.wallpaper !== '') {
+    if (CATALOG.some((w) => w.id === raw.wallpaper)) out.wallpaper = raw.wallpaper
   }
   return out
 }
@@ -460,6 +467,24 @@ export default {
         }
       } catch (err) {}
     }, 1200)
+    // 助手菜单「切换至专属背景」：助手只写请求文件，这里轮询并入状态
+    const desktopBgTimer = setInterval(() => {
+      try {
+        if (!fs.existsSync(DESKTOP_BG_FILE)) return
+        const text = fs.readFileSync(DESKTOP_BG_FILE, 'utf8').replace(/^\uFEFF+/, '').trim()
+        try { fs.rmSync(DESKTOP_BG_FILE, { force: true }) } catch (err) {}
+        if (text === '' || text === 'none') {
+          state.wallpaper = null
+        } else {
+          const widget = findWidget(text)
+          if (widget === undefined) return
+          state.wallpaper = widget.id
+        }
+        saveState(state)
+      } catch (err) {}
+    }, 1200)
+    try { if (typeof desktopBgTimer.unref === 'function') desktopBgTimer.unref() } catch (err) {}
+
     // 不让定时器阻止进程退出（smoke / 测试脚本用）
     try { if (typeof desktopOffTimer.unref === 'function') desktopOffTimer.unref() } catch (err) {}
 
@@ -553,6 +578,7 @@ export default {
             ok: true,
             bundled: true,
             recenterAt: desktopRecenterAt,
+            wallpaper: state.wallpaper || null,
             widgets: CATALOG.map((widget) => ({
               id: widget.id,
               title: widget.title,
@@ -924,6 +950,65 @@ export default {
             sendJson(res, 200, { ok: true })
           }),
         )
+        // POST /dsh-ai-hub/wallpaper —— { id: '<挂件id>' | null } 切换 DSH 背景
+        register(
+          'exact',
+          WALLPAPER_API_PATH,
+          routed(async (req, res) => {
+            const method = String((req && req.method) || 'GET').toUpperCase()
+            if (method !== 'POST') { sendMethodNotAllowed(res, 'POST'); return }
+            let payload
+            try { payload = await readJsonBody(req, MAX_BODY_BYTES) } catch (err) {
+              const code = (err && err.code) || 'bad-request'
+              sendJson(res, code === 'body-too-large' ? 413 : 400, { ok: false, error: { code, message: String((err && err.message) || err) } })
+              return
+            }
+            const rawId = payload && typeof payload.id === 'string' ? payload.id : null
+            if (rawId === null || rawId === '') {
+              state.wallpaper = null
+            } else {
+              const widget = findWidget(rawId)
+              if (widget === undefined) {
+                sendJson(res, 400, { ok: false, error: { code: 'unknown-id', message: 'unknown widget id' } })
+                return
+              }
+              state.wallpaper = widget.id
+            }
+            try { saveState(state) } catch (err) {}
+            sendJson(res, 200, { ok: true, wallpaper: state.wallpaper })
+          }),
+        )
+
+        // 背景图：每个 id 一条 exact 路由
+        const wallpaperCache = new Map()
+        for (const widget of CATALOG) {
+          register(
+            'exact',
+            WALLPAPER_PREFIX + '/' + widget.id + '.png',
+            routed((req, res) => {
+              const method = String((req && req.method) || 'GET').toUpperCase()
+              if (method !== 'GET' && method !== 'HEAD') { sendMethodNotAllowed(res, 'GET, HEAD'); return }
+              let bytes = wallpaperCache.get(widget.id)
+              if (bytes === undefined) {
+                try { bytes = fs.readFileSync(path.join(WALLPAPER_DIR, widget.id + '.png')) } catch (err) { bytes = null }
+                if (bytes !== null) wallpaperCache.set(widget.id, bytes)
+              }
+              if (bytes === null || bytes === undefined) { sendText(res, 404, 'wallpaper not found: ' + widget.id); return }
+              try {
+                res.statusCode = 200
+                res.setHeader('Content-Type', 'image/png')
+                res.setHeader('Cache-Control', 'max-age=3600')
+                res.setHeader('Content-Length', String(bytes.length))
+                res.setHeader('X-Content-Type-Options', 'nosniff')
+                res.end(method === 'HEAD' ? undefined : bytes)
+              } catch (err) {
+                try { res.destroy() } catch (err2) {}
+              }
+            }),
+          )
+        }
+        register('prefix', WALLPAPER_PREFIX, routed((req, res) => { sendText(res, 404, 'wallpaper not found') }))
+
         // 图标：每个 id 一条 exact 路由
         const iconCache = new Map()
         function iconBytes(iconFile) {

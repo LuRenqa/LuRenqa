@@ -65,6 +65,8 @@
     冷却内该挂件忽略新点击；计时变量在各自 script 内，互不影响。
 18. **v0.2.13**：Client 面板按 `widgets.enabled === true` 统计数量，`enabledCount >= 4` 时在 header 渲染
     `.dshaihub-memwarn` 警告条（「开启过多AI娘可能引起卡顿，请合理规划内存。」）。
+45. **v0.5.0 背景**：① assets/wallpapers + Host 图片路由 + POST /dsh-ai-hub/wallpaper；② state.wallpaper；
+    ③ Client applyHubWallpaper（fixed 层/scrim/透明底）；④ 卡片「设为背景」+ 工具栏恢复；⑤ 助手 .bg 文件 → Host 轮询。
 44. **v0.4.15**：① TxtMutter.Foreground = Cfg.accent；② prefs.mutterFont + 设置字体 ComboBox；③ 选中保存并优先于默认映射。
 43. **v0.4.14**：① 表情包占位；② Open-MutterMenu 逐条 ScrollViewer + mutterOffDefault/mutterOffOwn；
     ③ Show-Info mutterOnly 只显示 TxtMutter，Mutter-Pet 按 id 映射字体并放大字号。
