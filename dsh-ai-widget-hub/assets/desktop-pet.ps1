@@ -73,7 +73,11 @@ function Load-Prefs() {
         if ($null -ne $v.mutterWait) { $mutterWait = [double]$v.mutterWait }
         if ($mutterWait -lt 10) { $mutterWait = 60 }
         if ($mutterWait -gt 600) { $mutterWait = 600 }
-        $script:Prefs[$p.Name] = @{ size = $size; textScale = $ts; form2 = $form2; soundOn = $soundOn; volume = $vol; turns = $turns; mutterOn = $mutterOn; mutterDefault = $mutterDefault; mutterOwn = $mutterOwn; mutterWait = $mutterWait }
+        $mutterOffDefault = @()
+        $mutterOffOwn = @()
+        try { if ($v.mutterOffDefault) { $mutterOffDefault = @($v.mutterOffDefault) } } catch {}
+        try { if ($v.mutterOffOwn) { $mutterOffOwn = @($v.mutterOffOwn) } } catch {}
+        $script:Prefs[$p.Name] = @{ size = $size; textScale = $ts; form2 = $form2; soundOn = $soundOn; volume = $vol; turns = $turns; mutterOn = $mutterOn; mutterDefault = $mutterDefault; mutterOwn = $mutterOwn; mutterWait = $mutterWait; mutterOffDefault = $mutterOffDefault; mutterOffOwn = $mutterOffOwn }
       }
     } catch {}
   }
@@ -81,7 +85,7 @@ function Load-Prefs() {
 
 function Get-Prefs([string]$id) {
   if (-not $script:Prefs.ContainsKey($id)) {
-    $script:Prefs[$id] = @{ size = 340; textScale = 1.0; form2 = $false; soundOn = $true; volume = 0.8; turns = @(); mutterOn = $true; mutterDefault = $true; mutterOwn = $true; mutterWait = 60 }
+    $script:Prefs[$id] = @{ size = 340; textScale = 1.0; form2 = $false; soundOn = $true; volume = 0.8; turns = @(); mutterOn = $true; mutterDefault = $true; mutterOwn = $true; mutterWait = 60; mutterOffDefault = @(); mutterOffOwn = @() }
   }
   return $script:Prefs[$id]
 }
@@ -538,7 +542,7 @@ function Open-Menu($st) {
     $btnVoice.Opacity = 0.75
     [void]$stack.Children.Add($btnVoice)
 
-    $btnMutter = New-RoundButton '碎碎念（即将推出）' '#f2f3f7' '#9a96a8' 28 10
+    $btnMutter = New-RoundButton '表情包（即将推出）' '#f2f3f7' '#9a96a8' 28 10
     $btnMutter.Opacity = 0.75
     [void]$stack.Children.Add($btnMutter)
 
@@ -797,9 +801,24 @@ function Show-PetMutter($st) {
   return
 }
 
-function Show-Info($st, [int]$seconds = 8) {
+function Show-Info($st, [int]$seconds = 8, [bool]$mutterOnly = $false) {
   try {
     Update-PetInfo $st
+    if ($mutterOnly) {
+      $st.TxtName.Visibility = [System.Windows.Visibility]::Collapsed
+      $st.TxtBalance.Visibility = [System.Windows.Visibility]::Collapsed
+      $st.TxtPeak.Visibility = [System.Windows.Visibility]::Collapsed
+      $st.TxtToday.Visibility = [System.Windows.Visibility]::Collapsed
+      if ($st.TxtTurn) { $st.TxtTurn.Visibility = [System.Windows.Visibility]::Collapsed }
+      if ($st.TxtMutter) { $st.TxtMutter.Visibility = [System.Windows.Visibility]::Visible }
+    } else {
+      $st.TxtName.Visibility = [System.Windows.Visibility]::Visible
+      $st.TxtBalance.Visibility = [System.Windows.Visibility]::Visible
+      $st.TxtPeak.Visibility = [System.Windows.Visibility]::Visible
+      $st.TxtToday.Visibility = [System.Windows.Visibility]::Visible
+      if ($st.TxtTurn) { $st.TxtTurn.Visibility = [System.Windows.Visibility]::Visible }
+      if ($st.TxtMutter) { $st.TxtMutter.Visibility = [System.Windows.Visibility]::Collapsed }
+    }
     $st.InfoBorder.Visibility = [System.Windows.Visibility]::Visible
     if ($st.InfoTimer) { $st.InfoTimer.Stop() }
     $st.InfoTimer = New-Object System.Windows.Threading.DispatcherTimer
@@ -870,13 +889,12 @@ function Mutter-Pet($st) {
   try {
     if (-not $st.Prefs.mutterOn) { return }
     if ($null -eq $script:MutterDefault) { Load-MutterLines }
+    $offDef = @($st.Prefs.mutterOffDefault)
+    $offOwn = @($st.Prefs.mutterOffOwn)
     $pool = @()
-    if ($st.Prefs.mutterDefault -ne $false) { $pool += @($script:MutterDefault) }
-    if ($st.Prefs.mutterOwn -ne $false) {
-      $own = $script:MutterByPet[([string]$st.Cfg.id)]
-      if ($own) { $pool += @($own) }
-    }
-    if ($pool.Count -eq 0) { $pool = @($script:MutterDefault) }
+    foreach ($ln in @($script:MutterDefault)) { if ($offDef -notcontains $ln) { $pool += $ln } }
+    $ownLines = $script:MutterByPet[([string]$st.Cfg.id)]
+    foreach ($ln in @($ownLines)) { if ($offOwn -notcontains $ln) { $pool += $ln } }
     if ($pool.Count -eq 0) { return }
     $line = [string]$pool[(Get-Random -Minimum 0 -Maximum $pool.Count)]
     if ($pool.Count -gt 1 -and $line -eq [string]$st.LastMutter) {
@@ -884,10 +902,20 @@ function Mutter-Pet($st) {
     }
     $st.LastMutter = $line
     if ($st.TxtMutter) {
-      $st.TxtMutter.Text = '「' + $line + '」'
+      $fontMap = @{ 'neko' = 'KaiTi'; 'kimi' = 'SimSun'; 'glm' = 'Microsoft YaHei'; 'qwen' = 'YouYuan'; 'grok' = 'DengXian'; 'whale' = 'FangSong'; 'xiaoke' = 'STKaiti'; 'gptniang' = 'Microsoft JhengHei'; 'mimo' = 'SimHei' }
+      $fontName = $fontMap[[string]$st.Cfg.id]
+      if ([string]::IsNullOrWhiteSpace($fontName)) { $fontName = 'Microsoft YaHei' }
+      try { $st.TxtMutter.FontFamily = New-Object System.Windows.Media.FontFamily($fontName) } catch {}
+      $ts = [double]$st.Prefs.textScale
+      $fs = 22 * $ts
+      if ($fs -lt 18) { $fs = 18 }
+      if ($fs -gt 42) { $fs = 42 }
+      $st.TxtMutter.FontSize = $fs
+      $st.TxtMutter.TextWrapping = [System.Windows.TextWrapping]::Wrap
+      $st.TxtMutter.Text = $line
       $st.TxtMutter.Visibility = [System.Windows.Visibility]::Visible
     }
-    Show-Info $st 8
+    Show-Info $st 10 $true
     Reset-MutterTimer $st
   } catch {}
 }
@@ -923,8 +951,8 @@ function Open-MutterMenu($st) {
     $win.Background = [System.Windows.Media.Brushes]::Transparent
     $win.ShowInTaskbar = $false
     $win.Topmost = $true
-    $win.Width = 340
-    $win.Height = 380
+    $win.Width = 380
+    $win.Height = 600
     $border = New-Object System.Windows.Controls.Border
     $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
     $border.Background = New-Brush '#fbfaff' 0.98
@@ -972,9 +1000,8 @@ function Open-MutterMenu($st) {
     $waitLbl.Text = '等待时间 ' + [string]([int][double]$st.Prefs.mutterWait) + ' 秒'
     $waitLbl.FontSize = 12
     $waitLbl.Foreground = New-Brush '#4b4660' 1
-    $waitLbl.Margin = New-Object System.Windows.Thickness(0, 12, 0, 2)
+    $waitLbl.Margin = New-Object System.Windows.Thickness(0, 10, 0, 2)
     [void]$stack.Children.Add($waitLbl)
-
     $waitRow = New-Object System.Windows.Controls.StackPanel
     $waitRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
     $wait = New-Object System.Windows.Controls.Slider
@@ -982,7 +1009,7 @@ function Open-MutterMenu($st) {
     $wait.Maximum = 600
     $wait.TickFrequency = 5
     $wait.IsSnapToTickEnabled = $true
-    $wait.Width = 170
+    $wait.Width = 190
     $wait.Value = [double]$st.Prefs.mutterWait
     $wait.Tag = $st
     $wait.add_ValueChanged({
@@ -1014,52 +1041,75 @@ function Open-MutterMenu($st) {
     [void]$waitRow.Children.Add($plus)
     [void]$stack.Children.Add($waitRow)
 
-    $defaultCount = @($script:MutterDefault).Count
-    $ownCount = @($script:MutterByPet[([string]$st.Cfg.id)]).Count
-    $mkToggle = {
-      param([string]$label, [bool]$checked)
+    $hint = New-Object System.Windows.Controls.TextBlock
+    $hint.Text = '点击下面的句子可勾选 / 取消（只影响这只 AI娘）'
+    $hint.FontSize = 11
+    $hint.Foreground = New-Brush '#8a84a0' 1
+    $hint.Margin = New-Object System.Windows.Thickness(0, 10, 0, 4)
+    [void]$stack.Children.Add($hint)
+
+    $scroll = New-Object System.Windows.Controls.ScrollViewer
+    $scroll.Height = 300
+    $scroll.VerticalScrollBarVisibility = [System.Windows.Controls.ScrollBarVisibility]::Auto
+    $list = New-Object System.Windows.Controls.StackPanel
+    $scroll.Content = $list
+    [void]$stack.Children.Add($scroll)
+
+    $mkHeader = {
+      param([string]$text)
+      $h = New-Object System.Windows.Controls.TextBlock
+      $h.Text = $text
+      $h.FontSize = 12
+      $h.FontWeight = [System.Windows.FontWeights]::SemiBold
+      $h.Foreground = New-Brush ([string]$st.Cfg.accent) 1
+      $h.Margin = New-Object System.Windows.Thickness(0, 8, 0, 4)
+      return $h
+    }
+    $mkRow = {
+      param([string]$line, [string]$scope, [object]$offArr)
       $b = New-Object System.Windows.Controls.Border
       $b.CornerRadius = New-Object System.Windows.CornerRadius(8)
-      $b.Background = New-Brush '#eef0f7' 1
-      $b.Padding = New-Object System.Windows.Thickness(10, 5, 10, 5)
-      $b.Margin = New-Object System.Windows.Thickness(0, 8, 0, 0)
-      $b.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Left
+      $b.Background = New-Brush '#f2f3f8' 1
+      $b.Padding = New-Object System.Windows.Thickness(8, 5, 8, 5)
+      $b.Margin = New-Object System.Windows.Thickness(0, 3, 0, 0)
       $b.Cursor = [System.Windows.Input.Cursors]::Hand
       $tb = New-Object System.Windows.Controls.TextBlock
-      $tb.FontSize = 12
+      $tb.TextWrapping = [System.Windows.TextWrapping]::Wrap
+      $tb.FontSize = 11
       $tb.Foreground = New-Brush '#2a2140' 1
-      if ($checked) { $tb.Text = '✅ ' + $label } else { $tb.Text = '⬜ ' + $label }
+      $enabled = -not (@($offArr) -contains $line)
+      if ($enabled) { $tb.Text = '✅ ' + $line } else { $tb.Text = '⬜ ' + $line }
       $b.Child = $tb
+      $b.Tag = @{ st = $st; scope = $scope; line = $line }
+      $b.add_MouseLeftButtonUp({
+        param($sender, $e)
+        try {
+          $tag = $sender.Tag
+          $key = 'mutterOffDefault'
+          if ($tag.scope -eq 'own') { $key = 'mutterOffOwn' }
+          $arr = @($tag.st.Prefs[$key])
+          if ($arr -contains $tag.line) {
+            $arr = @($arr | Where-Object { $_ -ne $tag.line })
+          } else {
+            $arr += $tag.line
+          }
+          $tag.st.Prefs[$key] = $arr
+          Save-Prefs
+          if ($arr -contains $tag.line) { $sender.Child.Text = '⬜ ' + $tag.line } else { $sender.Child.Text = '✅ ' + $tag.line }
+          $e.Handled = $true
+        } catch {}
+      })
       return $b
     }
-    $defTog = & $mkToggle ('默认（' + [string]$defaultCount + ' 条）') ([bool]($st.Prefs.mutterDefault -ne $false))
-    $defTog.Tag = @{ st = $st; key = 'mutterDefault' }
-    $defTog.add_MouseLeftButtonUp({
-      param($sender, $e)
-      try {
-        $tag = $sender.Tag
-        $tag.st.Prefs[$tag.key] = (-not $tag.st.Prefs[$tag.key])
-        Save-Prefs
-        if ($tag.st.Prefs[$tag.key]) { $sender.Child.Text = '✅ 默认（' + [string](@($script:MutterDefault).Count) + ' 条）' } else { $sender.Child.Text = '⬜ 默认（' + [string](@($script:MutterDefault).Count) + ' 条）' }
-        $e.Handled = $true
-      } catch {}
-    })
-    [void]$stack.Children.Add($defTog)
 
-    $ownTog = & $mkToggle ([string]$st.Cfg.name + ' 专属（' + [string]$ownCount + ' 条）') ([bool]($st.Prefs.mutterOwn -ne $false))
-    $ownTog.Tag = @{ st = $st; key = 'mutterOwn' }
-    $ownTog.add_MouseLeftButtonUp({
-      param($sender, $e)
-      try {
-        $tag = $sender.Tag
-        $tag.st.Prefs[$tag.key] = (-not $tag.st.Prefs[$tag.key])
-        Save-Prefs
-        $cnt = @($script:MutterByPet[([string]$tag.st.Cfg.id)]).Count
-        if ($tag.st.Prefs[$tag.key]) { $sender.Child.Text = '✅ ' + [string]$tag.st.Cfg.name + ' 专属（' + [string]$cnt + ' 条）' } else { $sender.Child.Text = '⬜ ' + [string]$tag.st.Cfg.name + ' 专属（' + [string]$cnt + ' 条）' }
-        $e.Handled = $true
-      } catch {}
-    })
-    [void]$stack.Children.Add($ownTog)
+    [void]$list.Children.Add((& $mkHeader '默认台词'))
+    $offDef = @($st.Prefs.mutterOffDefault)
+    foreach ($ln in @($script:MutterDefault)) { [void]$list.Children.Add((& $mkRow ([string]$ln) 'default' $offDef)) }
+
+    $ownLines = @($script:MutterByPet[([string]$st.Cfg.id)])
+    [void]$list.Children.Add((& $mkHeader ([string]$st.Cfg.name + ' 专属台词')))
+    $offOwn = @($st.Prefs.mutterOffOwn)
+    foreach ($ln in $ownLines) { [void]$list.Children.Add((& $mkRow ([string]$ln) 'own' $offOwn)) }
 
     $btnClose = New-RoundButton '关闭' '#eef0f7' '#2a2140' 28 10
     $btnClose.Tag = $win
@@ -1067,7 +1117,7 @@ function Open-MutterMenu($st) {
     [void]$stack.Children.Add($btnClose)
 
     $wa = [System.Windows.SystemParameters]::WorkArea
-    $left = [double]($st.Win.Left - 350)
+    $left = [double]($st.Win.Left - 390)
     if ($left -lt $wa.Left) { $left = [double]($st.Win.Left + $st.Win.Width + 8) }
     if (($left + $win.Width) -gt $wa.Right) { $left = [double]($wa.Right - $win.Width) }
     $top = [double]($st.Win.Top + $st.Win.Height - $win.Height)
