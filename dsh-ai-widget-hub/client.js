@@ -257,6 +257,12 @@ window.__ModuleLoader__.load({
       '.dshaihub-bgBtn:hover{border-color:var(--dshaihub-accent)}',
       '.dshaihub-bgBtn:disabled{opacity:.45;cursor:default}',
       '.dshaihub-bgBtnOn{font-weight:600;color:var(--dshaihub-accent);border-color:var(--dshaihub-accent)}',
+      /* ── 液态玻璃（左栏 + 底部输入卡） ── */
+      'body[data-aihub-glass] div:has(> [data-slot="sidebar"]),body[data-aihub-glass] [class*="_sidebarCol"]{background:rgba(24,28,42,.42)!important;background-image:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,.02) 40%,rgba(255,255,255,.06))!important;-webkit-backdrop-filter:blur(18px) saturate(1.65) brightness(1.04);backdrop-filter:blur(18px) saturate(1.65) brightness(1.04);border-right:1px solid rgba(255,255,255,.18)!important}',
+      'body[data-ds-dark-theme][data-aihub-glass] div:has(> [data-slot="sidebar"]),body[data-ds-dark-theme][data-aihub-glass] [class*="_sidebarCol"]{background:rgba(12,16,26,.46)!important;background-image:linear-gradient(180deg,rgba(255,255,255,.08),rgba(255,255,255,.02) 40%,rgba(255,255,255,.05))!important}',
+      'body[data-aihub-glass] [data-composer-card]{background:rgba(24,28,42,.38)!important;background-image:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,.02))!important;-webkit-backdrop-filter:blur(20px) saturate(1.7) brightness(1.05);backdrop-filter:blur(20px) saturate(1.7) brightness(1.05);border:1px solid rgba(255,255,255,.26)!important;border-radius:18px!important;box-shadow:0 10px 34px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.24)!important}',
+      'body[data-ds-dark-theme][data-aihub-glass] [data-composer-card]{background:rgba(12,16,26,.44)!important;border-color:rgba(255,255,255,.20)!important;box-shadow:0 10px 34px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.16)!important}',
+      'body[data-aihub-glass] div:has(> [data-composer-card]){background:transparent!important}',
       '#dshaihub-wallpaper-layer{position:fixed;inset:0;z-index:-2;background-size:cover;background-position:center;background-repeat:no-repeat;pointer-events:none}',
       '#dshaihub-wallpaper-scrim{position:fixed;inset:0;z-index:-1;background:rgba(0,0,0,.28);pointer-events:none}',
       'body[data-aihub-wallpaper]{background:transparent!important;--dsw-alias-bg-base:transparent!important;--dsw-specific-sidebar-fill:transparent!important}',
@@ -341,6 +347,16 @@ window.__ModuleLoader__.load({
     }
 
     /** 应用/清除 DSH 背景层（仿 wallpaper-engine：body 级 fixed 层 + scrim） */
+    /** 液态玻璃开关（左栏 + 底部输入卡） */
+    function applyHubGlass(on) {
+      try {
+        if (typeof document === 'undefined' || !document.body) return;
+        if (on) document.body.setAttribute('data-aihub-glass', '1');
+        else document.body.removeAttribute('data-aihub-glass');
+        try { window.localStorage.setItem('dshaihub.glass', on ? '1' : '0'); } catch (err) {}
+      } catch (err) {}
+    }
+
     function applyHubWallpaper(id) {
       try {
         if (typeof document === 'undefined' || !document.body) return;
@@ -793,6 +809,11 @@ window.__ModuleLoader__.load({
       var busyIds = busyState[0];
       var setBusyIds = busyState[1];
       var bulkState = useState(''); // '' | 'on' | 'off'
+      var glassState = useState(function () {
+        try { return document.body.hasAttribute('data-aihub-glass'); } catch (err) { return false; }
+      });
+      var glassOn = glassState[0];
+      var setGlassOn = glassState[1];
       var wallpaperState = useState('');
       var wallpaperId = wallpaperState[0];
       var setWallpaperId = wallpaperState[1];
@@ -1323,6 +1344,16 @@ window.__ModuleLoader__.load({
               h('button', {
                 type: 'button',
                 className: 'dshaihub-btn',
+                title: '左侧栏和底部输入框的液态玻璃效果',
+                onClick: function () {
+                  var next = !glassOn;
+                  setGlassOn(next);
+                  applyHubGlass(next);
+                },
+              }, glassOn ? '液态玻璃：开' : '液态玻璃：关'),
+              h('button', {
+                type: 'button',
+                className: 'dshaihub-btn',
                 title: '清除 AI娘专属背景，恢复 DSH 默认背景',
                 onClick: function () { runWallpaper(null); },
               }, '恢复默认背景'),
@@ -1479,6 +1510,18 @@ window.__ModuleLoader__.load({
       } catch (err) {
         try { console.warn('[dsh-ai-widget-hub] 隐藏样式注入失败：', err); } catch (ignored) { /* noop */ }
       }
+
+      // 3.5) 液态玻璃：启动时恢复上次开关
+      try {
+        ctx.effect(function () {
+          var saved = '0';
+          try { saved = window.localStorage.getItem('dshaihub.glass') || '0'; } catch (err) {}
+          applyHubGlass(saved === '1');
+          return function () {
+            try { document.body.removeAttribute('data-aihub-glass'); } catch (err) {}
+          };
+        }, 'dsh-ai-widget-hub: glass');
+      } catch (err) {}
 
       // 4) 背景层：全局同步，不依赖面板是否打开
       try {

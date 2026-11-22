@@ -1,6 +1,6 @@
 # DSH AI娘集中营（dsh-ai-widget-hub）
 
-> v0.5.1 · 背景修复：背景层改为**全局同步**（即使 AI娘集中营面板关闭也生效），面板/桌面菜单切换后 5 秒内应用；Host 已实测接收菜单的 .bg 请求。
+> v0.5.2 · 液态玻璃：左侧栏 + 底部输入卡片加 backdrop-filter 玻璃（配色/透明度/描边/阴影），AI娘集中营工具栏新增「液态玻璃：开/关」，状态持久化。
 
 DeepSeek Harness（DSH）Web 界面左侧栏的一个入口：**「AI娘」**。
 打开后是一页卡片式的「AI娘挂件中心」，把 **9 只显示余额的桌宠挂件**（AI娘，含 MIMO娘）列成卡片，
@@ -68,6 +68,13 @@ MIMO娘只切换形态、不额外放大。
 | 运行期诊断 | 无 | `$DSH_HOME/dsh-ai-widget-hub.runtime.json` |
 | 包体积 | 很小（只含面板与图标） | 约 76 MiB（内嵌 9 只挂件运行时） |
 | 并存风险 | 无 | **不能**与 8 个独立包同时安装（`/dsh-*` 路由重复注册；MIMO娘无独立包） |
+
+## v0.5.2 液态玻璃
+
+> - 仿 wallpaper-engine 的玻璃思路：左栏容器 `div:has(> [data-slot="sidebar"])` / `*_sidebarCol` 与输入卡 `[data-composer-card]` 上加
+>   `backdrop-filter: blur(18–20px) saturate(1.65) brightness(1.04)` + 半透明底色 + 白色高光渐变 + 描边/阴影；
+> - **AI娘集中营工具栏**新增「液态玻璃：开 / 关」，点一下立即生效；
+> - 开关存 localStorage（`dshaihub.glass`），插件加载时全局恢复，与面板是否打开无关。
 
 ## v0.5.1 背景修复
 

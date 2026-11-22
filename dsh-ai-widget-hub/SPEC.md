@@ -65,6 +65,7 @@
     冷却内该挂件忽略新点击；计时变量在各自 script 内，互不影响。
 18. **v0.2.13**：Client 面板按 `widgets.enabled === true` 统计数量，`enabledCount >= 4` 时在 header 渲染
     `.dshaihub-memwarn` 警告条（「开启过多AI娘可能引起卡顿，请合理规划内存。」）。
+47. **v0.5.2 液态玻璃**：body[data-aihub-glass] + sidebar/composer 选择器 backdrop-filter 玻璃；面板工具栏开关；localStorage 持久化 + 全局恢复。
 46. **v0.5.1**：全局 wallpaper-sync effect（apply 时启动、5s 拉 state），面板卸载不再清除背景层；面板切换广播事件。
 45. **v0.5.0 背景**：① assets/wallpapers + Host 图片路由 + POST /dsh-ai-hub/wallpaper；② state.wallpaper；
     ③ Client applyHubWallpaper（fixed 层/scrim/透明底）；④ 卡片「设为背景」+ 工具栏恢复；⑤ 助手 .bg 文件 → Host 轮询。
