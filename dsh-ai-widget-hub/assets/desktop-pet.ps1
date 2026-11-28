@@ -764,10 +764,18 @@ function Open-Performance($st) {
             } catch {}
           }
         } catch {}
-        try { $rtssFps = [HubRtss]::GetFps(); if ($rtssFps -gt 0) { $ui.gameFps = $rtssFps } } catch {}
+        try {
+          $fgPid = 0; $hw = [HubFgWin]::GetForegroundWindow(); [void][HubFgWin]::GetWindowThreadProcessId($hw, [ref]$fgPid)
+          $fgName = ''; if ($fgPid -gt 0) { $fgName = [string](Get-Process -Id $fgPid -ErrorAction SilentlyContinue).ProcessName }
+          if ($fgName -match 'DeepSeek|dsh') { $ui.gameFps = 0 }
+          else { $rtssFps = [HubRtss]::GetFps(); if ($rtssFps -gt 0) { $ui.gameFps = $rtssFps } }
+        } catch {}
         $fpsNow = [int]$script:PerfFrames
         $script:PerfFrames = 0
         $plotFps = if ($ui.gameFps -gt 0) { [int]$ui.gameFps } else { $fpsNow }
+        if ($ui.gameFps -le 0 -and $ui.dispAvgList) {
+          for ($dj = 0; $dj -lt $ui.dispAvgList.Count; $dj++) { try { $ui.dispAvgList[$dj].Text = '显示器' + [string]($dj + 1) + ' 当前 ' + [string]$fpsNow + ' FPS' } catch {} }
+        }
         if ($ui.gameFps -gt 0 -and $ui.dispAvgList) { for ($dj = 0; $dj -lt $ui.dispAvgList.Count; $dj++) { try { $ui.dispAvgList[$dj].Text = '显示器' + [string]($dj + 1) + ' 游戏 ' + [string]$ui.gameFps + ' FPS' } catch {} } }
         $script:PerfFrames = 0
         for ($gi = 0; $gi -lt $ui.gpus.Count; $gi++) {
