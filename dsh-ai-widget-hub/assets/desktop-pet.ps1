@@ -630,6 +630,7 @@ function Open-Performance($st) {
     $renderHandler = [System.EventHandler]{ param($s, $e) try { $script:PerfFrames += 1 } catch {} }
     try { [System.Windows.Media.CompositionTarget]::add_Rendering($renderHandler) } catch {}
     $script:PerfCpuCounter = New-Object System.Diagnostics.PerformanceCounter('Processor', '% Processor Time', '_Total')
+    try { $script:PerfMemCounter = New-Object System.Diagnostics.PerformanceCounter('Memory', '% Committed Bytes In Use') } catch {}
     try { [void]$script:PerfCpuCounter.NextValue() } catch {}
 
     $refresh.Tag = @{ ui = $ui; st = $st; poly = $poly; canvas = $canvas }
@@ -657,6 +658,7 @@ function Open-Performance($st) {
         while ($hist.Count -gt 40) { $hist.RemoveAt(0) }
         Draw-PerfChart $tag.canvas $tag.poly $hist 100
         if ($ui.cpuDetail) { $ui.cpuDetail.Text = '使用率 ' + [string]$load + '%   ·   温度 —' }
+        try { if ($script:PerfMemCounter -and $ui.mem) { $mp = [math]::Round([double]$script:PerfMemCounter.NextValue(), 1); $ui.mem.Text = '内存使用率 ' + [string]$mp + '%' } } catch {}
         $tag.title.Text = $tag.base + '   FPS ' + [string]$script:PerfFrames
         $script:PerfFrames = 0
       } catch {}
@@ -668,6 +670,7 @@ function Open-Performance($st) {
       try { [System.Windows.Media.CompositionTarget]::remove_Rendering($sender.Tag.render) } catch {}
       try { $sender.Tag.timer.Stop() } catch {}
       try { $script:PerfCpuCounter.Dispose() } catch {}
+      try { $script:PerfMemCounter.Dispose() } catch {}
     })
 
     Update-PerfCards $ui $st
@@ -738,13 +741,19 @@ function Update-PerfCards($ui, $st) {
     }
   } catch {}
   try {
+    $gpuUtil = '—'
+    try {
+      $eng = Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -ErrorAction Stop
+      $sum = ($eng | Measure-Object -Property UtilizationPercentage -Sum).Sum
+      if ($null -ne $sum) { $gpuUtil = [string]([math]::Round([math]::Min(100, $sum), 1)) + '%' }
+    } catch {}
     $gpus = @(Get-CimInstance Win32_VideoController -ErrorAction Stop | Where-Object { $_.Name -and $_.Name -notlike '*Microsoft Basic*' })
     for ($i = 0; $i -lt $ui.gpus.Count; $i++) {
       if ($i -ge $gpus.Count) { continue }
       $g = $gpus[$i]
       $vram = try { [math]::Round([double]$g.AdapterRAM / 1GB, 1) } catch { 0 }
       $ui.gpus[$i].name.Text = ([string]$g.Name).Trim()
-      $ui.gpus[$i].detail.Text = '显存 ' + [string]$vram + 'GB   驱动 ' + [string]$g.DriverVersion + '   ' + [string]$g.CurrentHorizontalResolution + '×' + [string]$g.CurrentVerticalResolution + '   ·   温度 —   占用 —'
+      $ui.gpus[$i].detail.Text = '显存 ' + [string]$vram + 'GB   驱动 ' + [string]$g.DriverVersion + '   ' + [string]$g.CurrentHorizontalResolution + '×' + [string]$g.CurrentVerticalResolution + '   ·   温度 —   占用 ' + $gpuUtil
     }
   } catch {}
   try {
