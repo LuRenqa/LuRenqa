@@ -543,7 +543,7 @@ function New-PerfChartFor($parent) {
   [void]$parent.Children.Add($c)
   return @{ canvas = $c; poly = $p; history = New-Object System.Collections.ArrayList }
       dispPolys = $dispPolys; dispHistories = $dispHistories; dispAvgList = $dispAvgList; dispCanvas = $dispCanvas
-      gpuLoadCurrent = @(); gpuVolt = @(); gpuPower = @(); netText = $netText; netRx = $netRxChart; netTx = $netTxChart; netLastRx = -1; netLastTx = -1; netLastTick = [DateTime]::Now; memChart = $memChart; gameFps = 0; memTotalMB = 0; memFreq = ''
+      gpuLoadCurrent = @(); gpuVolt = @(); gpuPower = @(); netText = $netText; netRx = $netRxChart; netTx = $netTxChart; netLastRx = -1; netLastTx = -1; netLastTick = [DateTime]::Now; powText = $powText; powChart = $powChart; powPeak = 0; memChart = $memChart; gameFps = 0; memTotalMB = 0; memFreq = ''
 }
 
 function Open-Performance($st) {
@@ -670,6 +670,11 @@ function Open-Performance($st) {
     $netTxChart = New-PerfChartFor $netCard.stack
     [void]$cards.Children.Add($netCard.border)
 
+    $powCard = New-PerfCard '功耗'
+    $powText = Add-PerfLine $powCard '当前 — / 峰值 —' 15
+    $powChart = New-PerfChartFor $powCard.stack
+    [void]$cards.Children.Add($powCard.border)
+
     $chartCard = New-PerfCard '实时曲线 · CPU 使用率'
     $canvas = New-Object System.Windows.Controls.Canvas
     $canvas.Width = 500
@@ -740,6 +745,12 @@ function Open-Performance($st) {
               $cp = if ($gi -lt $tlive.powers.Count) { [string][math]::Round([double]$tlive.powers[$gi]) + 'W' } else { '—' }
               if ($ui.gpus[$gi].info) { $ui.gpus[$gi].detail.Text = [string]$ui.gpus[$gi].info + ' · 温度 ' + $ct + ' 占用 ' + $cl + ' 电压 ' + $cv + ' 功耗 ' + $cp }
               if ($gi -lt $tlive.loads.Count) { $ui.gpuLoadCurrent = $tlive.loads }
+              if ($ui.powText -and $tlive.powers.Count -gt 0) {
+                $pw = 0.0; foreach ($pv in $tlive.powers) { $pw += [double]$pv }
+                if ($pw -gt $ui.powPeak) { $ui.powPeak = $pw }
+                $ui.powText.Text = '当前 ' + [string][math]::Round($pw) + 'W / 峰值 ' + [string][math]::Round($ui.powPeak) + 'W'
+                if ($ui.powChart) { [void]$ui.powChart.history.Add($pw); while ($ui.powChart.history.Count -gt 40) { $ui.powChart.history.RemoveAt(0) }; Draw-PerfChart $ui.powChart.canvas $ui.powChart.poly $ui.powChart.history 500 }
+              }
             } catch {}
           }
         } catch {}
