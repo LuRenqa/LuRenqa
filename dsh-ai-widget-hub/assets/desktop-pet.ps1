@@ -629,10 +629,13 @@ function Open-Performance($st) {
       $dispPolys += $pp
       $dispHistories += (New-Object System.Collections.ArrayList)
       $dispAvgList = @()
+    $initRates = @()
+    try { $initRates = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.CurrentRefreshRate }) } catch {}
     }
     $dispAvgList = @()
     for ($dj = 0; $dj -lt $screenCount; $dj++) {
-      $da = Add-PerfLine $dispCard ('显示器' + [string]($dj + 1) + ' 平均 —') 13
+      $ir = if ($dj -lt $initRates.Count -and $initRates[$dj] -gt 0) { [string]$initRates[$dj] } else { '60' }
+      $da = Add-PerfLine $dispCard ('显示器' + [string]($dj + 1) + ' 平均 ' + $ir + ' FPS') 13
       $dispAvgList += $da
     }
     [void]$dispCard.stack.Children.Add($dispCanvas)
