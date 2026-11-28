@@ -1,4 +1,4 @@
-param([string]$OutFile, [string]$StopFile, [int]$InitialPid = 0)
+param([string]$OutFile, [string]$StopFile, [int]$InitialPid = 0, [int]$ParentPid = 0)
 try {
   Add-Type @"
 using System;
@@ -19,6 +19,7 @@ try {
   }
 } catch {}
 while (-not (Test-Path $StopFile)) {
+  if ($ParentPid -gt 0) { try { if (-not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) { break } } catch {} }
   $fps = 0
   $app = ''
   try {

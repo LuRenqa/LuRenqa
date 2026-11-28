@@ -893,8 +893,12 @@ function Open-Performance($st) {
       $fpsFile = Join-Path $env:TEMP 'dsh-ai-hub-fps.txt'
       $fpsStop = Join-Path $env:TEMP 'dsh-ai-hub-fps.stop'
       Remove-Item $fpsStop -Force -ErrorAction SilentlyContinue
-      $mon = Start-Process powershell.exe -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $PSScriptRoot 'fps-monitor.ps1'),'-OutFile',$fpsFile,'-StopFile',$fpsStop,'-InitialPid',0) -WindowStyle Hidden -PassThru
-      $win.Tag.monitor = $mon; $win.Tag.fpsStop = $fpsStop; $timer.Tag.fpsFile = $fpsFile
+      $needStart = $true
+      if (Test-Path $fpsFile) { try { if (((Get-Date) - (Get-Item $fpsFile).LastWriteTime).TotalSeconds -lt 15) { $needStart = $false } } catch {} }
+      if ($needStart) {
+        Start-Process powershell.exe -Verb RunAs -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $PSScriptRoot 'fps-monitor.ps1'),'-OutFile',$fpsFile,'-StopFile',$fpsStop,'-InitialPid',0,'-ParentPid',$PID) -WindowStyle Hidden
+      }
+      $timer.Tag.fpsFile = $fpsFile
     } catch {}
     try { $win.Activate() } catch {}
   } catch {}
