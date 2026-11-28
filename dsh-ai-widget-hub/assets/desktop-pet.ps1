@@ -666,8 +666,8 @@ function Open-Performance($st) {
       mem = $memText; cpuName = $cpuName; cpuDetail = $cpuDetail
       gpus = $gpuCards; disp = $dispText
       history = New-Object System.Collections.ArrayList
-      dispPolys = $dispPolys; dispHistories = $dispHistories; dispAvg = $dispAvg; dispCanvas = $dispCanvas
-      gpuUtilValue = 0
+      dispPolys = $dispPolys; dispHistories = $dispHistories; dispAvgList = $dispAvgList; dispCanvas = $dispCanvas
+      gpuLoadCurrent = @(); gpuVolt = @(); gpuPower = @()
     }
     $script:PerfFrames = 0
     $renderHandler = [System.EventHandler]{ param($s, $e) try { $script:PerfFrames += 1 } catch {} }
@@ -847,36 +847,47 @@ function Update-LhmTemps($st) {
     Initialize-Lhm $st
     if (-not $st.Lhm) { return $res }
     $cpuVals = @()
-    $gpuVals = @()
-    $gpuLoads = @()
-    $gpuVolts = @()
-    $gpuPowers = @()
+    $gpuT = @()
+    $gpuL = @()
+    $gpuV = @()
+    $gpuP = @()
     foreach ($hw in $st.Lhm.Hardware) {
       try { $hw.Update() } catch {}
       $ht = [string]$hw.HardwareType
-      foreach ($sen in $hw.Sensors) {
-        try {
-          $stype = [string]$sen.SensorType
-          if ($stype -ne 'Temperature' -and $stype -ne 'Load' -and $stype -ne 'Voltage' -and $stype -ne 'Power') { continue }
-          if ($null -eq $sen.Value) { continue }
-          $v = [double]$sen.Value
-          $nm = [string]$sen.Name
-          if ($ht -like '*Cpu*' -and $stype -eq 'Temperature') { $cpuVals += $v }
-          elseif ($ht -like '*Gpu*' -and $nm -like '*GPU Core*') {
-            if ($stype -eq 'Temperature') { $gpuVals += $v }
-            elseif ($stype -eq 'Load') { $gpuLoads += $v }
-          }
-        } catch {}
+      if ($ht -like '*Cpu*') {
+        foreach ($sen in $hw.Sensors) {
+          try {
+            if ([string]$sen.SensorType -eq 'Temperature' -and $null -ne $sen.Value) { $cpuVals += [double]$sen.Value }
+          } catch {}
+        }
+      } elseif ($ht -like '*Gpu*') {
+        $tv = 0; $lv = -1; $vv = -1; $pv = -1
+        foreach ($sen in $hw.Sensors) {
+          try {
+            $stype = [string]$sen.SensorType
+            $nm = [string]$sen.Name
+            if ($null -eq $sen.Value) { continue }
+            $val = [double]$sen.Value
+            if ($stype -eq 'Temperature' -and $nm -eq 'GPU Core') { $tv = $val }
+            elseif ($stype -eq 'Load' -and $nm -eq 'GPU Core') { $lv = $val }
+            elseif ($stype -eq 'Voltage' -and $nm -eq 'GPU Core') { $vv = $val }
+            elseif ($stype -eq 'Power' -and $nm -like 'GPU Package*') { $pv = $val }
+          } catch {}
+        }
+        $gpuT += $tv
+        $gpuL += $lv
+        $gpuV += $vv
+        $gpuP += $pv
       }
     }
     if ($cpuVals.Count -gt 0) {
       $best = ($cpuVals | Where-Object { $_ -gt 0 } | Measure-Object -Maximum).Maximum
       if ($null -ne $best) { $res.cpu = [math]::Round([double]$best, 1) }
     }
-    $res.gpus = @($gpuVals | Where-Object { $_ -gt 0 })
-    $res.loads = @($gpuLoads | Where-Object { $_ -ge 0 })
-    $res.volts = @($gpuVolts | Where-Object { $_ -ge 0 })
-    $res.powers = @($gpuPowers | Where-Object { $_ -ge 0 })
+    $res.gpus = @($gpuT | Where-Object { $_ -gt 0 })
+    $res.loads = @($gpuL | Where-Object { $_ -ge 0 })
+    $res.volts = @($gpuV | Where-Object { $_ -gt 0 })
+    $res.powers = @($gpuP | Where-Object { $_ -ge 0 })
   } catch {}
   return $res
 }
