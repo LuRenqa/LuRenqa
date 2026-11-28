@@ -65,6 +65,7 @@
     冷却内该挂件忽略新点击；计时变量在各自 script 内，互不影响。
 18. **v0.2.13**：Client 面板按 `widgets.enabled === true` 统计数量，`enabledCount >= 4` 时在 header 渲染
     `.dshaihub-memwarn` 警告条（「开启过多AI娘可能引起卡顿，请合理规划内存。」）。
+58. **v0.6.9**：① 字体放大；② 显示器行尾 FPS；③ 关闭按钮 MouseDown 拦截 + 底部关闭；④ 抠图 alpha<90 归零；⑤ 温度传感器兜底。
 57. **v0.6.8**：① 性能窗口标题栏拖动；② 内存/多 CPU/多 GPU/多显示器；③ GPU 引擎 WMI 统计占用；④ FPS 帧计数；⑤ 移除阻塞的 Get-Counter。
 56. **v0.6.7**：① 移除菜单内 HwTimer 轮询；② 电竞菜单「性能监控」→ Open-Performance 独立窗口；③ 抠图 v8 头部区域白洞清理。
 55. **v0.6.6**：① 电竞装饰线/底条/按钮对齐（Layout-StateRow）；② HARDWARE MONITOR（Win32_Processor/VideoController + nvidia-smi，3s 刷新）；③ 头发缝隙抠图调参。

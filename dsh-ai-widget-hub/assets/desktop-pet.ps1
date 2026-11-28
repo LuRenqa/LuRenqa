@@ -526,13 +526,16 @@ function Update-PerfBody($bodyText) {
       [void]$sb.AppendLine('       显存 ' + [string]$vram + 'GB   驱动 ' + [string]$gpu.DriverVersion + '   分辨率 ' + [string]$gpu.CurrentHorizontalResolution + '×' + [string]$gpu.CurrentVerticalResolution + '   温度 ' + $nvTemp + '   占用 ' + $(if ($nvUtil -ne '—') { $nvUtil } else { $gpuUtilText }) + $nvMem)
     }
     try {
+      $rates = @()
+      try { $rates = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.CurrentRefreshRate }) } catch {}
       $screens = @([System.Windows.Forms.Screen]::AllScreens)
       [void]$sb.AppendLine('显示器  ' + [string]$screens.Count + ' 台')
       for ($si = 0; $si -lt $screens.Count; $si++) {
         $scr = $screens[$si]
         $b = $scr.Bounds
         $primary = if ($scr.Primary) { '  [主]' } else { '' }
-        [void]$sb.AppendLine('       ' + [string]($si + 1) + ': ' + [string]$b.Width + '×' + [string]$b.Height + $primary)
+        $fpsRate = if ($si -lt $rates.Count -and $rates[$si] -gt 0) { [string]$rates[$si] } else { '60' }
+        [void]$sb.AppendLine('       ' + [string]($si + 1) + ': ' + [string]$b.Width + '×' + [string]$b.Height + $primary + '   FPS ' + $fpsRate)
       }
     } catch {}
     $bodyText.Text = $sb.ToString()
@@ -548,7 +551,7 @@ function Open-Performance($st) {
     $win.ShowInTaskbar = $false
     $win.Topmost = $true
     $win.Width = 520
-    $win.Height = 640
+    $win.Height = 700
     $border = New-Object System.Windows.Controls.Border
     $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
     $border.Background = New-Brush '#0d1530' 0.98
@@ -565,7 +568,7 @@ function Open-Performance($st) {
     $titleGrid = New-Object System.Windows.Controls.Grid
     $titleText = New-Object System.Windows.Controls.TextBlock
     $titleText.Text = '⚡ 性能监控 · ' + [string]$st.Cfg.name + '   （按住标题栏拖动）'
-    $titleText.FontSize = 14
+    $titleText.FontSize = 16
     $titleText.FontWeight = [System.Windows.FontWeights]::SemiBold
     $titleText.Foreground = New-Brush '#6ff7ff' 1
     $titleText.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
@@ -574,17 +577,18 @@ function Open-Performance($st) {
     $closeBtn.Width = 30
     $closeBtn.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
     $closeBtn.Tag = $win
+    $closeBtn.add_MouseLeftButtonDown({ param($sender, $e) try { $e.Handled = $true } catch {} })
     $closeBtn.add_MouseLeftButtonUp({ param($sender, $e) try { $sender.Tag.Close(); $e.Handled = $true } catch {} })
     [void]$titleGrid.Children.Add($closeBtn)
     $titleBar.Child = $titleGrid
     [void]$root.Children.Add($titleBar)
 
     $scroll = New-Object System.Windows.Controls.ScrollViewer
-    $scroll.Height = 340
+    $scroll.Height = 380
     $scroll.VerticalScrollBarVisibility = [System.Windows.Controls.ScrollBarVisibility]::Auto
     $bodyText = New-Object System.Windows.Controls.TextBlock
     $bodyText.FontFamily = New-Object System.Windows.Media.FontFamily('Consolas')
-    $bodyText.FontSize = 11
+    $bodyText.FontSize = 13
     $bodyText.Foreground = New-Brush '#dff6ff' 1
     $bodyText.TextWrapping = [System.Windows.TextWrapping]::Wrap
     $scroll.Content = $bodyText
@@ -601,6 +605,11 @@ function Open-Performance($st) {
     $refresh.Tag = @{ body = $bodyText }
     $refresh.add_MouseLeftButtonUp({ param($sender, $e) try { Update-PerfBody $sender.Tag.body; $e.Handled = $true } catch {} })
     [void]$root.Children.Add($refresh)
+    $btnPerfClose = New-RoundButton '关闭窗口' '#eef0f7' '#2a2140' 30 12
+    $btnPerfClose.Tag = $win
+    $btnPerfClose.add_MouseLeftButtonDown({ param($sender, $e) try { $e.Handled = $true } catch {} })
+    $btnPerfClose.add_MouseLeftButtonUp({ param($sender, $e) try { $sender.Tag.Close(); $e.Handled = $true } catch {} })
+    [void]$root.Children.Add($btnPerfClose)
 
     # 拖动
     $drag = @{ on = $false; sx = 0; sy = 0; wx = 0; wy = 0 }
@@ -2206,7 +2215,6 @@ function New-Pet($cfg) {
   $win.Show()
   Update-PetInfo $st
   Reset-MutterTimer $st
-  try { Add-Content -LiteralPath ($PosFile + '.perf.log') -Value ('hook env=' + [string]$env:DSH_AI_HUB_TEST_OPEN_PERF) -Encoding UTF8 } catch {}
   return $st
 }
 
