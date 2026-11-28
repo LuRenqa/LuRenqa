@@ -702,6 +702,8 @@ function Open-Performance($st) {
     $ui = @{
       mem = $memText; cpuName = $cpuName; cpuDetail = $cpuDetail
       memChart = $memChart; memTotalMB = 0; memFreq = ''; gameFps = 0
+      netText = $netText; netRx = $netRxChart; netTx = $netTxChart; netLastRx = -1; netLastTx = -1; netLastTick = [DateTime]::Now
+      powText = $powText; powChart = $powChart; powPeak = 0
       gpus = $gpuCards; disp = $dispText
       history = New-Object System.Collections.ArrayList
       dispPolys = $dispPolys; dispHistories = $dispHistories; dispAvgList = $dispAvgList; dispCanvas = $dispCanvas
@@ -734,6 +736,13 @@ function Open-Performance($st) {
         $load = 0
         try { $load = [math]::Round([double]$script:PerfCpuCounter.NextValue(), 0) } catch {}
         $ui = $tag.ui
+        try {
+          if ($tag.fpsFile -and (Test-Path $tag.fpsFile)) {
+            $line = [string](Get-Content -LiteralPath $tag.fpsFile -Raw -ErrorAction SilentlyContinue)
+            $parts = $line.Trim().Split('|')
+            if ($parts.Count -ge 1) { $ui.gameFps = [int]$parts[0] }
+          }
+        } catch {}
         try {
           $tlive = Update-LhmTemps $tag.st
           if ($tlive.cpu -gt 0 -and $ui.cpuTemp) { $ui.cpuTemp = [string]$tlive.cpu + '°C' }
@@ -879,6 +888,13 @@ function Open-Performance($st) {
     if (($top + $win.Height) -gt $wa.Bottom) { $top = [double]($wa.Bottom - $win.Height) }
     $win.Left = $left; $win.Top = $top
     $win.Show()
+    try {
+      $fpsFile = Join-Path $env:TEMP 'dsh-ai-hub-fps.txt'
+      $fpsStop = Join-Path $env:TEMP 'dsh-ai-hub-fps.stop'
+      Remove-Item $fpsStop -Force -ErrorAction SilentlyContinue
+      $mon = Start-Process powershell.exe -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $PSScriptRoot 'fps-monitor.ps1'),'-OutFile',$fpsFile,'-StopFile',$fpsStop,'-InitialPid',0) -WindowStyle Hidden -PassThru
+      $win.Tag.monitor = $mon; $win.Tag.fpsStop = $fpsStop; $timer.Tag.fpsFile = $fpsFile
+    } catch {}
     try { $win.Activate() } catch {}
   } catch {}
 }
