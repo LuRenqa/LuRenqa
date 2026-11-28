@@ -644,6 +644,7 @@ function Open-Menu($st) {
         if ($mb) { [void]$st.MenuButtons.Add(@{ c = $mb; bg = $mb.Background; fg = $mb.Child.Foreground; border = $mb.BorderBrush; thick = $mb.BorderThickness }) }
       } catch {}
     }
+    Apply-Menu-Theme $st
     $st.MenuWin = $win
     Position-Menu $st
     $win.Show()
