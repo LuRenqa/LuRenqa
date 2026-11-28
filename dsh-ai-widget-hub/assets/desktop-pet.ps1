@@ -2456,11 +2456,14 @@ public class HubRtss {
       for (int i = 0; i < arrSize; i++) {
         int off = arrOffset + i * entrySize;
         int pid = Marshal.ReadInt32(p, off);
-        int t0 = Marshal.ReadInt32(p, off + 264);
-        int t1 = Marshal.ReadInt32(p, off + 268);
-        int frames = Marshal.ReadInt32(p, off + 272);
-        if (pid == 0 || t0 == 0 || t1 <= t0 || frames <= 0) continue;
-        int fps = (int)Math.Round(1000.0 * frames / (t1 - t0));
+        int t0 = Marshal.ReadInt32(p, off + 268);
+        int t1 = Marshal.ReadInt32(p, off + 272);
+        int frames = Marshal.ReadInt32(p, off + 276);
+        int frameTime = Marshal.ReadInt32(p, off + 280);
+        if (pid == 0) continue;
+        int fps = 0;
+        if (frameTime > 0) { fps = (int)Math.Round(frameTime > 1000 ? 1000000.0 / frameTime : 1000.0 / frameTime); }
+        else if (t0 > 0 && t1 > t0 && frames > 0) { fps = (int)Math.Round(1000.0 * frames / (t1 - t0)); }
         if (fps > 0 && fps < 1000) return fps;
       }
     } catch {} finally { UnmapViewOfFile(p); CloseHandle(h); }
