@@ -376,6 +376,7 @@ export default {
           name: widget.title,
           img1: path.join(assetsDir, pair[0]),
           img2: path.join(assetsDir, pair[1]),
+          img3: path.join(PKG_ROOT, 'assets', 'esports', widget.id + '.png'),
           accent: widget.accent,
           size: 340,
           balanceUrl: DESKTOP_ROUTE_BASE() + '/dsh-' + widget.id + '/balance.json',

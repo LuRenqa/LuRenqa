@@ -48,11 +48,13 @@ function Load-Prefs() {
         $size = 340
         $ts = 1.0
         $form2 = $false
+        $esports = $false
         $soundOn = $true
         $vol = 0.8
         if ($null -ne $v.size) { $size = [double]$v.size }
         if ($null -ne $v.textScale) { $ts = [double]$v.textScale }
         $form2 = ($v.form2 -eq $true)
+        $esports = ($v.esports -eq $true)
         if ($null -ne $v.soundOn) { $soundOn = ($v.soundOn -ne $false) }
         if ($null -ne $v.volume) { $vol = [double]$v.volume }
         $turns = @()
@@ -79,7 +81,7 @@ function Load-Prefs() {
         $mutterOffOwn = @()
         try { if ($v.mutterOffDefault) { $mutterOffDefault = @($v.mutterOffDefault) } } catch {}
         try { if ($v.mutterOffOwn) { $mutterOffOwn = @($v.mutterOffOwn) } } catch {}
-        $script:Prefs[$p.Name] = @{ size = $size; textScale = $ts; form2 = $form2; soundOn = $soundOn; volume = $vol; turns = $turns; mutterOn = $mutterOn; mutterDefault = $mutterDefault; mutterOwn = $mutterOwn; mutterWait = $mutterWait; mutterFont = $mutterFont; mutterOffDefault = $mutterOffDefault; mutterOffOwn = $mutterOffOwn }
+        $script:Prefs[$p.Name] = @{ size = $size; textScale = $ts; form2 = $form2; soundOn = $soundOn; volume = $vol; turns = $turns; mutterOn = $mutterOn; mutterDefault = $mutterDefault; mutterOwn = $mutterOwn; mutterWait = $mutterWait; mutterFont = $mutterFont; esports = $esports; mutterOffDefault = $mutterOffDefault; mutterOffOwn = $mutterOffOwn }
       }
     } catch {}
   }
@@ -87,7 +89,7 @@ function Load-Prefs() {
 
 function Get-Prefs([string]$id) {
   if (-not $script:Prefs.ContainsKey($id)) {
-    $script:Prefs[$id] = @{ size = 340; textScale = 1.0; form2 = $false; soundOn = $true; volume = 0.8; turns = @(); mutterOn = $true; mutterDefault = $true; mutterOwn = $true; mutterWait = 60; mutterFont = ''; mutterOffDefault = @(); mutterOffOwn = @() }
+    $script:Prefs[$id] = @{ size = 340; textScale = 1.0; form2 = $false; soundOn = $true; volume = 0.8; turns = @(); mutterOn = $true; mutterDefault = $true; mutterOwn = $true; mutterWait = 60; mutterFont = ''; esports = $false; mutterOffDefault = @(); mutterOffOwn = @() }
   }
   return $script:Prefs[$id]
 }
@@ -387,7 +389,7 @@ function Open-Menu($st) {
     $win.Topmost = $true
     $win.ResizeMode = [System.Windows.ResizeMode]::NoResize
     $win.Width = 340
-    $win.Height = 600
+    $win.Height = 640
 
     $border = New-Object System.Windows.Controls.Border
     $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
@@ -511,19 +513,41 @@ function Open-Menu($st) {
       param($sender, $e)
       try {
         $s2 = $sender.Tag
+        if (-not (Can-Switch $s2)) { $e.Handled = $true; return }
         $s2.Prefs.form2 = (-not $s2.Prefs.form2)
-        $target = [string]$s2.Cfg.img1
-        if ($s2.Prefs.form2) { $target = [string]$s2.Cfg.img2 }
-        Set-PetImage $s2 $target
+        Set-PetImage $s2 (Pet-ImagePath $s2)
         Apply-PetLayout $s2
         Bounce $s2
         Play-Sound $s2 ([string]$s2.Cfg.sound1)
+        Show-Particles $s2
         Save-Prefs
         if ($s2.Prefs.form2) { $sender.Child.Text = '状态切换：状态2' } else { $sender.Child.Text = '状态切换：状态1' }
         $e.Handled = $true
       } catch {}
     })
     [void]$stack.Children.Add($btnForm)
+
+    $esportsText = '电竞模式：关'
+    if ($st.Prefs.esports) { $esportsText = '电竞模式：开' }
+    $btnEsports = New-RoundButton $esportsText '#eef0f7' '#2a2140' 30 10
+    $btnEsports.Tag = $st
+    $btnEsports.add_MouseLeftButtonUp({
+      param($sender, $e)
+      try {
+        $s2 = $sender.Tag
+        if (-not (Can-Switch $s2)) { $e.Handled = $true; return }
+        $s2.Prefs.esports = (-not $s2.Prefs.esports)
+        Set-PetImage $s2 (Pet-ImagePath $s2)
+        Apply-PetLayout $s2
+        Bounce $s2
+        Play-Sound $s2 ([string]$s2.Cfg.sound1)
+        Show-Particles $s2
+        Save-Prefs
+        if ($s2.Prefs.esports) { $sender.Child.Text = '电竞模式：开' } else { $sender.Child.Text = '电竞模式：关' }
+        $e.Handled = $true
+      } catch {}
+    })
+    [void]$stack.Children.Add($btnEsports)
 
     $btnBook = New-RoundButton '记账（余额 / 今日消耗）' '#eef0f7' '#2a2140' 30 10
     $btnBook.Tag = $st
@@ -1194,6 +1218,81 @@ function Open-MutterMenu($st) {
   } catch {}
 }
 
+function Pet-ImagePath($st) {
+  try {
+    if ($st.Prefs.esports -eq $true -and -not [string]::IsNullOrWhiteSpace([string]$st.Cfg.img3)) {
+      if (Test-Path -LiteralPath ([string]$st.Cfg.img3)) { return [string]$st.Cfg.img3 }
+    }
+    if ($st.Prefs.form2 -eq $true) { return [string]$st.Cfg.img2 }
+    return [string]$st.Cfg.img1
+  } catch { return '' }
+}
+
+function Can-Switch($st) {
+  try {
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    $last = [double]$st.LastSwitchMs
+    if (($now - $last) -lt 4000) { return $false }
+    $st.LastSwitchMs = $now
+    return $true
+  } catch { return $true }
+}
+
+function Show-Particles($st) {
+  try {
+    if (-not $st.Fx) { return }
+    $canvas = $st.Fx
+    $canvas.Children.Clear()
+    if ($st.FxTimer) { $st.FxTimer.Stop(); $st.FxTimer = $null }
+    $accent = [string]$st.Cfg.accent
+    $rand = New-Object System.Random
+    $items = New-Object System.Collections.ArrayList
+    $cx = [double]$st.Win.Width - ([double]$st.Size / 2)
+    $cy = [double]$st.Win.Height - ([double]$st.Size / 2)
+    for ($i = 0; $i -lt 44; $i++) {
+      $el = New-Object System.Windows.Shapes.Ellipse
+      $sz = 2 + $rand.NextDouble() * 5
+      $el.Width = $sz
+      $el.Height = $sz
+      $el.Fill = New-Brush $accent (0.25 + $rand.NextDouble() * 0.7)
+      $ang = $rand.NextDouble() * [math]::PI * 2
+      $spd = 30 + $rand.NextDouble() * 100
+      $px = $cx + ($rand.NextDouble() - 0.5) * $st.Size * 0.45
+      $py = $cy + ($rand.NextDouble() - 0.5) * $st.Size * 0.45
+      [System.Windows.Controls.Canvas]::SetLeft($el, [double]$px)
+      [System.Windows.Controls.Canvas]::SetTop($el, [double]$py)
+      [void]$canvas.Children.Add($el)
+      [void]$items.Add(@{ el = $el; x = $px; y = $py; vx = [math]::Cos($ang) * $spd; vy = [math]::Sin($ang) * $spd - 20; age = 0 })
+    }
+    $timer = New-Object System.Windows.Threading.DispatcherTimer
+    $timer.Interval = [TimeSpan]::FromMilliseconds(30)
+    $timer.Tag = @{ canvas = $canvas; items = $items; elapsed = 0; st = $st }
+    $timer.add_Tick({
+      param($sender, $e)
+      try {
+        $tag = $sender.Tag
+        $tag.elapsed += 30
+        $sec = $tag.elapsed / 1000.0
+        foreach ($p in $tag.items) {
+          $p.age += 30
+          $px = $p.x + $p.vx * $sec
+          $py = $p.y + $p.vy * $sec + 40 * $sec * $sec
+          [System.Windows.Controls.Canvas]::SetLeft($p.el, [double]$px)
+          [System.Windows.Controls.Canvas]::SetTop($p.el, [double]$py)
+          $p.el.Opacity = [math]::Max(0, 1 - ($tag.elapsed / 3000.0))
+        }
+        if ($tag.elapsed -ge 3000) {
+          $sender.Stop()
+          $tag.canvas.Children.Clear()
+          if ($tag.st) { $tag.st.FxTimer = $null }
+        }
+      } catch {}
+    })
+    $timer.Start()
+    $st.FxTimer = $timer
+  } catch {}
+}
+
 function New-Pet($cfg) {
   $id = [string]$cfg.id
   $prefs = Get-Prefs $id
@@ -1264,14 +1363,11 @@ function New-Pet($cfg) {
     TxtName = $txtName; TxtBalance = $txtBalance; TxtPeak = $txtPeak; TxtToday = $txtToday; TxtTurn = $txtTurn; TxtMutter = $txtMutter
     Cfg = $cfg; Prefs = $prefs; Size = [double]$prefs.size; MenuWin = $null
     Drag = $null; Moved = $false; Data = @{}; InfoTimer = $null; LastEventAt = 0; JustShowedInfo = $false; LastTurn = $null; LastMutter = $null; MutterTimer = $null; MutterWaitLbl = $null
-    SizeVal = $null; TsVal = $null; VolLabel2 = $null
+    SizeVal = $null; TsVal = $null; VolLabel2 = $null; Fx = $null; FxTimer = $null; LastSwitchMs = 0
   }
   $win.Tag = $st
 
-  $form2 = [bool]$prefs.form2
-  $imgPath = [string]$cfg.img1
-  if ($form2) { $imgPath = [string]$cfg.img2 }
-  Set-PetImage $st $imgPath
+  Set-PetImage $st (Pet-ImagePath $st)
   Apply-PetLayout $st
 
   $left = $null
@@ -1393,6 +1489,10 @@ function New-Pet($cfg) {
   $gear.Tag = $st
   $gear.add_MouseLeftButtonDown({ param($sender, $e) try { Open-Menu $sender.Tag; $e.Handled = $true } catch {} })
   [void]$grid.Children.Add($gear)
+  $fx = New-Object System.Windows.Controls.Canvas
+  $fx.IsHitTestVisible = $false
+  [void]$grid.Children.Add($fx)
+  $st.Fx = $fx
 
   $script:Pets[$id] = $st
   $win.Add_Closed({ param($sender, $e) try { $script:Pets.Remove([string]$sender.Tag.Cfg.id) | Out-Null } catch {} })
