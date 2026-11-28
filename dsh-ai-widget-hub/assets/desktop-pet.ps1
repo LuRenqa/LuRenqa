@@ -621,16 +621,22 @@ function Open-Performance($st) {
     $dispHistories = @()
     try { $screenCount = @([System.Windows.Forms.Screen]::AllScreens).Count } catch { $screenCount = 2 }
     $chartColors = @('#6ff7ff', '#ffd166', '#ff5ea8', '#a0ffcf')
+    $initRates = @()
+    try { $initRates = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.CurrentRefreshRate }) } catch {}
     for ($di = 0; $di -lt $screenCount; $di++) {
       $pp = New-Object System.Windows.Shapes.Polyline
       $pp.Stroke = New-Brush $chartColors[$di % $chartColors.Count] 1
       $pp.StrokeThickness = 2
+      $ir0 = if ($di -lt $initRates.Count -and $initRates[$di] -gt 0) { [int]$initRates[$di] } else { 60 }
+      $pc = New-Object System.Windows.Media.PointCollection
+      $y0 = 64 - 52 * ([math]::Min(144, $ir0) / 144.0)
+      $pc.Add((New-Object System.Windows.Point(4, $y0)))
+      $pc.Add((New-Object System.Windows.Point(496, $y0)))
+      $pp.Points = $pc
       [void]$dispCanvas.Children.Add($pp)
       $dispPolys += $pp
       $dispHistories += (New-Object System.Collections.ArrayList)
       $dispAvgList = @()
-    $initRates = @()
-    try { $initRates = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.CurrentRefreshRate }) } catch {}
     }
     $dispAvgList = @()
     for ($dj = 0; $dj -lt $screenCount; $dj++) {
