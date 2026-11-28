@@ -526,7 +526,7 @@ function New-PerfChartFor($parent) {
   [void]$c.Children.Add($p)
   [void]$parent.Children.Add($c)
   return @{ canvas = $c; poly = $p; history = New-Object System.Collections.ArrayList }
-      dispPolys = $dispPolys; dispHistories = $dispHistories; dispAvg = $dispAvg; dispCanvas = $dispCanvas
+      dispPolys = $dispPolys; dispHistories = $dispHistories; dispAvgList = $dispAvgList; dispCanvas = $dispCanvas
       gpuUtilValue = 0
 }
 
@@ -604,6 +604,8 @@ function Open-Performance($st) {
       $gc = New-PerfCard ('GPU' + $i)
       $gName = Add-PerfLine $gc (([string]$gpuList[$i].Name).Trim()) 16
       $gDetail = Add-PerfLine $gc '' 14
+      $gTitle = Add-PerfLine $gc '实时曲线 · GPU 占用' 12
+      $gChart = New-PerfChartFor $gc.stack
       $gChart = New-PerfChartFor $gc.stack
       [void]$cards.Children.Add($gc.border)
       $gpuCards += @{ card = $gc; name = $gName; detail = $gDetail; chart = $gChart }
@@ -611,7 +613,6 @@ function Open-Performance($st) {
 
     $dispCard = New-PerfCard '显示器'
     $dispText = Add-PerfLine $dispCard '正在读取...' 15
-    $dispAvg = Add-PerfLine $dispCard '平均帧率 —' 14
     $dispCanvas = New-Object System.Windows.Controls.Canvas
     $dispCanvas.Width = 500
     $dispCanvas.Height = 70
@@ -627,6 +628,12 @@ function Open-Performance($st) {
       [void]$dispCanvas.Children.Add($pp)
       $dispPolys += $pp
       $dispHistories += (New-Object System.Collections.ArrayList)
+      $dispAvgList = @()
+    }
+    $dispAvgList = @()
+    for ($dj = 0; $dj -lt $screenCount; $dj++) {
+      $da = Add-PerfLine $dispCard ('显示器' + [string]($dj + 1) + ' 平均 —') 13
+      $dispAvgList += $da
     }
     [void]$dispCard.stack.Children.Add($dispCanvas)
     [void]$cards.Children.Add($dispCard.border)
@@ -689,6 +696,18 @@ function Open-Performance($st) {
         $load = 0
         try { $load = [math]::Round([double]$script:PerfCpuCounter.NextValue(), 0) } catch {}
         $ui = $tag.ui
+        try {
+          $tlive = Update-LhmTemps $tag.st
+          if ($tlive.cpu -gt 0 -and $ui.cpuTemp) { $ui.cpuTemp = [string]$tlive.cpu + '°C' }
+          for ($gi = 0; $gi -lt $ui.gpus.Count; $gi++) {
+            try {
+              $ct = if ($gi -lt $tlive.gpus.Count) { [string]$tlive.gpus[$gi] + '°C' } else { '—' }
+              $cl = if ($gi -lt $tlive.loads.Count) { [string][math]::Round([double]$tlive.loads[$gi]) + '%' } else { '—' }
+              if ($ui.gpus[$gi].info) { $ui.gpus[$gi].detail.Text = [string]$ui.gpus[$gi].info + ' · 温度 ' + $ct + ' 占用 ' + $cl }
+              if ($gi -lt $tlive.loads.Count) { $ui.gpuUtilValue = [double]$tlive.loads[$gi] }
+            } catch {}
+          }
+        } catch {}
         $fpsNow = [int]$script:PerfFrames
         $script:PerfFrames = 0
         for ($gi = 0; $gi -lt $ui.gpus.Count; $gi++) {
@@ -710,7 +729,15 @@ function Open-Performance($st) {
             foreach ($vv in $h) { $sumAll += [double]$vv; $cntAll++ }
           } catch {}
         }
-        if ($ui.dispAvg) { if ($cntAll -gt 0) { $ui.dispAvg.Text = '平均帧率 ' + [string]([math]::Round($sumAll / $cntAll, 0)) + ' FPS（每台显示器一条曲线）' } else { $ui.dispAvg.Text = '平均帧率 ' + [string]$fpsNow + ' FPS' } }
+        for ($di = 0; $di -lt $ui.dispHistories.Count; $di++) {
+          try {
+            $hh = $ui.dispHistories[$di]
+            if ($hh.Count -gt 0 -and $ui.dispAvgList.Count -gt $di) {
+              $ss = 0; foreach ($vv in $hh) { $ss += [double]$vv }
+              $ui.dispAvgList[$di].Text = '显示器' + [string]($di + 1) + ' 平均 ' + [string]([math]::Round($ss / $hh.Count, 0)) + ' FPS'
+            }
+          } catch {}
+        }
         $hist = $ui.history
         [void]$hist.Add($load)
         while ($hist.Count -gt 40) { $hist.RemoveAt(0) }
@@ -883,7 +910,8 @@ function Update-PerfCards($ui, $st) {
       $g = $gpus[$i]
       $vram = try { [math]::Round([double]$g.AdapterRAM / 1GB, 1) } catch { 0 }
       $ui.gpus[$i].name.Text = ([string]$g.Name).Trim()
-      $ui.gpus[$i].detail.Text = '显存 ' + [string]$vram + 'GB   驱动 ' + [string]$g.DriverVersion + '   ' + [string]$g.CurrentHorizontalResolution + '×' + [string]$g.CurrentVerticalResolution + '   ·   温度 ' + $(if ($i -lt $temps.gpus.Count) { [string]$temps.gpus[$i] + '°C' } else { '—' }) + '   占用 ' + $(if ($i -lt $temps.loads.Count) { [string][math]::Round([double]$temps.loads[$i]) + '%' } else { $gpuUtil })
+      $ui.gpus[$i].info = '显存 ' + [string]$vram + 'GB   驱动 ' + [string]$g.DriverVersion + '   ' + [string]$g.CurrentHorizontalResolution + '×' + [string]$g.CurrentVerticalResolution
+      $ui.gpus[$i].detail.Text = [string]$ui.gpus[$i].info + ' · 温度 ' + $(if ($i -lt $temps.gpus.Count) { [string]$temps.gpus[$i] + '°C' } else { '—' }) + '   占用 ' + $(if ($i -lt $temps.loads.Count) { [string][math]::Round([double]$temps.loads[$i]) + '%' } else { $gpuUtil })
     try { $ui.gpuUtilValue = [double]([string]$gpuUtil -replace '%','') } catch { $ui.gpuUtilValue = 0 }
     }
   } catch {}
