@@ -65,6 +65,8 @@
     冷却内该挂件忽略新点击；计时变量在各自 script 内，互不影响。
 18. **v0.2.13**：Client 面板按 `widgets.enabled === true` 统计数量，`enabledCount >= 4` 时在 header 渲染
     `.dshaihub-memwarn` 警告条（「开启过多AI娘可能引起卡顿，请合理规划内存。」）。
+52. **v0.6.3**：① 抠图 v3（alpha 收边+去白边+羽化）；② ring 居中；③ esports-on/off 粒子；
+    ④ 电竞隐藏状态按钮；⑤ Apply-Menu-Theme + Start-MenuSweep(3s)；⑥ Can-EsportsSwitch 5000ms。
 51. **v0.6.2**：① esports 重新抠图+羽化；② Show-Particles 改动画驱动 + canvas 单发光 + ring/star；
     ③ 菜单三开关合并为 stateRow 三个小按钮。
 50. **v0.6.1**：① esports PNG 去白底 alpha；② Show-Particles 增加 mode（normal/esports 调色板与数量）；
