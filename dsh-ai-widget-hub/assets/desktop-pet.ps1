@@ -665,7 +665,7 @@ function Open-Performance($st) {
     [void]$cards.Children.Add($dispCard.border)
 
     $netCard = New-PerfCard '网络'
-    $netText = Add-PerfLine $netCard '正在读取...' 15
+    $netText = Add-PerfLine $netCard '↑ 0 KB/s    ↓ 0 KB/s' 15
     $netRxChart = New-PerfChartFor $netCard.stack
     $netTxChart = New-PerfChartFor $netCard.stack
     [void]$cards.Children.Add($netCard.border)
@@ -797,7 +797,7 @@ function Open-Performance($st) {
         while ($hist.Count -gt 40) { $hist.RemoveAt(0) }
         Draw-PerfChart $tag.canvas $tag.poly $hist 100
         if ($ui.cpuDetail) { $ui.cpuDetail.Text = '使用率 ' + [string]$load + '%   ·   温度 ' + [string]$ui.cpuTemp }
-        try { if ($script:PerfMemCounter -and $ui.mem) { $mp = [math]::Round([double]$script:PerfMemCounter.NextValue(), 1); $used = [math]::Round(($mp / 100.0) * [double]$ui.memTotalMB, 0); $ui.mem.Text = '内存使用率 ' + [string]$mp + '%   ' + [string]$used + 'MB / ' + [string]$ui.memTotalMB + 'MB   ' + [string]$ui.memFreq + '   CAS/时序 N/A'
+        try { if ($script:PerfMemCounter -and $ui.mem) { $mp = [math]::Round([double]$script:PerfMemCounter.NextValue(), 1); $used = [math]::Round(($mp / 100.0) * [double]$ui.memTotalMB, 0); $ui.mem.Text = '内存使用率 ' + [string]$mp + '%   ' + [string]$used + 'MB / ' + [string]$ui.memTotalMB + 'MB   ' + [string]$ui.memFreq
           if ($ui.memChart) {
             [void]$ui.memChart.history.Add($mp)
             while ($ui.memChart.history.Count -gt 40) { $ui.memChart.history.RemoveAt(0) }
