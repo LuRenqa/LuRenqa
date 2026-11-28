@@ -767,6 +767,8 @@ function Open-Performance($st) {
         try {
           $fgPid = 0; $hw = [HubFgWin]::GetForegroundWindow(); [void][HubFgWin]::GetWindowThreadProcessId($hw, [ref]$fgPid)
           $fgName = ''; if ($fgPid -gt 0) { $fgName = [string](Get-Process -Id $fgPid -ErrorAction SilentlyContinue).ProcessName }
+          $gameProc = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -match 'Minecraft' } | Select-Object -First 1
+          if ($gameProc) { $fgPid = [int]$gameProc.Id; $fgName = [string]$gameProc.ProcessName }
           if ($fgName -match 'DeepSeek|dsh') { $ui.gameFps = 0 }
           else { $rtssFps = [HubRtss]::GetFps($fgPid); if ($rtssFps -gt 0) { $ui.gameFps = $rtssFps } }
         } catch {}
@@ -866,7 +868,7 @@ function Open-Performance($st) {
       param($sender, $e)
       try {
         $tg = $sender.Tag; $win = $tg.win; $drag = $tg.drag
-        $p = $sender.PointToScreen($e.GetPosition($sender))
+        \$p = $e.GetPosition($sender)
         $drag.on = $true; $drag.sx = $p.X; $drag.sy = $p.Y; $drag.wx = $win.Left; $drag.wy = $win.Top
         [void]$sender.CaptureMouse(); $e.Handled = $true
       } catch {}
@@ -876,7 +878,7 @@ function Open-Performance($st) {
       try {
         $tg = $sender.Tag; $win = $tg.win; $drag = $tg.drag
         if (-not $drag.on) { return }
-        $p = $sender.PointToScreen($e.GetPosition($sender))
+        \$p = $e.GetPosition($sender)
         $dx = $p.X - $drag.sx; $dy = $p.Y - $drag.sy
         $wa = [System.Windows.SystemParameters]::WorkArea
         $nl = $drag.wx + $dx; $nt = $drag.wy + $dy
@@ -2587,7 +2589,7 @@ function New-Pet($cfg) {
     try {
       $s2 = $sender.Tag
       if ($s2.InfoBorder -and (Test-InsideElement $e.OriginalSource $s2.InfoBorder)) { return }
-      $p = $sender.PointToScreen($e.GetPosition($sender))
+      \$p = $e.GetPosition($sender)
       if ($s2.InfoBorder.Visibility -ne [System.Windows.Visibility]::Visible) {
         $s2.JustShowedInfo = $true
         Show-Info $s2 8
@@ -2605,7 +2607,7 @@ function New-Pet($cfg) {
     try {
       $s2 = $sender.Tag
       if (-not $s2.Drag) { return }
-      $p = $sender.PointToScreen($e.GetPosition($sender))
+      \$p = $e.GetPosition($sender)
       $dx = ($p.X - $s2.Drag.sx)
       $dy = ($p.Y - $s2.Drag.sy)
       try {
