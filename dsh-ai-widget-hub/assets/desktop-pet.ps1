@@ -468,6 +468,77 @@ function Update-PerfTexts($cpuText, $gpuText) {
   } catch {}
 }
 
+function Update-PerfBody($bodyText) {
+  try {
+    $sb = New-Object System.Text.StringBuilder
+    $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+    if ($os) {
+      $totGB = [math]::Round([double]$os.TotalVisibleMemorySize / 1MB, 1)
+      $freeGB = [math]::Round([double]$os.FreePhysicalMemory / 1MB, 1)
+      $usedGB = [math]::Round($totGB - $freeGB, 1)
+      $pct = if ($totGB -gt 0) { [math]::Round($usedGB / $totGB * 100, 1) } else { 0 }
+      [void]$sb.AppendLine('内存  ' + $usedGB + ' GB / ' + $totGB + ' GB   (' + $pct + '%)')
+    }
+    $cpuTempText = '—'
+    try {
+      $zones = Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature -OperationTimeoutSec 2 -ErrorAction Stop
+      $vals = @()
+      foreach ($z in @($zones)) { try { $vals += [math]::Round(([double]$z.CurrentTemperature / 10) - 273.15, 1) } catch {} }
+      if ($vals.Count -gt 0) { $cpuTempText = [string](($vals | Measure-Object -Maximum).Maximum) + '°C' }
+    } catch {}
+    $cpuList = @(Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue)
+    for ($ci = 0; $ci -lt $cpuList.Count; $ci++) {
+      $cpu = $cpuList[$ci]
+      $clock = if ([double]$cpu.MaxClockSpeed -gt 0) { [math]::Round([double]$cpu.MaxClockSpeed / 1000, 2) } else { 0 }
+      [void]$sb.AppendLine('CPU' + $ci + '  ' + ([string]$cpu.Name).Trim())
+      [void]$sb.AppendLine('       ' + [string]$cpu.NumberOfCores + 'C / ' + [string]$cpu.NumberOfLogicalProcessors + 'T   最大 ' + [string]$clock + 'GHz   使用 ' + [string]$cpu.LoadPercentage + '%   温度 ' + $cpuTempText + '   插槽 ' + [string]$cpu.SocketDesignation)
+    }
+    $gpuUtilText = '—'
+    try {
+      $eng = Get-CimInstance -ClassName Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -ErrorAction Stop
+      $sum = ($eng | Measure-Object -Property UtilizationPercentage -Sum).Sum
+      if ($null -ne $sum) { $gpuUtilText = [string]([math]::Round([math]::Min(100, $sum), 1)) + '%' }
+    } catch {}
+    $nvidiaLines = @()
+    try {
+      $nv = Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue
+      if ($nv) {
+        $nvidiaLines = @(& $nv.Source --query-gpu=name,temperature.gpu,utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>$null)
+      }
+    } catch {}
+    $gpuList = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -and $_.Name -notlike '*Microsoft Basic*' })
+    for ($gi = 0; $gi -lt $gpuList.Count; $gi++) {
+      $gpu = $gpuList[$gi]
+      $vram = try { [math]::Round([double]$gpu.AdapterRAM / 1GB, 1) } catch { 0 }
+      $nvLine = if ($gi -lt $nvidiaLines.Count) { ([string]$nvidiaLines[$gi]).Trim() } else { '' }
+      $nvTemp = '—'
+      $nvUtil = '—'
+      $nvMem = ''
+      if ($nvLine) {
+        $parts = $nvLine -split ',' | ForEach-Object { $_.Trim() }
+        if ($parts.Count -ge 5) {
+          $nvTemp = [string]$parts[1] + '°C'
+          $nvUtil = [string]$parts[2] + '%'
+          $nvMem = '   显存 ' + [string]$parts[3] + '/' + [string]$parts[4] + 'MB'
+        }
+      }
+      [void]$sb.AppendLine('GPU' + $gi + '  ' + ([string]$gpu.Name).Trim())
+      [void]$sb.AppendLine('       显存 ' + [string]$vram + 'GB   驱动 ' + [string]$gpu.DriverVersion + '   分辨率 ' + [string]$gpu.CurrentHorizontalResolution + '×' + [string]$gpu.CurrentVerticalResolution + '   温度 ' + $nvTemp + '   占用 ' + $(if ($nvUtil -ne '—') { $nvUtil } else { $gpuUtilText }) + $nvMem)
+    }
+    try {
+      $screens = @([System.Windows.Forms.Screen]::AllScreens)
+      [void]$sb.AppendLine('显示器  ' + [string]$screens.Count + ' 台')
+      for ($si = 0; $si -lt $screens.Count; $si++) {
+        $scr = $screens[$si]
+        $b = $scr.Bounds
+        $primary = if ($scr.Primary) { '  [主]' } else { '' }
+        [void]$sb.AppendLine('       ' + [string]($si + 1) + ': ' + [string]$b.Width + '×' + [string]$b.Height + $primary)
+      }
+    } catch {}
+    $bodyText.Text = $sb.ToString()
+  } catch {}
+}
+
 function Open-Performance($st) {
   try {
     $win = New-Object System.Windows.Window
@@ -476,53 +547,128 @@ function Open-Performance($st) {
     $win.Background = [System.Windows.Media.Brushes]::Transparent
     $win.ShowInTaskbar = $false
     $win.Topmost = $true
-    $win.Width = 440
-    $win.Height = 340
+    $win.Width = 520
+    $win.Height = 640
     $border = New-Object System.Windows.Controls.Border
     $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
     $border.Background = New-Brush '#0d1530' 0.98
     $border.BorderThickness = New-Object System.Windows.Thickness(1.5)
     $border.BorderBrush = New-Brush '#6ff7ff' 0.9
-    $border.Padding = New-Object System.Windows.Thickness(14)
-    $stack = New-Object System.Windows.Controls.StackPanel
-    $border.Child = $stack
+    $border.Padding = New-Object System.Windows.Thickness(12)
+    $root = New-Object System.Windows.Controls.StackPanel
+    $border.Child = $root
     $win.Content = $border
-    $title = New-Object System.Windows.Controls.TextBlock
-    $title.Text = '⚡ 性能监控 · ' + [string]$st.Cfg.name
-    $title.FontSize = 15
-    $title.FontWeight = [System.Windows.FontWeights]::SemiBold
-    $title.Foreground = New-Brush '#6ff7ff' 1
-    [void]$stack.Children.Add($title)
-    $cpuText = New-Object System.Windows.Controls.TextBlock
-    $cpuText.FontSize = 11
-    $cpuText.Foreground = New-Brush '#dff6ff' 1
-    $cpuText.TextWrapping = [System.Windows.TextWrapping]::Wrap
-    $cpuText.Margin = New-Object System.Windows.Thickness(0, 10, 0, 0)
-    [void]$stack.Children.Add($cpuText)
-    $gpuText = New-Object System.Windows.Controls.TextBlock
-    $gpuText.FontSize = 11
-    $gpuText.Foreground = New-Brush '#dff6ff' 1
-    $gpuText.TextWrapping = [System.Windows.TextWrapping]::Wrap
-    $gpuText.Margin = New-Object System.Windows.Thickness(0, 8, 0, 0)
-    [void]$stack.Children.Add($gpuText)
+
+    $titleBar = New-Object System.Windows.Controls.Border
+    $titleBar.Background = [System.Windows.Media.Brushes]::Transparent
+    $titleBar.Margin = New-Object System.Windows.Thickness(0, 0, 0, 6)
+    $titleGrid = New-Object System.Windows.Controls.Grid
+    $titleText = New-Object System.Windows.Controls.TextBlock
+    $titleText.Text = '⚡ 性能监控 · ' + [string]$st.Cfg.name + '   （按住标题栏拖动）'
+    $titleText.FontSize = 14
+    $titleText.FontWeight = [System.Windows.FontWeights]::SemiBold
+    $titleText.Foreground = New-Brush '#6ff7ff' 1
+    $titleText.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+    [void]$titleGrid.Children.Add($titleText)
+    $closeBtn = New-RoundButton '✕' '#1b2456' '#e6f7ff' 24 8
+    $closeBtn.Width = 30
+    $closeBtn.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
+    $closeBtn.Tag = $win
+    $closeBtn.add_MouseLeftButtonUp({ param($sender, $e) try { $sender.Tag.Close(); $e.Handled = $true } catch {} })
+    [void]$titleGrid.Children.Add($closeBtn)
+    $titleBar.Child = $titleGrid
+    [void]$root.Children.Add($titleBar)
+
+    $scroll = New-Object System.Windows.Controls.ScrollViewer
+    $scroll.Height = 340
+    $scroll.VerticalScrollBarVisibility = [System.Windows.Controls.ScrollBarVisibility]::Auto
+    $bodyText = New-Object System.Windows.Controls.TextBlock
+    $bodyText.FontFamily = New-Object System.Windows.Media.FontFamily('Consolas')
+    $bodyText.FontSize = 11
+    $bodyText.Foreground = New-Brush '#dff6ff' 1
+    $bodyText.TextWrapping = [System.Windows.TextWrapping]::Wrap
+    $scroll.Content = $bodyText
+    [void]$root.Children.Add($scroll)
+
+    $fpsText = New-Object System.Windows.Controls.TextBlock
+    $fpsText.Text = '实时帧率  —'
+    $fpsText.FontSize = 11
+    $fpsText.Foreground = New-Brush '#6ff7ff' 1
+    $fpsText.Margin = New-Object System.Windows.Thickness(0, 4, 0, 4)
+    [void]$root.Children.Add($fpsText)
+
     $refresh = New-RoundButton '刷新参数' '#1b2456' '#e6f7ff' 28 10
-    $refresh.Tag = @{ cpu = $cpuText; gpu = $gpuText }
-    $refresh.add_MouseLeftButtonUp({
+    $refresh.Tag = @{ body = $bodyText }
+    $refresh.add_MouseLeftButtonUp({ param($sender, $e) try { Update-PerfBody $sender.Tag.body; $e.Handled = $true } catch {} })
+    [void]$root.Children.Add($refresh)
+
+    # 拖动
+    $drag = @{ on = $false; sx = 0; sy = 0; wx = 0; wy = 0 }
+    $titleBar.Add_MouseLeftButtonDown({
       param($sender, $e)
       try {
         $tag = $sender.Tag
-        Update-PerfTexts $tag.cpu $tag.gpu
-        $e.Handled = $true
+        $win = $tag.win
+        $drag = $tag.drag
+        $p = $sender.PointToScreen($e.GetPosition($sender))
+        $drag.on = $true; $drag.sx = $p.X; $drag.sy = $p.Y; $drag.wx = $win.Left; $drag.wy = $win.Top
+        [void]$sender.CaptureMouse(); $e.Handled = $true
       } catch {}
     })
-    [void]$stack.Children.Add($refresh)
-    Update-PerfTexts $cpuText $gpuText
-    $close = New-RoundButton '关闭' '#eef0f7' '#2a2140' 28 10
-    $close.Tag = $win
-    $close.add_MouseLeftButtonUp({ param($sender, $e) try { $sender.Tag.Close(); $e.Handled = $true } catch {} })
-    [void]$stack.Children.Add($close)
+    $titleBar.Tag = @{ win = $win; drag = $drag }
+    $titleBar.Add_MouseMove({
+      param($sender, $e)
+      try {
+        $tag = $sender.Tag
+        $win = $tag.win
+        $drag = $tag.drag
+        if (-not $drag.on) { return }
+        $p = $sender.PointToScreen($e.GetPosition($sender))
+        $dx = $p.X - $drag.sx; $dy = $p.Y - $drag.sy
+        try {
+          $src = [System.Windows.PresentationSource]::FromVisual($sender)
+          $m = $src.CompositionTarget.TransformFromDevice
+          $dip = $m.Transform((New-Object System.Windows.Point($dx, $dy)))
+          $dx = $dip.X; $dy = $dip.Y
+        } catch {}
+        $wa = [System.Windows.SystemParameters]::WorkArea
+        $nl = $drag.wx + $dx; $nt = $drag.wy + $dy
+        if ($nl -lt $wa.Left) { $nl = $wa.Left }
+        if ($nt -lt $wa.Top) { $nt = $wa.Top }
+        if ($nl -gt ($wa.Right - $win.Width)) { $nl = $wa.Right - $win.Width }
+        if ($nt -gt ($wa.Bottom - $win.Height)) { $nt = $wa.Bottom - $win.Height }
+        $win.Left = $nl; $win.Top = $nt
+      } catch {}
+    })
+    $titleBar.Add_MouseLeftButtonUp({
+      param($sender, $e)
+      try { [void]$sender.ReleaseMouseCapture(); $sender.Tag.drag.on = $false; $e.Handled = $true } catch {}
+    })
+    # 帧率（用脚本作用域计数，避免事件委托闭包问题）
+    $script:PerfFrames = 0
+    $renderHandler = [System.EventHandler]{ param($s, $e) try { $script:PerfFrames += 1 } catch {} }
+    try { [System.Windows.Media.CompositionTarget]::add_Rendering($renderHandler) } catch {}
+    $fpsTimer = New-Object System.Windows.Threading.DispatcherTimer
+    $fpsTimer.Interval = [TimeSpan]::FromSeconds(1)
+    $fpsTimer.Tag = @{ text = $fpsText }
+    $fpsTimer.add_Tick({
+      param($sender, $e)
+      try {
+        $tg = $sender.Tag
+        $tg.text.Text = '实时帧率  ' + [string]$script:PerfFrames + ' FPS'
+        $script:PerfFrames = 0
+      } catch {}
+    })
+    $fpsTimer.Start()
+    $win.Tag = @{ render = $renderHandler; timer = $fpsTimer }
+    $win.Add_Closed({
+      param($sender, $e)
+      try { [System.Windows.Media.CompositionTarget]::remove_Rendering($sender.Tag.render) } catch {}
+      try { $sender.Tag.timer.Stop() } catch {}
+    })
+    Update-PerfBody $bodyText
     $wa = [System.Windows.SystemParameters]::WorkArea
-    $left = [double]($st.Win.Left - 450)
+    $left = [double]($st.Win.Left - 530)
     if ($left -lt $wa.Left) { $left = [double]($st.Win.Left + $st.Win.Width + 8) }
     if (($left + $win.Width) -gt $wa.Right) { $left = [double]($wa.Right - $win.Width) }
     $top = [double]($st.Win.Top + $st.Win.Height - $win.Height)
@@ -2060,6 +2206,7 @@ function New-Pet($cfg) {
   $win.Show()
   Update-PetInfo $st
   Reset-MutterTimer $st
+  try { Add-Content -LiteralPath ($PosFile + '.perf.log') -Value ('hook env=' + [string]$env:DSH_AI_HUB_TEST_OPEN_PERF) -Encoding UTF8 } catch {}
   return $st
 }
 
