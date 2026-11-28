@@ -403,6 +403,15 @@ function Open-Menu($st) {
     $border.Child = $stack
     $win.Content = $border
 
+    $gameHeader = New-Object System.Windows.Controls.TextBlock
+    $gameHeader.Text = ''
+    $gameHeader.FontSize = 10
+    $gameHeader.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
+    $gameHeader.Foreground = New-Brush '#6ff7ff' 1
+    $gameHeader.Margin = New-Object System.Windows.Thickness(0, 0, 2, 2)
+    [void]$stack.Children.Add($gameHeader)
+    $st.MenuGameHeader = $gameHeader
+
     $title = New-Object System.Windows.Controls.TextBlock
     $title.Text = [string]$st.Cfg.name + ' · 菜单'
     $st.MenuTitle = $title
@@ -629,6 +638,12 @@ function Open-Menu($st) {
     $btnClose.add_MouseLeftButtonUp({ param($sender, $e) try { $s2 = $sender.Tag; if ($s2.MenuWin) { $s2.MenuWin.Close() }; $s2.MenuWin = $null; $e.Handled = $true } catch {} })
     [void]$stack.Children.Add($btnClose)
 
+    $st.MenuButtons = @()
+    foreach ($mb in @($btnForm, $btnEsports, $btnParticles, $btnBook, $btnSound, $btnMutterSet, $btnBg, $btnVoice, $btnMutter, $btnClose)) {
+      try {
+        if ($mb) { [void]$st.MenuButtons.Add(@{ c = $mb; bg = $mb.Background; fg = $mb.Child.Foreground; border = $mb.BorderBrush; thick = $mb.BorderThickness }) }
+      } catch {}
+    }
     $st.MenuWin = $win
     Position-Menu $st
     $win.Show()
@@ -1266,21 +1281,87 @@ function Can-EsportsSwitch($st) {
   } catch { return $true }
 }
 
+function Set-MenuTextColor($element, [string]$color) {
+  try {
+    if ($element -is [System.Windows.Controls.TextBlock]) {
+      $element.Foreground = New-Brush $color 1
+      return
+    }
+    if ($element -is [System.Windows.Controls.Panel]) {
+      foreach ($ch in $element.Children) { Set-MenuTextColor $ch $color }
+      return
+    }
+    if ($element -is [System.Windows.Controls.Border]) {
+      if ($element.Child) { Set-MenuTextColor $element.Child $color }
+      return
+    }
+  } catch {}
+}
+
+function New-Menu-EsportsBrush() {
+  try {
+    $lg = New-Object System.Windows.Media.LinearGradientBrush
+    $lg.StartPoint = New-Object System.Windows.Point(0, 0)
+    $lg.EndPoint = New-Object System.Windows.Point(1, 1)
+    $lg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.ColorConverter]::ConvertFromString('#070b22'), 0)))
+    $lg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.ColorConverter]::ConvertFromString('#141c4a'), 0.55)))
+    $lg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.ColorConverter]::ConvertFromString('#2a1450'), 1)))
+    $lg.Opacity = 0.98
+    return $lg
+  } catch { return (New-Brush '#111527' 0.98) }
+}
+
 function Apply-Menu-Theme($st) {
   try {
     if (-not $st.MenuBorder) { return }
     $es = ($st.Prefs.esports -eq $true)
     $accent = [string]$st.Cfg.accent
     if ($es) {
-      $st.MenuBorder.Background = New-Brush '#111527' 0.98
-      $st.MenuBorder.BorderBrush = New-Brush $accent 1
-      $st.MenuBorder.BorderThickness = New-Object System.Windows.Thickness(2.5)
+      $st.MenuBorder.Background = New-Menu-EsportsBrush
+      $st.MenuBorder.BorderBrush = New-Brush '#6ff7ff' 0.95
+      $st.MenuBorder.BorderThickness = New-Object System.Windows.Thickness(2)
+      try {
+        $glow = New-Object System.Windows.Media.Effects.DropShadowEffect
+        $glow.Color = [System.Windows.Media.ColorConverter]::ConvertFromString('#6ff7ff')
+        $glow.BlurRadius = 20
+        $glow.ShadowDepth = 0
+        $glow.Opacity = 0.85
+        $st.MenuBorder.Effect = $glow
+      } catch {}
       if ($st.MenuTitle) { $st.MenuTitle.Text = [string]$st.Cfg.name + ' · ⚡ 电竞菜单' }
+      if ($st.MenuGameHeader) { $st.MenuGameHeader.Text = '🐾  GAME ON ▶▶' }
+      Set-MenuTextColor $st.MenuBorder '#e6f7ff'
+      if ($st.MenuTitle) { $st.MenuTitle.Foreground = New-Brush $accent 1 }
+      if ($st.MenuGameHeader) { $st.MenuGameHeader.Foreground = New-Brush '#6ff7ff' 1 }
+      if ($st.MenuButtons) {
+        foreach ($mb in $st.MenuButtons) {
+          try {
+            $mb.c.Background = New-Brush '#1b2456' 0.92
+            $mb.c.BorderBrush = New-Brush '#6ff7ff' 0.85
+            $mb.c.BorderThickness = New-Object System.Windows.Thickness(1.2)
+            if ($mb.c.Child) { $mb.c.Child.Foreground = New-Brush '#e6f7ff' 1 }
+          } catch {}
+        }
+      }
     } else {
       $st.MenuBorder.Background = New-Brush '#fbfaff' 0.98
       $st.MenuBorder.BorderBrush = New-Brush $accent 0.9
       $st.MenuBorder.BorderThickness = New-Object System.Windows.Thickness(1.5)
+      $st.MenuBorder.Effect = $null
       if ($st.MenuTitle) { $st.MenuTitle.Text = [string]$st.Cfg.name + ' · 菜单' }
+      if ($st.MenuGameHeader) { $st.MenuGameHeader.Text = '' }
+      Set-MenuTextColor $st.MenuBorder '#2a2140'
+      if ($st.MenuTitle) { $st.MenuTitle.Foreground = New-Brush $accent 1 }
+      if ($st.MenuButtons) {
+        foreach ($mb in $st.MenuButtons) {
+          try {
+            $mb.c.Background = $mb.bg
+            $mb.c.BorderBrush = $mb.border
+            $mb.c.BorderThickness = $mb.thick
+            if ($mb.c.Child) { $mb.c.Child.Foreground = $mb.fg }
+          } catch {}
+        }
+      }
     }
   } catch {}
 }
@@ -1296,7 +1377,23 @@ function Start-MenuSweep($st, [bool]$toEsports) {
     $line = New-Object System.Windows.Shapes.Rectangle
     $line.Width = $w
     $line.Height = 3
-    $line.Fill = New-Brush $(if ($toEsports) { '#6ff7ff' } else { '#ffffff' }) 0.95
+    try {
+      $lg = New-Object System.Windows.Media.LinearGradientBrush
+      $lg.StartPoint = New-Object System.Windows.Point(0, 0)
+      $lg.EndPoint = New-Object System.Windows.Point(1, 0)
+      $lg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.ColorConverter]::ConvertFromString('#00ffffff'), 0)))
+      $lg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.ColorConverter]::ConvertFromString('#6ff7ff'), 0.35)))
+      $lg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.ColorConverter]::ConvertFromString('#ff5ea8'), 0.65)))
+      $lg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.ColorConverter]::ConvertFromString('#00ffffff'), 1)))
+      $line.Fill = $lg
+      $line.Height = 4
+      $sglow = New-Object System.Windows.Media.Effects.DropShadowEffect
+      $sglow.Color = [System.Windows.Media.ColorConverter]::ConvertFromString('#6ff7ff')
+      $sglow.BlurRadius = 16
+      $sglow.ShadowDepth = 0
+      $sglow.Opacity = 0.95
+      $line.Effect = $sglow
+    } catch { $line.Fill = New-Brush '#6ff7ff' 0.95 }
     [System.Windows.Controls.Canvas]::SetLeft($line, 0)
     [System.Windows.Controls.Canvas]::SetTop($line, $h)
     $tt = New-Object System.Windows.Media.TranslateTransform(0, 0)
