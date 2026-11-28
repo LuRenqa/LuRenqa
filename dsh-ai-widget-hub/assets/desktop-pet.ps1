@@ -453,6 +453,88 @@ function Start-HardwareTimer($st) {
   } catch {}
 }
 
+function Update-PerfTexts($cpuText, $gpuText) {
+  try {
+    $cpu = Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
+    $gpu = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -and $_.Name -notlike '*Microsoft Basic*' } | Select-Object -First 1
+    if ($cpu) {
+      $clock = if ([double]$cpu.MaxClockSpeed -gt 0) { [math]::Round([double]$cpu.MaxClockSpeed / 1000, 2) } else { 0 }
+      $cpuText.Text = 'CPU  ' + ([string]$cpu.Name).Trim() + [char]10 + '核心/线程  ' + [string]$cpu.NumberOfCores + 'C / ' + [string]$cpu.NumberOfLogicalProcessors + 'T   最大频率  ' + [string]$clock + 'GHz' + [char]10 + '当前使用率  ' + [string]$cpu.LoadPercentage + '%   插槽  ' + [string]$cpu.SocketDesignation
+    }
+    if ($gpu) {
+      $vram = try { [math]::Round([double]$gpu.AdapterRAM / 1GB, 1) } catch { 0 }
+      $gpuText.Text = 'GPU  ' + ([string]$gpu.Name).Trim() + [char]10 + '显存  ' + [string]$vram + 'GB   驱动  ' + [string]$gpu.DriverVersion + [char]10 + '分辨率  ' + [string]$gpu.CurrentHorizontalResolution + ' × ' + [string]$gpu.CurrentVerticalResolution
+    }
+  } catch {}
+}
+
+function Open-Performance($st) {
+  try {
+    $win = New-Object System.Windows.Window
+    $win.WindowStyle = [System.Windows.WindowStyle]::None
+    $win.AllowsTransparency = $true
+    $win.Background = [System.Windows.Media.Brushes]::Transparent
+    $win.ShowInTaskbar = $false
+    $win.Topmost = $true
+    $win.Width = 440
+    $win.Height = 340
+    $border = New-Object System.Windows.Controls.Border
+    $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
+    $border.Background = New-Brush '#0d1530' 0.98
+    $border.BorderThickness = New-Object System.Windows.Thickness(1.5)
+    $border.BorderBrush = New-Brush '#6ff7ff' 0.9
+    $border.Padding = New-Object System.Windows.Thickness(14)
+    $stack = New-Object System.Windows.Controls.StackPanel
+    $border.Child = $stack
+    $win.Content = $border
+    $title = New-Object System.Windows.Controls.TextBlock
+    $title.Text = '⚡ 性能监控 · ' + [string]$st.Cfg.name
+    $title.FontSize = 15
+    $title.FontWeight = [System.Windows.FontWeights]::SemiBold
+    $title.Foreground = New-Brush '#6ff7ff' 1
+    [void]$stack.Children.Add($title)
+    $cpuText = New-Object System.Windows.Controls.TextBlock
+    $cpuText.FontSize = 11
+    $cpuText.Foreground = New-Brush '#dff6ff' 1
+    $cpuText.TextWrapping = [System.Windows.TextWrapping]::Wrap
+    $cpuText.Margin = New-Object System.Windows.Thickness(0, 10, 0, 0)
+    [void]$stack.Children.Add($cpuText)
+    $gpuText = New-Object System.Windows.Controls.TextBlock
+    $gpuText.FontSize = 11
+    $gpuText.Foreground = New-Brush '#dff6ff' 1
+    $gpuText.TextWrapping = [System.Windows.TextWrapping]::Wrap
+    $gpuText.Margin = New-Object System.Windows.Thickness(0, 8, 0, 0)
+    [void]$stack.Children.Add($gpuText)
+    $refresh = New-RoundButton '刷新参数' '#1b2456' '#e6f7ff' 28 10
+    $refresh.Tag = @{ cpu = $cpuText; gpu = $gpuText }
+    $refresh.add_MouseLeftButtonUp({
+      param($sender, $e)
+      try {
+        $tag = $sender.Tag
+        Update-PerfTexts $tag.cpu $tag.gpu
+        $e.Handled = $true
+      } catch {}
+    })
+    [void]$stack.Children.Add($refresh)
+    Update-PerfTexts $cpuText $gpuText
+    $close = New-RoundButton '关闭' '#eef0f7' '#2a2140' 28 10
+    $close.Tag = $win
+    $close.add_MouseLeftButtonUp({ param($sender, $e) try { $sender.Tag.Close(); $e.Handled = $true } catch {} })
+    [void]$stack.Children.Add($close)
+    $wa = [System.Windows.SystemParameters]::WorkArea
+    $left = [double]($st.Win.Left - 450)
+    if ($left -lt $wa.Left) { $left = [double]($st.Win.Left + $st.Win.Width + 8) }
+    if (($left + $win.Width) -gt $wa.Right) { $left = [double]($wa.Right - $win.Width) }
+    $top = [double]($st.Win.Top + $st.Win.Height - $win.Height)
+    if ($top -lt $wa.Top) { $top = [double]$wa.Top }
+    if (($top + $win.Height) -gt $wa.Bottom) { $top = [double]($wa.Bottom - $win.Height) }
+    $win.Left = $left
+    $win.Top = $top
+    $win.Show()
+    try { $win.Activate() } catch {}
+  } catch {}
+}
+
 function Open-Menu($st) {
   try {
     if ($st.MenuWin) { try { $st.MenuWin.Close() } catch {}; $st.MenuWin = $null; return }
@@ -668,7 +750,6 @@ function Open-Menu($st) {
           if ($s2.Prefs.esports) { $s2.FormBtn.Visibility = [System.Windows.Visibility]::Collapsed } else { $s2.FormBtn.Visibility = [System.Windows.Visibility]::Visible }
         }
         Layout-StateRow $s2
-        if ($s2.Prefs.esports) { Start-HardwareTimer $s2 } elseif ($s2.HwTimer) { $s2.HwTimer.Stop(); $s2.HwTimer = $null }
         Start-MenuSweep $s2 ($s2.Prefs.esports -eq $true)
         $e.Handled = $true
       } catch {}
@@ -726,6 +807,12 @@ function Open-Menu($st) {
     [void]$hwStack.Children.Add($gpuText)
     $hwPanel.Child = $hwStack
     [void]$stack.Children.Add($hwPanel)
+    $btnPerf = New-RoundButton '📊  性能监控' '#1b2456' '#e6f7ff' 28 10
+    $btnPerf.Tag = $st
+    $btnPerf.Visibility = [System.Windows.Visibility]::Collapsed
+    $btnPerf.add_MouseLeftButtonUp({ param($sender, $e) try { Open-Performance $sender.Tag; $e.Handled = $true } catch {} })
+    [void]$stack.Children.Add($btnPerf)
+    $st.PerfBtn = $btnPerf
     $st.HwPanel = $hwPanel
     $st.CpuText = $cpuText
     $st.GpuText = $gpuText
@@ -1505,8 +1592,8 @@ function Apply-Menu-Theme($st) {
       if ($st.MenuGameHeader) { $st.MenuGameHeader.Text = '🐾  GAME ON ▶▶' }
       if ($st.MenuAccentLine) { $st.MenuAccentLine.Visibility = [System.Windows.Visibility]::Visible; $st.MenuAccentLine.Background = New-Brush '#6ff7ff' 0.7 }
       if ($st.MenuDecor) { $st.MenuDecor.Visibility = [System.Windows.Visibility]::Visible }
-      if ($st.HwPanel) { $st.HwPanel.Visibility = [System.Windows.Visibility]::Visible }
-      Start-HardwareTimer $st
+      if ($st.HwPanel) { $st.HwPanel.Visibility = [System.Windows.Visibility]::Collapsed }
+      if ($st.PerfBtn) { $st.PerfBtn.Visibility = [System.Windows.Visibility]::Visible }
       Set-MenuTextColor $st.MenuBorder '#e6f7ff'
       if ($st.MenuTitle) { $st.MenuTitle.Foreground = New-Brush $accent 1 }
       if ($st.MenuGameHeader) { $st.MenuGameHeader.Foreground = New-Brush '#6ff7ff' 1 }
@@ -1531,6 +1618,7 @@ function Apply-Menu-Theme($st) {
       if ($st.MenuAccentLine) { $st.MenuAccentLine.Visibility = [System.Windows.Visibility]::Collapsed }
       if ($st.MenuDecor) { $st.MenuDecor.Visibility = [System.Windows.Visibility]::Collapsed }
       if ($st.HwPanel) { $st.HwPanel.Visibility = [System.Windows.Visibility]::Collapsed }
+      if ($st.PerfBtn) { $st.PerfBtn.Visibility = [System.Windows.Visibility]::Collapsed }
       if ($st.HwTimer) { $st.HwTimer.Stop(); $st.HwTimer = $null }
       Set-MenuTextColor $st.MenuBorder '#2a2140'
       if ($st.MenuTitle) { $st.MenuTitle.Foreground = New-Brush $accent 1 }
