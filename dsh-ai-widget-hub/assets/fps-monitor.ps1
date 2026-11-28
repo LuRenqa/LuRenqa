@@ -1,4 +1,4 @@
-param([string]$OutFile, [string]$StopFile)
+param([string]$OutFile, [string]$StopFile, [int]$InitialPid = 0)
 try {
   Add-Type @"
 using System;
@@ -10,6 +10,8 @@ public class FgWin {
 "@
 } catch {}
 $pmPath = Join-Path $PSScriptRoot 'presentmon\PresentMon.exe'
+$curPid = $InitialPid
+$curApp = ''
 while (-not (Test-Path $StopFile)) {
   $fps = 0
   $app = ''
@@ -18,10 +20,20 @@ while (-not (Test-Path $StopFile)) {
     $fgPid = 0
     [void][FgWin]::GetWindowThreadProcessId($hwnd, [ref]$fgPid)
     if ($fgPid -gt 0) {
-      $proc = Get-Process -Id $fgPid -ErrorAction Stop
-      $app = [string]$proc.ProcessName
-      if (-not ($app -match 'powershell|pwsh|dsh|deepseek')) {
-        $lines = @(& $pmPath --process_id $fgPid --timed 1 --output_stdout --v1_metrics --no_console_stats 2>$null)
+      $fgProc = Get-Process -Id $fgPid -ErrorAction SilentlyContinue
+      if ($fgProc) {
+        $fgApp = [string]$fgProc.ProcessName
+        if ($fgPid -ne $PID -and -not ($fgApp -match 'powershell|pwsh|dsh|deepseek')) {
+          $curPid = $fgPid
+          $curApp = $fgApp
+        }
+      }
+    }
+    if ($curPid -gt 0) {
+      $proc = Get-Process -Id $curPid -ErrorAction SilentlyContinue
+      if ($proc) {
+        $app = if ($curApp) { $curApp } else { [string]$proc.ProcessName }
+        $lines = @(& $pmPath --process_id $curPid --timed 1 --output_stdout --v1_metrics --no_console_stats 2>$null)
         if ($lines.Count -gt 2) {
           $cols = ([string]$lines[0]).Split(',')
           $idx = -1

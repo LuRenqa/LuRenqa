@@ -527,7 +527,7 @@ function New-PerfChartFor($parent) {
   [void]$parent.Children.Add($c)
   return @{ canvas = $c; poly = $p; history = New-Object System.Collections.ArrayList }
       dispPolys = $dispPolys; dispHistories = $dispHistories; dispAvgList = $dispAvgList; dispCanvas = $dispCanvas
-      gpuLoadCurrent = @(); gpuVolt = @(); gpuPower = @(); memChart = $memChart; gameFps = 0
+      gpuLoadCurrent = @(); gpuVolt = @(); gpuPower = @(); memChart = $memChart; gameFps = 0; memTotalMB = 0; memFreq = ''
 }
 
 function Open-Performance($st) {
@@ -674,6 +674,7 @@ function Open-Performance($st) {
 
     $ui = @{
       mem = $memText; cpuName = $cpuName; cpuDetail = $cpuDetail
+      memChart = $memChart; memTotalMB = 0; memFreq = ''
       gpus = $gpuCards; disp = $dispText
       history = New-Object System.Collections.ArrayList
       dispPolys = $dispPolys; dispHistories = $dispHistories; dispAvgList = $dispAvgList; dispCanvas = $dispCanvas
@@ -755,7 +756,7 @@ function Open-Performance($st) {
         while ($hist.Count -gt 40) { $hist.RemoveAt(0) }
         Draw-PerfChart $tag.canvas $tag.poly $hist 100
         if ($ui.cpuDetail) { $ui.cpuDetail.Text = '使用率 ' + [string]$load + '%   ·   温度 ' + [string]$ui.cpuTemp }
-        try { if ($script:PerfMemCounter -and $ui.mem) { $mp = [math]::Round([double]$script:PerfMemCounter.NextValue(), 1); $ui.mem.Text = '内存使用率 ' + [string]$mp + '%'
+        try { if ($script:PerfMemCounter -and $ui.mem) { $mp = [math]::Round([double]$script:PerfMemCounter.NextValue(), 1); $used = [math]::Round(($mp / 100.0) * [double]$ui.memTotalMB, 0); $ui.mem.Text = '内存使用率 ' + [string]$mp + '%   ' + [string]$used + 'MB / ' + [string]$ui.memTotalMB + 'MB   ' + [string]$ui.memFreq + '   CAS/时序 N/A'
           if ($ui.memChart) {
             [void]$ui.memChart.history.Add($mp)
             while ($ui.memChart.history.Count -gt 40) { $ui.memChart.history.RemoveAt(0) }
@@ -952,7 +953,16 @@ function Update-PerfCards($ui, $st) {
       $free = [math]::Round([double]$os.FreePhysicalMemory / 1MB, 1)
       $used = [math]::Round($tot - $free, 1)
       $pct = if ($tot -gt 0) { [math]::Round($used / $tot * 100, 1) } else { 0 }
-      if ($ui.mem) { $ui.mem.Text = $used + ' GB / ' + $tot + ' GB   (' + $pct + '%)' }
+      $totMB = [math]::Round([double]$os.TotalVisibleMemorySize / 1KB, 0)
+      $usedMB = [math]::Round($totMB - [double]$os.FreePhysicalMemory / 1KB, 0)
+      $ui.memTotalMB = $totMB
+      $freq = ''
+      try {
+        $rams = @(Get-CimInstance Win32_PhysicalMemory -ErrorAction SilentlyContinue)
+        if ($rams.Count -gt 0) { $sp = ($rams | ForEach-Object { [int]$_.Speed } | Measure-Object -Maximum).Maximum; if ($sp -gt 0) { $freq = [string]$sp + 'MHz' } }
+      } catch {}
+      if ($freq) { $ui.memFreq = $freq }
+      if ($ui.mem) { $ui.mem.Text = '内存使用率 ' + [string]$pct + '%   ' + [string]$usedMB + 'MB / ' + [string]$totMB + 'MB   ' + [string]$ui.memFreq + '   CAS/时序 N/A' }
     }
   } catch {}
   try {
