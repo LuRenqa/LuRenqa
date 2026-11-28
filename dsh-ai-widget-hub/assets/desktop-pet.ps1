@@ -49,12 +49,14 @@ function Load-Prefs() {
         $ts = 1.0
         $form2 = $false
         $esports = $false
+        $particles = $true
         $soundOn = $true
         $vol = 0.8
         if ($null -ne $v.size) { $size = [double]$v.size }
         if ($null -ne $v.textScale) { $ts = [double]$v.textScale }
         $form2 = ($v.form2 -eq $true)
         $esports = ($v.esports -eq $true)
+        if ($null -ne $v.particles) { $particles = ($v.particles -ne $false) }
         if ($null -ne $v.soundOn) { $soundOn = ($v.soundOn -ne $false) }
         if ($null -ne $v.volume) { $vol = [double]$v.volume }
         $turns = @()
@@ -81,7 +83,7 @@ function Load-Prefs() {
         $mutterOffOwn = @()
         try { if ($v.mutterOffDefault) { $mutterOffDefault = @($v.mutterOffDefault) } } catch {}
         try { if ($v.mutterOffOwn) { $mutterOffOwn = @($v.mutterOffOwn) } } catch {}
-        $script:Prefs[$p.Name] = @{ size = $size; textScale = $ts; form2 = $form2; soundOn = $soundOn; volume = $vol; turns = $turns; mutterOn = $mutterOn; mutterDefault = $mutterDefault; mutterOwn = $mutterOwn; mutterWait = $mutterWait; mutterFont = $mutterFont; esports = $esports; mutterOffDefault = $mutterOffDefault; mutterOffOwn = $mutterOffOwn }
+        $script:Prefs[$p.Name] = @{ size = $size; textScale = $ts; form2 = $form2; soundOn = $soundOn; volume = $vol; turns = $turns; mutterOn = $mutterOn; mutterDefault = $mutterDefault; mutterOwn = $mutterOwn; mutterWait = $mutterWait; mutterFont = $mutterFont; esports = $esports; particles = $particles; mutterOffDefault = $mutterOffDefault; mutterOffOwn = $mutterOffOwn }
       }
     } catch {}
   }
@@ -89,7 +91,7 @@ function Load-Prefs() {
 
 function Get-Prefs([string]$id) {
   if (-not $script:Prefs.ContainsKey($id)) {
-    $script:Prefs[$id] = @{ size = 340; textScale = 1.0; form2 = $false; soundOn = $true; volume = 0.8; turns = @(); mutterOn = $true; mutterDefault = $true; mutterOwn = $true; mutterWait = 60; mutterFont = ''; esports = $false; mutterOffDefault = @(); mutterOffOwn = @() }
+    $script:Prefs[$id] = @{ size = 340; textScale = 1.0; form2 = $false; soundOn = $true; volume = 0.8; turns = @(); mutterOn = $true; mutterDefault = $true; mutterOwn = $true; mutterWait = 60; mutterFont = ''; esports = $false; particles = $true; mutterOffDefault = @(); mutterOffOwn = @() }
   }
   return $script:Prefs[$id]
 }
@@ -389,7 +391,7 @@ function Open-Menu($st) {
     $win.Topmost = $true
     $win.ResizeMode = [System.Windows.ResizeMode]::NoResize
     $win.Width = 340
-    $win.Height = 640
+    $win.Height = 670
 
     $border = New-Object System.Windows.Controls.Border
     $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
@@ -519,7 +521,7 @@ function Open-Menu($st) {
         Apply-PetLayout $s2
         Bounce $s2
         Play-Sound $s2 ([string]$s2.Cfg.sound1)
-        Show-Particles $s2
+        Show-Particles $s2 'normal'
         Save-Prefs
         if ($s2.Prefs.form2) { $sender.Child.Text = '状态切换：状态2' } else { $sender.Child.Text = '状态切换：状态1' }
         $e.Handled = $true
@@ -541,13 +543,29 @@ function Open-Menu($st) {
         Apply-PetLayout $s2
         Bounce $s2
         Play-Sound $s2 ([string]$s2.Cfg.sound1)
-        Show-Particles $s2
+        Show-Particles $s2 'esports'
         Save-Prefs
         if ($s2.Prefs.esports) { $sender.Child.Text = '电竞模式：开' } else { $sender.Child.Text = '电竞模式：关' }
         $e.Handled = $true
       } catch {}
     })
     [void]$stack.Children.Add($btnEsports)
+
+    $particlesText = '粒子特效：开'
+    if ($st.Prefs.particles -eq $false) { $particlesText = '粒子特效：关' }
+    $btnParticles = New-RoundButton $particlesText '#eef0f7' '#2a2140' 28 10
+    $btnParticles.Tag = $st
+    $btnParticles.add_MouseLeftButtonUp({
+      param($sender, $e)
+      try {
+        $s2 = $sender.Tag
+        $s2.Prefs.particles = (-not $s2.Prefs.particles)
+        Save-Prefs
+        if ($s2.Prefs.particles) { $sender.Child.Text = '粒子特效：开' } else { $sender.Child.Text = '粒子特效：关' }
+        $e.Handled = $true
+      } catch {}
+    })
+    [void]$stack.Children.Add($btnParticles)
 
     $btnBook = New-RoundButton '记账（余额 / 今日消耗）' '#eef0f7' '#2a2140' 30 10
     $btnBook.Tag = $st
@@ -1232,37 +1250,57 @@ function Can-Switch($st) {
   try {
     $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     $last = [double]$st.LastSwitchMs
-    if (($now - $last) -lt 4000) { return $false }
+    if (($now - $last) -lt 1000) { return $false }
     $st.LastSwitchMs = $now
     return $true
   } catch { return $true }
 }
 
-function Show-Particles($st) {
+function Show-Particles($st, [string]$mode = 'normal') {
   try {
     if (-not $st.Fx) { return }
+    if ($st.Prefs.particles -eq $false) { return }
     $canvas = $st.Fx
     $canvas.Children.Clear()
     if ($st.FxTimer) { $st.FxTimer.Stop(); $st.FxTimer = $null }
     $accent = [string]$st.Cfg.accent
     $rand = New-Object System.Random
     $items = New-Object System.Collections.ArrayList
+    $isEsports = ($mode -eq 'esports')
+    $count = 64
+    $palette = @($accent)
+    if ($isEsports) {
+      $count = 96
+      $palette = @($accent, '#ffd166', '#4cc9f0', '#ff5ea8', '#a0ffcf', '#c084fc', '#ffffff')
+    } else {
+      $palette = @($accent, $accent, $accent, '#ffffff')
+    }
     $cx = [double]$st.Win.Width - ([double]$st.Size / 2)
     $cy = [double]$st.Win.Height - ([double]$st.Size / 2)
-    for ($i = 0; $i -lt 44; $i++) {
+    for ($i = 0; $i -lt $count; $i++) {
       $el = New-Object System.Windows.Shapes.Ellipse
-      $sz = 2 + $rand.NextDouble() * 5
+      $sz = 3 + $rand.NextDouble() * ($(if ($isEsports) { 8 } else { 5 }))
       $el.Width = $sz
       $el.Height = $sz
-      $el.Fill = New-Brush $accent (0.25 + $rand.NextDouble() * 0.7)
+      $hex = [string]$palette[$rand.Next(0, $palette.Count)]
+      $el.Fill = New-Brush $hex (0.55 + $rand.NextDouble() * 0.45)
+      try {
+        $glow = New-Object System.Windows.Media.Effects.DropShadowEffect
+        $glow.BlurRadius = 12
+        $glow.ShadowDepth = 0
+        $glow.Opacity = 0.95
+        $glow.Color = [System.Windows.Media.ColorConverter]::ConvertFromString($hex)
+        $el.Effect = $glow
+      } catch {}
       $ang = $rand.NextDouble() * [math]::PI * 2
-      $spd = 30 + $rand.NextDouble() * 100
-      $px = $cx + ($rand.NextDouble() - 0.5) * $st.Size * 0.45
-      $py = $cy + ($rand.NextDouble() - 0.5) * $st.Size * 0.45
+      $spd = $(if ($isEsports) { 50 + $rand.NextDouble() * 150 } else { 30 + $rand.NextDouble() * 110 })
+      $px = $cx + ($rand.NextDouble() - 0.5) * $st.Size * 0.4
+      $py = $cy + ($rand.NextDouble() - 0.5) * $st.Size * 0.4
       [System.Windows.Controls.Canvas]::SetLeft($el, [double]$px)
       [System.Windows.Controls.Canvas]::SetTop($el, [double]$py)
       [void]$canvas.Children.Add($el)
-      [void]$items.Add(@{ el = $el; x = $px; y = $py; vx = [math]::Cos($ang) * $spd; vy = [math]::Sin($ang) * $spd - 20; age = 0 })
+      $vy0 = [math]::Sin($ang) * $spd - $(if ($isEsports) { 60 } else { 20 })
+      [void]$items.Add(@{ el = $el; x = $px; y = $py; vx = [math]::Cos($ang) * $spd; vy = $vy0; age = 0 })
     }
     $timer = New-Object System.Windows.Threading.DispatcherTimer
     $timer.Interval = [TimeSpan]::FromMilliseconds(30)
@@ -1276,7 +1314,7 @@ function Show-Particles($st) {
         foreach ($p in $tag.items) {
           $p.age += 30
           $px = $p.x + $p.vx * $sec
-          $py = $p.y + $p.vy * $sec + 40 * $sec * $sec
+          $py = $p.y + $p.vy * $sec + 55 * $sec * $sec
           [System.Windows.Controls.Canvas]::SetLeft($p.el, [double]$px)
           [System.Windows.Controls.Canvas]::SetTop($p.el, [double]$py)
           $p.el.Opacity = [math]::Max(0, 1 - ($tag.elapsed / 3000.0))

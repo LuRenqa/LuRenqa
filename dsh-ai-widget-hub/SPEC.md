@@ -65,6 +65,8 @@
     冷却内该挂件忽略新点击；计时变量在各自 script 内，互不影响。
 18. **v0.2.13**：Client 面板按 `widgets.enabled === true` 统计数量，`enabledCount >= 4` 时在 header 渲染
     `.dshaihub-memwarn` 警告条（「开启过多AI娘可能引起卡顿，请合理规划内存。」）。
+50. **v0.6.1**：① esports PNG 去白底 alpha；② Show-Particles 增加 mode（normal/esports 调色板与数量）；
+    ③ DropShadowEffect 发光；④ Can-Switch 1000ms；⑤ 菜单 particles 开关。
 49. **v0.6.0 电竞模式**：① assets/esports 9 张立绘 + Host img3；② 菜单拆成状态/电竞两按钮；
     ③ Pet-ImagePath 选图；④ Show-Particles（3s，主题色）+ Can-Switch（4s 冷却）；prefs.esports 持久化。
 48. **v0.5.3**：body[data-aihub-glass] 下 .dshaihub-card/.btn/.bgBtn/.input/.avatar/.notice 玻璃化（backdrop-filter + 半透明底 + 高光/描边/阴影）。
