@@ -527,7 +527,7 @@ function New-PerfChartFor($parent) {
   [void]$parent.Children.Add($c)
   return @{ canvas = $c; poly = $p; history = New-Object System.Collections.ArrayList }
       dispPolys = $dispPolys; dispHistories = $dispHistories; dispAvgList = $dispAvgList; dispCanvas = $dispCanvas
-      gpuLoadCurrent = @(); gpuVolt = @(); gpuPower = @(); memChart = $memChart; gameFps = 0; memTotalMB = 0; memFreq = ''
+      gpuLoadCurrent = @(); gpuVolt = @(); gpuPower = @(); netText = $netText; netRx = $netRxChart; netTx = $netTxChart; netLastRx = -1; netLastTx = -1; netLastTick = [DateTime]::Now; memChart = $memChart; gameFps = 0; memTotalMB = 0; memFreq = ''
 }
 
 function Open-Performance($st) {
@@ -648,6 +648,12 @@ function Open-Performance($st) {
     [void]$dispCard.stack.Children.Add($dispCanvas)
     [void]$cards.Children.Add($dispCard.border)
 
+    $netCard = New-PerfCard '网络'
+    $netText = Add-PerfLine $netCard '正在读取...' 15
+    $netRxChart = New-PerfChartFor $netCard.stack
+    $netTxChart = New-PerfChartFor $netCard.stack
+    [void]$cards.Children.Add($netCard.border)
+
     $chartCard = New-PerfCard '实时曲线 · CPU 使用率'
     $canvas = New-Object System.Windows.Controls.Canvas
     $canvas.Width = 500
@@ -674,7 +680,7 @@ function Open-Performance($st) {
 
     $ui = @{
       mem = $memText; cpuName = $cpuName; cpuDetail = $cpuDetail
-      memChart = $memChart; memTotalMB = 0; memFreq = ''
+      memChart = $memChart; memTotalMB = 0; memFreq = ''; gameFps = 0
       gpus = $gpuCards; disp = $dispText
       history = New-Object System.Collections.ArrayList
       dispPolys = $dispPolys; dispHistories = $dispHistories; dispAvgList = $dispAvgList; dispCanvas = $dispCanvas
@@ -751,6 +757,25 @@ function Open-Performance($st) {
             }
           } catch {}
         }
+        try {
+          $stats = @(Get-NetAdapterStatistics -ErrorAction SilentlyContinue)
+          if ($stats.Count -gt 0) {
+            $rx = ($stats | Measure-Object -Property ReceivedBytes -Sum).Sum
+            $tx = ($stats | Measure-Object -Property SentBytes -Sum).Sum
+            $now = [DateTime]::Now
+            if ($ui.netLastRx -ge 0) {
+              $sec = [math]::Max(0.2, ($now - $ui.netLastTick).TotalSeconds)
+              $rxRate = [math]::Max(0, ($rx - $ui.netLastRx) / $sec)
+              $txRate = [math]::Max(0, ($tx - $ui.netLastTx) / $sec)
+              $ui.netText.Text = '↑ ' + [string]([math]::Round($txRate / 1KB, 1)) + ' KB/s    ↓ ' + [string]([math]::Round($rxRate / 1KB, 1)) + ' KB/s'
+              [void]$ui.netRx.history.Add($rxRate); while ($ui.netRx.history.Count -gt 40) { $ui.netRx.history.RemoveAt(0) }
+              [void]$ui.netTx.history.Add($txRate); while ($ui.netTx.history.Count -gt 40) { $ui.netTx.history.RemoveAt(0) }
+              Draw-PerfChart $ui.netRx.canvas $ui.netRx.poly $ui.netRx.history 10485760
+              Draw-PerfChart $ui.netTx.canvas $ui.netTx.poly $ui.netTx.history 10485760
+            }
+            $ui.netLastRx = $rx; $ui.netLastTx = $tx; $ui.netLastTick = $now
+          }
+        } catch {}
         $hist = $ui.history
         [void]$hist.Add($load)
         while ($hist.Count -gt 40) { $hist.RemoveAt(0) }
@@ -2330,6 +2355,14 @@ function Show-Particles($st, [string]$mode = 'normal') {
   } catch {}
 }
 
+try {
+  Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class HubDpi2 { [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value); }
+"@ -ErrorAction SilentlyContinue
+  [void][HubDpi2]::SetProcessDpiAwarenessContext([IntPtr](-4))
+} catch {}
 try {
   Add-Type @"
 using System;
