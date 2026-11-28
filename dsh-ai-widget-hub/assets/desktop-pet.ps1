@@ -607,7 +607,7 @@ function Open-Performance($st) {
     $poly.StrokeThickness = 2
     [void]$canvas.Children.Add($poly)
     [void]$chartCard.stack.Children.Add($canvas)
-    [void]$cards.Children.Add($chartCard.border)
+    [void]$cpuCard.stack.Children.Add($chartCard.border)
 
     $footer = New-Object System.Windows.Controls.StackPanel
     [System.Windows.Controls.Grid]::SetRow($footer, 2)
@@ -720,21 +720,25 @@ function Open-Performance($st) {
 
 function Update-PerfCards($ui, $st) {
   try {
-    $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+    $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
     if ($os) {
       $tot = [math]::Round([double]$os.TotalVisibleMemorySize / 1MB, 1)
       $free = [math]::Round([double]$os.FreePhysicalMemory / 1MB, 1)
       $used = [math]::Round($tot - $free, 1)
       $pct = if ($tot -gt 0) { [math]::Round($used / $tot * 100, 1) } else { 0 }
-      $ui.mem.Text = $used + ' GB / ' + $tot + ' GB   (' + $pct + '%)'
+      if ($ui.mem) { $ui.mem.Text = $used + ' GB / ' + $tot + ' GB   (' + $pct + '%)' }
     }
-    $cpu = Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($cpu) {
+  } catch {}
+  try {
+    $cpu = Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1
+    if ($cpu -and $ui.cpuName) {
       $clock = if ([double]$cpu.MaxClockSpeed -gt 0) { [math]::Round([double]$cpu.MaxClockSpeed / 1000, 2) } else { 0 }
       $ui.cpuName.Text = ([string]$cpu.Name).Trim()
       $ui.cpuDetail.Text = [string]$cpu.NumberOfCores + 'C / ' + [string]$cpu.NumberOfLogicalProcessors + 'T   ' + [string]$clock + 'GHz   使用率 ' + [string]$cpu.LoadPercentage + '%   ·   温度 —'
     }
-    $gpus = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -and $_.Name -notlike '*Microsoft Basic*' })
+  } catch {}
+  try {
+    $gpus = @(Get-CimInstance Win32_VideoController -ErrorAction Stop | Where-Object { $_.Name -and $_.Name -notlike '*Microsoft Basic*' })
     for ($i = 0; $i -lt $ui.gpus.Count; $i++) {
       if ($i -ge $gpus.Count) { continue }
       $g = $gpus[$i]
@@ -742,18 +746,19 @@ function Update-PerfCards($ui, $st) {
       $ui.gpus[$i].name.Text = ([string]$g.Name).Trim()
       $ui.gpus[$i].detail.Text = '显存 ' + [string]$vram + 'GB   驱动 ' + [string]$g.DriverVersion + '   ' + [string]$g.CurrentHorizontalResolution + '×' + [string]$g.CurrentVerticalResolution + '   ·   温度 —   占用 —'
     }
-    try {
-      $rates = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.CurrentRefreshRate })
-      $screens = @([System.Windows.Forms.Screen]::AllScreens)
-      $lines = @()
-      for ($si = 0; $si -lt $screens.Count; $si++) {
-        $b = $screens[$si].Bounds
-        $rate = if ($si -lt $rates.Count -and $rates[$si] -gt 0) { [string]$rates[$si] } else { '60' }
-        $primary = if ($screens[$si].Primary) { ' [主]' } else { '' }
-        $lines += ([string]($si + 1) + ': ' + [string]$b.Width + '×' + [string]$b.Height + $primary + '   FPS ' + $rate)
-      }
-      $ui.disp.Text = '共 ' + [string]$screens.Count + ' 台' + [char]10 + ($lines -join [char]10)
-    } catch {}
+  } catch {}
+  try {
+    Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+    $rates = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.CurrentRefreshRate })
+    $screens = @([System.Windows.Forms.Screen]::AllScreens)
+    $lines = @()
+    for ($si = 0; $si -lt $screens.Count; $si++) {
+      $b = $screens[$si].Bounds
+      $rate = if ($si -lt $rates.Count -and $rates[$si] -gt 0) { [string]$rates[$si] } else { '60' }
+      $primary = if ($screens[$si].Primary) { ' [主]' } else { '' }
+      $lines += ([string]($si + 1) + ': ' + [string]$b.Width + '×' + [string]$b.Height + $primary + '   FPS ' + $rate)
+    }
+    if ($ui.disp) { $ui.disp.Text = '共 ' + [string]$screens.Count + ' 台' + [char]10 + ($lines -join [char]10) }
   } catch {}
 }
 
