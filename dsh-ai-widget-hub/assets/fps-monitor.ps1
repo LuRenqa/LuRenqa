@@ -29,6 +29,10 @@ while (-not (Test-Path $StopFile)) {
         }
       }
     }
+    if ($curPid -le 0 -or $curApp -match 'powershell|pwsh|dsh|deepseek') {
+      $cand = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -and $_.ProcessName -notmatch 'powershell|pwsh|explorer' } | Sort-Object -Property WorkingSet64 -Descending | Select-Object -First 1
+      if ($cand) { $curPid = [int]$cand.Id; $curApp = [string]$cand.ProcessName }
+    }
     if ($curPid -gt 0) {
       $proc = Get-Process -Id $curPid -ErrorAction SilentlyContinue
       if ($proc) {
