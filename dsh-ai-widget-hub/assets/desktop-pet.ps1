@@ -515,6 +515,19 @@ function Draw-PerfChart($canvas, $poly, $vals, [double]$maxVal) {
   } catch {}
 }
 
+function New-PerfChartFor($parent) {
+  $c = New-Object System.Windows.Controls.Canvas
+  $c.Width = 500
+  $c.Height = 55
+  $c.Background = New-Brush '#071026' 0.55
+  $p = New-Object System.Windows.Shapes.Polyline
+  $p.Stroke = New-Brush '#6ff7ff' 1
+  $p.StrokeThickness = 2
+  [void]$c.Children.Add($p)
+  [void]$parent.Children.Add($c)
+  return @{ canvas = $c; poly = $p; history = New-Object System.Collections.ArrayList }
+}
+
 function Open-Performance($st) {
   try {
     $win = New-Object System.Windows.Window
@@ -589,12 +602,31 @@ function Open-Performance($st) {
       $gc = New-PerfCard ('GPU' + $i)
       $gName = Add-PerfLine $gc (([string]$gpuList[$i].Name).Trim()) 16
       $gDetail = Add-PerfLine $gc '' 14
+      $gChart = New-PerfChartFor $gc.stack
       [void]$cards.Children.Add($gc.border)
-      $gpuCards += @{ card = $gc; name = $gName; detail = $gDetail }
+      $gpuCards += @{ card = $gc; name = $gName; detail = $gDetail; chart = $gChart }
     }
 
     $dispCard = New-PerfCard '显示器'
     $dispText = Add-PerfLine $dispCard '正在读取...' 15
+    $dispAvg = Add-PerfLine $dispCard '平均帧率 —' 14
+    $dispCanvas = New-Object System.Windows.Controls.Canvas
+    $dispCanvas.Width = 500
+    $dispCanvas.Height = 70
+    $dispCanvas.Background = New-Brush '#071026' 0.55
+    $dispPolys = @()
+    $dispHistories = @()
+    try { $screenCount = @([System.Windows.Forms.Screen]::AllScreens).Count } catch { $screenCount = 2 }
+    $chartColors = @('#6ff7ff', '#ffd166', '#ff5ea8', '#a0ffcf')
+    for ($di = 0; $di -lt $screenCount; $di++) {
+      $pp = New-Object System.Windows.Shapes.Polyline
+      $pp.Stroke = New-Brush $chartColors[$di % $chartColors.Count] 1
+      $pp.StrokeThickness = 2
+      [void]$dispCanvas.Children.Add($pp)
+      $dispPolys += $pp
+      $dispHistories += (New-Object System.Collections.ArrayList)
+    }
+    [void]$dispCard.stack.Children.Add($dispCanvas)
     [void]$cards.Children.Add($dispCard.border)
 
     $chartCard = New-PerfCard '实时曲线 · CPU 使用率'
@@ -645,7 +677,7 @@ function Open-Performance($st) {
 
     $timer = New-Object System.Windows.Threading.DispatcherTimer
     $timer.Interval = [TimeSpan]::FromSeconds(1)
-    $timer.Tag = @{ ui = $ui; title = $titleText; base = $titleText.Text; poly = $poly; canvas = $canvas }
+    $timer.Tag = @{ ui = $ui; title = $titleText; base = $titleText.Text; poly = $poly; canvas = $canvas; st = $st; ticks = 0 }
     $timer.add_Tick({
       param($sender, $e)
       try {
@@ -755,23 +787,28 @@ function Initialize-Lhm($st) {
 }
 
 function Update-LhmTemps($st) {
-  $res = @{ cpu = -1; gpus = @() }
+  $res = @{ cpu = -1; gpus = @(); loads = @() }
   try {
     Initialize-Lhm $st
     if (-not $st.Lhm) { return $res }
     $cpuVals = @()
     $gpuVals = @()
+    $gpuLoads = @()
     foreach ($hw in $st.Lhm.Hardware) {
       try { $hw.Update() } catch {}
+      $ht = [string]$hw.HardwareType
       foreach ($sen in $hw.Sensors) {
         try {
-          if ([string]$sen.SensorType -ne 'Temperature') { continue }
+          $stype = [string]$sen.SensorType
+          if ($stype -ne 'Temperature' -and $stype -ne 'Load') { continue }
           if ($null -eq $sen.Value) { continue }
           $v = [double]$sen.Value
-          $ht = [string]$hw.HardwareType
           $nm = [string]$sen.Name
-          if ($ht -like '*Cpu*') { $cpuVals += $v }
-          elseif ($ht -like '*Gpu*' -and $nm -like '*GPU Core*') { $gpuVals += $v }
+          if ($ht -like '*Cpu*' -and $stype -eq 'Temperature') { $cpuVals += $v }
+          elseif ($ht -like '*Gpu*' -and $nm -like '*GPU Core*') {
+            if ($stype -eq 'Temperature') { $gpuVals += $v }
+            elseif ($stype -eq 'Load') { $gpuLoads += $v }
+          }
         } catch {}
       }
     }
@@ -780,6 +817,7 @@ function Update-LhmTemps($st) {
       if ($null -ne $best) { $res.cpu = [math]::Round([double]$best, 1) }
     }
     $res.gpus = @($gpuVals | Where-Object { $_ -gt 0 })
+    $res.loads = @($gpuLoads | Where-Object { $_ -ge 0 })
   } catch {}
   return $res
 }
