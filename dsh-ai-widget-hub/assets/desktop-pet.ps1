@@ -507,9 +507,16 @@ function Open-Menu($st) {
     $st.TsVal = $tsVal
 
 
-    $formText = '状态切换：状态1'
-    if ($st.Prefs.form2) { $formText = '状态切换：状态2' }
-    $btnForm = New-RoundButton $formText $accent '#ffffff' 30 10
+    $stateRow = New-Object System.Windows.Controls.StackPanel
+    $stateRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+    $stateRow.Margin = New-Object System.Windows.Thickness(0, 12, 0, 0)
+
+    $formText = '状态1'
+    if ($st.Prefs.form2) { $formText = '状态2' }
+    $btnForm = New-RoundButton $formText $accent '#ffffff' 28 10
+    $btnForm.Width = 96
+    $btnForm.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Left
+    $btnForm.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0)
     $btnForm.Tag = $st
     $btnForm.add_MouseLeftButtonUp({
       param($sender, $e)
@@ -523,15 +530,18 @@ function Open-Menu($st) {
         Play-Sound $s2 ([string]$s2.Cfg.sound1)
         Show-Particles $s2 'normal'
         Save-Prefs
-        if ($s2.Prefs.form2) { $sender.Child.Text = '状态切换：状态2' } else { $sender.Child.Text = '状态切换：状态1' }
+        if ($s2.Prefs.form2) { $sender.Child.Text = '状态2' } else { $sender.Child.Text = '状态1' }
         $e.Handled = $true
       } catch {}
     })
-    [void]$stack.Children.Add($btnForm)
+    [void]$stateRow.Children.Add($btnForm)
 
-    $esportsText = '电竞模式：关'
-    if ($st.Prefs.esports) { $esportsText = '电竞模式：开' }
-    $btnEsports = New-RoundButton $esportsText '#eef0f7' '#2a2140' 30 10
+    $esportsText = '电竞：关'
+    if ($st.Prefs.esports) { $esportsText = '电竞：开' }
+    $btnEsports = New-RoundButton $esportsText '#eef0f7' '#2a2140' 28 10
+    $btnEsports.Width = 96
+    $btnEsports.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Left
+    $btnEsports.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0)
     $btnEsports.Tag = $st
     $btnEsports.add_MouseLeftButtonUp({
       param($sender, $e)
@@ -545,15 +555,17 @@ function Open-Menu($st) {
         Play-Sound $s2 ([string]$s2.Cfg.sound1)
         Show-Particles $s2 'esports'
         Save-Prefs
-        if ($s2.Prefs.esports) { $sender.Child.Text = '电竞模式：开' } else { $sender.Child.Text = '电竞模式：关' }
+        if ($s2.Prefs.esports) { $sender.Child.Text = '电竞：开' } else { $sender.Child.Text = '电竞：关' }
         $e.Handled = $true
       } catch {}
     })
-    [void]$stack.Children.Add($btnEsports)
+    [void]$stateRow.Children.Add($btnEsports)
 
-    $particlesText = '粒子特效：开'
-    if ($st.Prefs.particles -eq $false) { $particlesText = '粒子特效：关' }
+    $particlesText = '粒子：开'
+    if ($st.Prefs.particles -eq $false) { $particlesText = '粒子：关' }
     $btnParticles = New-RoundButton $particlesText '#eef0f7' '#2a2140' 28 10
+    $btnParticles.Width = 96
+    $btnParticles.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Left
     $btnParticles.Tag = $st
     $btnParticles.add_MouseLeftButtonUp({
       param($sender, $e)
@@ -561,11 +573,12 @@ function Open-Menu($st) {
         $s2 = $sender.Tag
         $s2.Prefs.particles = (-not $s2.Prefs.particles)
         Save-Prefs
-        if ($s2.Prefs.particles) { $sender.Child.Text = '粒子特效：开' } else { $sender.Child.Text = '粒子特效：关' }
+        if ($s2.Prefs.particles) { $sender.Child.Text = '粒子：开' } else { $sender.Child.Text = '粒子：关' }
         $e.Handled = $true
       } catch {}
     })
-    [void]$stack.Children.Add($btnParticles)
+    [void]$stateRow.Children.Add($btnParticles)
+    [void]$stack.Children.Add($stateRow)
 
     $btnBook = New-RoundButton '记账（余额 / 今日消耗）' '#eef0f7' '#2a2140' 30 10
     $btnBook.Tag = $st
@@ -1265,65 +1278,133 @@ function Show-Particles($st, [string]$mode = 'normal') {
     if ($st.FxTimer) { $st.FxTimer.Stop(); $st.FxTimer = $null }
     $accent = [string]$st.Cfg.accent
     $rand = New-Object System.Random
-    $items = New-Object System.Collections.ArrayList
     $isEsports = ($mode -eq 'esports')
-    $count = 64
     $palette = @($accent)
     if ($isEsports) {
-      $count = 96
       $palette = @($accent, '#ffd166', '#4cc9f0', '#ff5ea8', '#a0ffcf', '#c084fc', '#ffffff')
     } else {
       $palette = @($accent, $accent, $accent, '#ffffff')
     }
+    # 整块画布只需一个发光效果，避免每颗粒子各挂 DropShadow 造成卡顿
+    try {
+      $glow = New-Object System.Windows.Media.Effects.DropShadowEffect
+      $glow.BlurRadius = 18
+      $glow.ShadowDepth = 0
+      $glow.Opacity = $(if ($isEsports) { 1.0 } else { 0.85 })
+      try { $glow.Color = [System.Windows.Media.ColorConverter]::ConvertFromString($accent) } catch {}
+      $canvas.Effect = $glow
+    } catch {}
     $cx = [double]$st.Win.Width - ([double]$st.Size / 2)
     $cy = [double]$st.Win.Height - ([double]$st.Size / 2)
+    $count = $(if ($isEsports) { 64 } else { 42 })
+    $durMs = 2600
     for ($i = 0; $i -lt $count; $i++) {
       $el = New-Object System.Windows.Shapes.Ellipse
-      $sz = 3 + $rand.NextDouble() * ($(if ($isEsports) { 8 } else { 5 }))
+      $sz = 3 + $rand.NextDouble() * $(if ($isEsports) { 7 } else { 5 })
       $el.Width = $sz
       $el.Height = $sz
       $hex = [string]$palette[$rand.Next(0, $palette.Count)]
-      $el.Fill = New-Brush $hex (0.55 + $rand.NextDouble() * 0.45)
-      try {
-        $glow = New-Object System.Windows.Media.Effects.DropShadowEffect
-        $glow.BlurRadius = 12
-        $glow.ShadowDepth = 0
-        $glow.Opacity = 0.95
-        $glow.Color = [System.Windows.Media.ColorConverter]::ConvertFromString($hex)
-        $el.Effect = $glow
-      } catch {}
-      $ang = $rand.NextDouble() * [math]::PI * 2
-      $spd = $(if ($isEsports) { 50 + $rand.NextDouble() * 150 } else { 30 + $rand.NextDouble() * 110 })
-      $px = $cx + ($rand.NextDouble() - 0.5) * $st.Size * 0.4
-      $py = $cy + ($rand.NextDouble() - 0.5) * $st.Size * 0.4
+      $el.Fill = New-Brush $hex (0.55 + $rand.NextDouble() * 0.4)
+      $el.Opacity = 1
+      $tt = New-Object System.Windows.Media.TranslateTransform(0, 0)
+      $stt = New-Object System.Windows.Media.ScaleTransform(0.35, 0.35)
+      $tg = New-Object System.Windows.Media.TransformGroup
+      [void]$tg.Children.Add($stt)
+      [void]$tg.Children.Add($tt)
+      $el.RenderTransform = $tg
+      $el.RenderTransformOrigin = New-Object System.Windows.Point(0.5, 0.5)
+      $px = $cx + ($rand.NextDouble() - 0.5) * $st.Size * 0.38
+      $py = $cy + ($rand.NextDouble() - 0.5) * $st.Size * 0.38
       [System.Windows.Controls.Canvas]::SetLeft($el, [double]$px)
       [System.Windows.Controls.Canvas]::SetTop($el, [double]$py)
       [void]$canvas.Children.Add($el)
-      $vy0 = [math]::Sin($ang) * $spd - $(if ($isEsports) { 60 } else { 20 })
-      [void]$items.Add(@{ el = $el; x = $px; y = $py; vx = [math]::Cos($ang) * $spd; vy = $vy0; age = 0 })
+      $ang = $rand.NextDouble() * [math]::PI * 2
+      $spd = $(if ($isEsports) { 70 + $rand.NextDouble() * 170 } else { 50 + $rand.NextDouble() * 120 })
+      $dx = [math]::Cos($ang) * $spd
+      $dy = [math]::Sin($ang) * $spd - $(if ($isEsports) { 50 } else { 20 })
+      $begin = $rand.NextDouble() * 250
+      $ease = New-Object System.Windows.Media.Animation.QuadraticEase
+      $ease.EasingMode = [System.Windows.Media.Animation.EasingMode]::EaseOut
+      $ax = New-Object System.Windows.Media.Animation.DoubleAnimation(0, $dx, [System.Windows.Duration]::new([TimeSpan]::FromMilliseconds($durMs)))
+      $ax.BeginTime = [TimeSpan]::FromMilliseconds($begin)
+      $ax.EasingFunction = $ease
+      $tt.BeginAnimation([System.Windows.Media.TranslateTransform]::XProperty, $ax)
+      $ay = New-Object System.Windows.Media.Animation.DoubleAnimation(0, $dy, [System.Windows.Duration]::new([TimeSpan]::FromMilliseconds($durMs)))
+      $ay.BeginTime = [TimeSpan]::FromMilliseconds($begin)
+      $ay.EasingFunction = $ease
+      $tt.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $ay)
+      $ao = New-Object System.Windows.Media.Animation.DoubleAnimation(1.0, 0.0, [System.Windows.Duration]::new([TimeSpan]::FromMilliseconds($durMs)))
+      $ao.BeginTime = [TimeSpan]::FromMilliseconds($begin)
+      $el.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $ao)
+      $as = New-Object System.Windows.Media.Animation.DoubleAnimation(0.35, 1.15, [System.Windows.Duration]::new([TimeSpan]::FromMilliseconds(900)))
+      $as.BeginTime = [TimeSpan]::FromMilliseconds($begin)
+      $stt.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $as)
+      $stt2 = New-Object System.Windows.Media.Animation.DoubleAnimation(0.35, 1.15, [System.Windows.Duration]::new([TimeSpan]::FromMilliseconds(900)))
+      $stt2.BeginTime = [TimeSpan]::FromMilliseconds($begin)
+      $stt.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $stt2)
+    }
+    # 光环 + 星芒（更华丽）
+    for ($r = 0; $r -lt $(if ($isEsports) { 3 } else { 1 }); $r++) {
+      $ring = New-Object System.Windows.Shapes.Ellipse
+      $ring.Width = $st.Size * 0.25
+      $ring.Height = $st.Size * 0.25
+      $ring.Stroke = New-Brush $accent 0.85
+      $ring.StrokeThickness = 2
+      $ring.Fill = $null
+      [System.Windows.Controls.Canvas]::SetLeft($ring, [double]$cx)
+      [System.Windows.Controls.Canvas]::SetTop($ring, [double]$cy)
+      $ring.RenderTransformOrigin = New-Object System.Windows.Point(0.5, 0.5)
+      $rs = New-Object System.Windows.Media.ScaleTransform(0.2, 0.2)
+      $ring.RenderTransform = $rs
+      [void]$canvas.Children.Add($ring)
+      $ra = New-Object System.Windows.Media.Animation.DoubleAnimation(0.2, 2.6, [System.Windows.Duration]::new([TimeSpan]::FromMilliseconds(1100)))
+      $ra.BeginTime = [TimeSpan]::FromMilliseconds($r * 120)
+      $rs.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $ra)
+      $ra2 = New-Object System.Windows.Media.Animation.DoubleAnimation(0.2, 2.6, [System.Windows.Duration]::new([TimeSpan]::FromMilliseconds(1100)))
+      $ra2.BeginTime = [TimeSpan]::FromMilliseconds($r * 120)
+      $rs.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $ra2)
+      $ro = New-Object System.Windows.Media.Animation.DoubleAnimation(0.9, 0.0, [System.Windows.Duration]::new([TimeSpan]::FromMilliseconds(1100)))
+      $ro.BeginTime = [TimeSpan]::FromMilliseconds($r * 120)
+      $ring.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $ro)
+    }
+    for ($k = 0; $k -lt 8; $k++) {
+      $star = New-Object System.Windows.Shapes.Polygon
+      $pts = New-Object System.Windows.Media.PointCollection
+      $pts.Add((New-Object System.Windows.Point(0, -6)))
+      $pts.Add((New-Object System.Windows.Point(1.8, -1.8)))
+      $pts.Add((New-Object System.Windows.Point(6, 0)))
+      $pts.Add((New-Object System.Windows.Point(1.8, 1.8)))
+      $pts.Add((New-Object System.Windows.Point(0, 6)))
+      $pts.Add((New-Object System.Windows.Point(-1.8, 1.8)))
+      $pts.Add((New-Object System.Windows.Point(-6, 0)))
+      $pts.Add((New-Object System.Windows.Point(-1.8, -1.8)))
+      $star.Points = $pts
+      $star.Fill = New-Brush ([string]$palette[$rand.Next(0, $palette.Count)]) 0.95
+      $sx = $cx + ($rand.NextDouble() - 0.5) * $st.Size * 0.55
+      $sy = $cy + ($rand.NextDouble() - 0.5) * $st.Size * 0.55
+      [System.Windows.Controls.Canvas]::SetLeft($star, [double]$sx)
+      [System.Windows.Controls.Canvas]::SetTop($star, [double]$sy)
+      $star.RenderTransformOrigin = New-Object System.Windows.Point(0.5, 0.5)
+      $rot = New-Object System.Windows.Media.RotateTransform(0)
+      $star.RenderTransform = $rot
+      [void]$canvas.Children.Add($star)
+      $rr = New-Object System.Windows.Media.Animation.DoubleAnimation(0, 320, [System.Windows.Duration]::new([TimeSpan]::FromMilliseconds(2600)))
+      $rot.BeginAnimation([System.Windows.Media.RotateTransform]::AngleProperty, $rr)
+      $so = New-Object System.Windows.Media.Animation.DoubleAnimation(1.0, 0.0, [System.Windows.Duration]::new([TimeSpan]::FromMilliseconds(2200)))
+      $so.BeginTime = [TimeSpan]::FromMilliseconds(300)
+      $star.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $so)
     }
     $timer = New-Object System.Windows.Threading.DispatcherTimer
-    $timer.Interval = [TimeSpan]::FromMilliseconds(30)
-    $timer.Tag = @{ canvas = $canvas; items = $items; elapsed = 0; st = $st }
+    $timer.Interval = [TimeSpan]::FromMilliseconds(3200)
+    $timer.Tag = @{ canvas = $canvas; st = $st }
     $timer.add_Tick({
       param($sender, $e)
       try {
+        $sender.Stop()
         $tag = $sender.Tag
-        $tag.elapsed += 30
-        $sec = $tag.elapsed / 1000.0
-        foreach ($p in $tag.items) {
-          $p.age += 30
-          $px = $p.x + $p.vx * $sec
-          $py = $p.y + $p.vy * $sec + 55 * $sec * $sec
-          [System.Windows.Controls.Canvas]::SetLeft($p.el, [double]$px)
-          [System.Windows.Controls.Canvas]::SetTop($p.el, [double]$py)
-          $p.el.Opacity = [math]::Max(0, 1 - ($tag.elapsed / 3000.0))
-        }
-        if ($tag.elapsed -ge 3000) {
-          $sender.Stop()
-          $tag.canvas.Children.Clear()
-          if ($tag.st) { $tag.st.FxTimer = $null }
-        }
+        $tag.canvas.Children.Clear()
+        try { $tag.canvas.Effect = $null } catch {}
+        if ($tag.st) { $tag.st.FxTimer = $null }
       } catch {}
     })
     $timer.Start()
