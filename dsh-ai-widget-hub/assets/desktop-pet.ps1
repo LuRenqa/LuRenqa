@@ -657,7 +657,7 @@ function Open-Performance($st) {
         [void]$hist.Add($load)
         while ($hist.Count -gt 40) { $hist.RemoveAt(0) }
         Draw-PerfChart $tag.canvas $tag.poly $hist 100
-        if ($ui.cpuDetail) { $ui.cpuDetail.Text = '使用率 ' + [string]$load + '%   ·   温度 —' }
+        if ($ui.cpuDetail) { $ui.cpuDetail.Text = '使用率 ' + [string]$load + '%   ·   温度 ' + [string]$ui.cpuTemp }
         try { if ($script:PerfMemCounter -and $ui.mem) { $mp = [math]::Round([double]$script:PerfMemCounter.NextValue(), 1); $ui.mem.Text = '内存使用率 ' + [string]$mp + '%' } } catch {}
         $tag.title.Text = $tag.base + '   FPS ' + [string]$script:PerfFrames
         $script:PerfFrames = 0
@@ -721,7 +721,73 @@ function Open-Performance($st) {
   } catch {}
 }
 
+function Initialize-Lhm($st) {
+  try {
+    if ($st.LhmTried) { return }
+    $st.LhmTried = $true
+    $dir = Join-Path $env:LOCALAPPDATA 'DSH-AI-Widget-Hub\lhm'
+    if (-not (Test-Path (Join-Path $dir 'LibreHardwareMonitorLib.dll'))) {
+      New-Item -ItemType Directory -Force -Path $dir | Out-Null
+      $src = Join-Path $PSScriptRoot 'lhm'
+      if (Test-Path $src) { Copy-Item (Join-Path $src '*') $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    $dll = Join-Path $dir 'LibreHardwareMonitorLib.dll'
+    if (-not (Test-Path $dll)) { return }
+    try { Get-ChildItem $dir -Filter *.dll | Unblock-File -ErrorAction SilentlyContinue; Unblock-File $dll -ErrorAction SilentlyContinue } catch {}
+    $script:LhmDir = $dir
+    [System.AppDomain]::CurrentDomain.add_AssemblyResolve({
+      param($s, $e)
+      try {
+        $name = (New-Object System.Reflection.AssemblyName($e.Name)).Name
+        $p = Join-Path $script:LhmDir ($name + '.dll')
+        if (Test-Path $p) { return [System.Reflection.Assembly]::LoadFrom($p) }
+      } catch {}
+      return $null
+    })
+    Add-Type -Path $dll
+    $c = New-Object LibreHardwareMonitor.Hardware.Computer
+    $c.IsCpuEnabled = $true
+    $c.IsGpuEnabled = $true
+    $c.IsMotherboardEnabled = $false
+    $c.Open()
+    $st.Lhm = $c
+  } catch {}
+}
+
+function Update-LhmTemps($st) {
+  $res = @{ cpu = -1; gpus = @() }
+  try {
+    Initialize-Lhm $st
+    if (-not $st.Lhm) { return $res }
+    $cpuVals = @()
+    $gpuVals = @()
+    foreach ($hw in $st.Lhm.Hardware) {
+      try { $hw.Update() } catch {}
+      foreach ($sen in $hw.Sensors) {
+        try {
+          if ([string]$sen.SensorType -ne 'Temperature') { continue }
+          if ($null -eq $sen.Value) { continue }
+          $v = [double]$sen.Value
+          $ht = [string]$hw.HardwareType
+          $nm = [string]$sen.Name
+          if ($ht -like '*Cpu*') { $cpuVals += $v }
+          elseif ($ht -like '*Gpu*' -and $nm -like '*GPU Core*') { $gpuVals += $v }
+        } catch {}
+      }
+    }
+    if ($cpuVals.Count -gt 0) {
+      $best = ($cpuVals | Where-Object { $_ -gt 0 } | Measure-Object -Maximum).Maximum
+      if ($null -ne $best) { $res.cpu = [math]::Round([double]$best, 1) }
+    }
+    $res.gpus = @($gpuVals | Where-Object { $_ -gt 0 })
+  } catch {}
+  return $res
+}
+
 function Update-PerfCards($ui, $st) {
+  $temps = Update-LhmTemps $st
+  $cpuTempText = if ($temps.cpu -gt 0) { [string]$temps.cpu + '°C' } else { '—' }
+  $ui.cpuTemp = $cpuTempText
   try {
     $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
     if ($os) {
@@ -753,7 +819,7 @@ function Update-PerfCards($ui, $st) {
       $g = $gpus[$i]
       $vram = try { [math]::Round([double]$g.AdapterRAM / 1GB, 1) } catch { 0 }
       $ui.gpus[$i].name.Text = ([string]$g.Name).Trim()
-      $ui.gpus[$i].detail.Text = '显存 ' + [string]$vram + 'GB   驱动 ' + [string]$g.DriverVersion + '   ' + [string]$g.CurrentHorizontalResolution + '×' + [string]$g.CurrentVerticalResolution + '   ·   温度 —   占用 ' + $gpuUtil
+      $ui.gpus[$i].detail.Text = '显存 ' + [string]$vram + 'GB   驱动 ' + [string]$g.DriverVersion + '   ' + [string]$g.CurrentHorizontalResolution + '×' + [string]$g.CurrentVerticalResolution + '   ·   温度 ' + $(if ($i -lt $temps.gpus.Count) { [string]$temps.gpus[$i] + '°C' } else { '—' }) + '   占用 ' + $gpuUtil
     }
   } catch {}
   try {
@@ -782,7 +848,7 @@ function Open-Menu($st) {
     $win.ShowInTaskbar = $false
     $win.Topmost = $true
     $win.ResizeMode = [System.Windows.ResizeMode]::NoResize
-    $win.Width = 340
+    $win.Width = 370
     $win.Height = 740
 
     $border = New-Object System.Windows.Controls.Border
