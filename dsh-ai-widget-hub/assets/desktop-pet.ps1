@@ -2330,6 +2330,15 @@ function Show-Particles($st, [string]$mode = 'normal') {
   } catch {}
 }
 
+try {
+  Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class HubDpi { [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); }
+"@ -ErrorAction SilentlyContinue
+  [void][HubDpi]::SetProcessDPIAware()
+} catch {}
+
 function New-Pet($cfg) {
   $id = [string]$cfg.id
   $prefs = Get-Prefs $id
