@@ -2434,6 +2434,42 @@ public class HubDpi { [DllImport("user32.dll")] public static extern bool SetPro
   [void][HubDpi]::SetProcessDPIAware()
 } catch {}
 
+try {
+  Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class HubRtss {
+  [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern IntPtr OpenFileMapping(uint access, bool inherit, string name);
+  [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr MapViewOfFile(IntPtr h, uint access, uint offHigh, uint offLow, UIntPtr bytes);
+  [DllImport("kernel32.dll")] static extern bool UnmapViewOfFile(IntPtr p);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  public static int GetFps() {
+    IntPtr h = OpenFileMapping(0x0004, false, "RTSSSharedMemoryV2");
+    if (h == IntPtr.Zero) return 0;
+    IntPtr p = MapViewOfFile(h, 0x0004, 0, 0, UIntPtr.Zero);
+    if (p == IntPtr.Zero) { CloseHandle(h); return 0; }
+    try {
+      int entrySize = Marshal.ReadInt32(p, 8);
+      int arrOffset = Marshal.ReadInt32(p, 12);
+      int arrSize = Marshal.ReadInt32(p, 16);
+      if (entrySize <= 0 || arrOffset <= 0 || arrSize <= 0 || arrSize > 512) return 0;
+      for (int i = 0; i < arrSize; i++) {
+        int off = arrOffset + i * entrySize;
+        int pid = Marshal.ReadInt32(p, off);
+        int t0 = Marshal.ReadInt32(p, off + 264);
+        int t1 = Marshal.ReadInt32(p, off + 268);
+        int frames = Marshal.ReadInt32(p, off + 272);
+        if (pid == 0 || t0 == 0 || t1 <= t0 || frames <= 0) continue;
+        int fps = (int)Math.Round(1000.0 * frames / (t1 - t0));
+        if (fps > 0 && fps < 1000) return fps;
+      }
+    } catch {} finally { UnmapViewOfFile(p); CloseHandle(h); }
+    return 0;
+  }
+}
+"@ -ErrorAction SilentlyContinue
+} catch {}
+
 function New-Pet($cfg) {
   $id = [string]$cfg.id
   $prefs = Get-Prefs $id
