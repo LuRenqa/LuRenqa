@@ -379,6 +379,80 @@ function Position-Menu($st) {
   } catch {}
 }
 
+function Layout-StateRow($st) {
+  try {
+    if (-not $st.StateRow -or -not $st.FormBtn) { return }
+    if ($st.Prefs.esports -eq $true) {
+      $st.FormBtn.Visibility = [System.Windows.Visibility]::Collapsed
+      if ($st.EsportsBtn) { $st.EsportsBtn.Width = 150; $st.EsportsBtn.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0) }
+      if ($st.ParticlesBtn) { $st.ParticlesBtn.Width = 150; $st.ParticlesBtn.Margin = New-Object System.Windows.Thickness(0) }
+    } else {
+      $st.FormBtn.Visibility = [System.Windows.Visibility]::Visible
+      if ($st.FormBtn) { $st.FormBtn.Width = 98; $st.FormBtn.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0) }
+      if ($st.EsportsBtn) { $st.EsportsBtn.Width = 98; $st.EsportsBtn.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0) }
+      if ($st.ParticlesBtn) { $st.ParticlesBtn.Width = 98; $st.ParticlesBtn.Margin = New-Object System.Windows.Thickness(0) }
+    }
+  } catch {}
+}
+
+function Load-HardwareInfo($st) {
+  try {
+    if ($st.HwInfo) { return $st.HwInfo }
+    $cpu = Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1
+    $gpu = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -and $_.Name -notlike '*Microsoft Basic*' } | Select-Object -First 1
+    $ram = 0
+    try { $ram = [math]::Round([double]$gpu.AdapterRAM / 1GB, 1) } catch {}
+    $st.HwInfo = @{
+      cpuName = ([string]$cpu.Name).Trim()
+      cpuCores = [string]$cpu.NumberOfCores
+      cpuThreads = [string]$cpu.NumberOfLogicalProcessors
+      cpuClock = [string]$cpu.MaxClockSpeed
+      gpuName = if ($gpu) { ([string]$gpu.Name).Trim() } else { '未检测到独显' }
+      gpuRam = $ram
+    }
+    return $st.HwInfo
+  } catch { return $null }
+}
+
+function Update-HardwareInfo($st) {
+  try {
+    if (-not $st.CpuText -or -not $st.GpuText) { return }
+    $info = Load-HardwareInfo $st
+    $cpuLoad = '—'
+    try {
+      $cpu = Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
+      if ($cpu -and $null -ne $cpu.LoadPercentage) { $cpuLoad = [string]$cpu.LoadPercentage + '%' }
+    } catch {}
+    $gpuUsed = ''
+    try {
+      $nvsmi = Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue
+      if ($nvsmi) {
+        $line = & $nvsmi.Source --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>$null | Select-Object -First 1
+        if ($line) { $gpuUsed = ' · GPU ' + ($line -replace ',', ' / ') }
+      }
+    } catch {}
+    if ($info) {
+      $cpuClockGHz = if ([double]$info.cpuClock -gt 0) { [math]::Round([double]$info.cpuClock / 1000, 2) } else { 0 }
+      $st.CpuText.Text = 'CPU  ' + $info.cpuName + '  ·  ' + $info.cpuCores + 'C/' + $info.cpuThreads + 'T  ·  ' + $cpuClockGHz + 'GHz  ·  使用 ' + $cpuLoad
+      $gpuRamText = if ($info.gpuRam -gt 0) { '  ·  ' + [string]$info.gpuRam + 'GB' } else { '' }
+      $st.GpuText.Text = 'GPU  ' + $info.gpuName + $gpuRamText + $gpuUsed
+    }
+  } catch {}
+}
+
+function Start-HardwareTimer($st) {
+  try {
+    if ($st.HwTimer) { $st.HwTimer.Stop(); $st.HwTimer = $null }
+    Update-HardwareInfo $st
+    $t = New-Object System.Windows.Threading.DispatcherTimer
+    $t.Interval = [TimeSpan]::FromSeconds(3)
+    $t.Tag = $st
+    $t.add_Tick({ param($sender, $e) try { Update-HardwareInfo $sender.Tag } catch {} })
+    $t.Start()
+    $st.HwTimer = $t
+  } catch {}
+}
+
 function Open-Menu($st) {
   try {
     if ($st.MenuWin) { try { $st.MenuWin.Close() } catch {}; $st.MenuWin = $null; return }
@@ -391,7 +465,7 @@ function Open-Menu($st) {
     $win.Topmost = $true
     $win.ResizeMode = [System.Windows.ResizeMode]::NoResize
     $win.Width = 340
-    $win.Height = 670
+    $win.Height = 740
 
     $border = New-Object System.Windows.Controls.Border
     $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
@@ -428,6 +502,22 @@ function Open-Menu($st) {
     $title.Foreground = New-Brush $accent 1
     $title.Margin = New-Object System.Windows.Thickness(2, 0, 0, 8)
     [void]$stack.Children.Add($title)
+    $accentLine = New-Object System.Windows.Controls.Border
+    $accentLine.Height = 2
+    $accentLine.Margin = New-Object System.Windows.Thickness(0, 2, 0, 2)
+    $accentLine.Visibility = [System.Windows.Visibility]::Collapsed
+    [void]$stack.Children.Add($accentLine)
+    $st.MenuAccentLine = $accentLine
+
+    $menuDecor = New-Object System.Windows.Controls.TextBlock
+    $menuDecor.Text = '🎮  AI娘电竞  ·  GAME MODE  ·  🐾'
+    $menuDecor.FontSize = 10
+    $menuDecor.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Center
+    $menuDecor.Foreground = New-Brush '#6ff7ff' 1
+    $menuDecor.Visibility = [System.Windows.Visibility]::Collapsed
+    $menuDecor.Margin = New-Object System.Windows.Thickness(0, 6, 0, 0)
+    [void]$stack.Children.Add($menuDecor)
+    $st.MenuDecor = $menuDecor
 
     $lbl1 = New-Object System.Windows.Controls.TextBlock
     $lbl1.Text = 'AI娘大小'
@@ -577,6 +667,8 @@ function Open-Menu($st) {
         if ($s2.FormBtn) {
           if ($s2.Prefs.esports) { $s2.FormBtn.Visibility = [System.Windows.Visibility]::Collapsed } else { $s2.FormBtn.Visibility = [System.Windows.Visibility]::Visible }
         }
+        Layout-StateRow $s2
+        if ($s2.Prefs.esports) { Start-HardwareTimer $s2 } elseif ($s2.HwTimer) { $s2.HwTimer.Stop(); $s2.HwTimer = $null }
         Start-MenuSweep $s2 ($s2.Prefs.esports -eq $true)
         $e.Handled = $true
       } catch {}
@@ -601,6 +693,42 @@ function Open-Menu($st) {
     })
     [void]$stateRow.Children.Add($btnParticles)
     [void]$stack.Children.Add($stateRow)
+    $st.StateRow = $stateRow
+    $st.FormBtn = $btnForm
+    $st.EsportsBtn = $btnEsports
+    $st.ParticlesBtn = $btnParticles
+    Layout-StateRow $st
+
+    $hwPanel = New-Object System.Windows.Controls.Border
+    $hwPanel.CornerRadius = New-Object System.Windows.CornerRadius(8)
+    $hwPanel.Background = New-Brush '#0d1530' 0.55
+    $hwPanel.BorderThickness = New-Object System.Windows.Thickness(1)
+    $hwPanel.BorderBrush = New-Brush '#6ff7ff' 0.55
+    $hwPanel.Padding = New-Object System.Windows.Thickness(8, 6, 8, 6)
+    $hwPanel.Margin = New-Object System.Windows.Thickness(0, 8, 0, 0)
+    $hwPanel.Visibility = [System.Windows.Visibility]::Collapsed
+    $hwStack = New-Object System.Windows.Controls.StackPanel
+    $hwTitle = New-Object System.Windows.Controls.TextBlock
+    $hwTitle.Text = '🖥  HARDWARE MONITOR'
+    $hwTitle.FontSize = 10
+    $hwTitle.Foreground = New-Brush '#6ff7ff' 1
+    $hwTitle.Margin = New-Object System.Windows.Thickness(0, 0, 0, 2)
+    [void]$hwStack.Children.Add($hwTitle)
+    $cpuText = New-Object System.Windows.Controls.TextBlock
+    $cpuText.FontSize = 10
+    $cpuText.TextWrapping = [System.Windows.TextWrapping]::Wrap
+    $cpuText.Foreground = New-Brush '#dff6ff' 1
+    [void]$hwStack.Children.Add($cpuText)
+    $gpuText = New-Object System.Windows.Controls.TextBlock
+    $gpuText.FontSize = 10
+    $gpuText.TextWrapping = [System.Windows.TextWrapping]::Wrap
+    $gpuText.Foreground = New-Brush '#dff6ff' 1
+    [void]$hwStack.Children.Add($gpuText)
+    $hwPanel.Child = $hwStack
+    [void]$stack.Children.Add($hwPanel)
+    $st.HwPanel = $hwPanel
+    $st.CpuText = $cpuText
+    $st.GpuText = $gpuText
     $st.FormBtn = $btnForm
     if ($st.Prefs.esports) { $btnForm.Visibility = [System.Windows.Visibility]::Collapsed }
 
@@ -643,9 +771,14 @@ function Open-Menu($st) {
 
     $btnClose = New-RoundButton '关闭菜单' '#eef0f7' '#2a2140' 28 10
     $btnClose.Tag = $st
-    $btnClose.add_MouseLeftButtonUp({ param($sender, $e) try { $s2 = $sender.Tag; if ($s2.MenuWin) { $s2.MenuWin.Close() }; $s2.MenuWin = $null; $e.Handled = $true } catch {} })
+    $btnClose.add_MouseLeftButtonUp({ param($sender, $e) try { $s2 = $sender.Tag; if ($s2.HwTimer) { $s2.HwTimer.Stop(); $s2.HwTimer = $null }; if ($s2.MenuWin) { $s2.MenuWin.Close() }; $s2.MenuWin = $null; $e.Handled = $true } catch {} })
     [void]$stack.Children.Add($btnClose)
 
+    $st.StateRow = $stateRow
+    $st.FormBtn = $btnForm
+    $st.EsportsBtn = $btnEsports
+    $st.ParticlesBtn = $btnParticles
+    Layout-StateRow $st
     $st.MenuButtons = @()
     foreach ($mb in @($btnForm, $btnEsports, $btnParticles, $btnBook, $btnSound, $btnMutterSet, $btnBg, $btnVoice, $btnMutter, $btnClose)) {
       try {
@@ -1370,6 +1503,10 @@ function Apply-Menu-Theme($st) {
       } catch {}
       if ($st.MenuTitle) { $st.MenuTitle.Text = [string]$st.Cfg.name + ' · ⚡ 电竞菜单' }
       if ($st.MenuGameHeader) { $st.MenuGameHeader.Text = '🐾  GAME ON ▶▶' }
+      if ($st.MenuAccentLine) { $st.MenuAccentLine.Visibility = [System.Windows.Visibility]::Visible; $st.MenuAccentLine.Background = New-Brush '#6ff7ff' 0.7 }
+      if ($st.MenuDecor) { $st.MenuDecor.Visibility = [System.Windows.Visibility]::Visible }
+      if ($st.HwPanel) { $st.HwPanel.Visibility = [System.Windows.Visibility]::Visible }
+      Start-HardwareTimer $st
       Set-MenuTextColor $st.MenuBorder '#e6f7ff'
       if ($st.MenuTitle) { $st.MenuTitle.Foreground = New-Brush $accent 1 }
       if ($st.MenuGameHeader) { $st.MenuGameHeader.Foreground = New-Brush '#6ff7ff' 1 }
@@ -1391,6 +1528,10 @@ function Apply-Menu-Theme($st) {
       $st.MenuBorder.Effect = $null
       if ($st.MenuTitle) { $st.MenuTitle.Text = [string]$st.Cfg.name + ' · 菜单' }
       if ($st.MenuGameHeader) { $st.MenuGameHeader.Text = '' }
+      if ($st.MenuAccentLine) { $st.MenuAccentLine.Visibility = [System.Windows.Visibility]::Collapsed }
+      if ($st.MenuDecor) { $st.MenuDecor.Visibility = [System.Windows.Visibility]::Collapsed }
+      if ($st.HwPanel) { $st.HwPanel.Visibility = [System.Windows.Visibility]::Collapsed }
+      if ($st.HwTimer) { $st.HwTimer.Stop(); $st.HwTimer = $null }
       Set-MenuTextColor $st.MenuBorder '#2a2140'
       if ($st.MenuTitle) { $st.MenuTitle.Foreground = New-Brush $accent 1 }
       Style-Menu-Buttons $st
