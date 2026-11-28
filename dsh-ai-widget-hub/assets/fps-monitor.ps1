@@ -12,6 +12,12 @@ public class FgWin {
 $pmPath = Join-Path $PSScriptRoot 'presentmon\PresentMon.exe'
 $curPid = $InitialPid
 $curApp = ''
+try {
+  if ($curPid -gt 0) {
+    $ip = Get-Process -Id $curPid -ErrorAction SilentlyContinue
+    if ($ip -and ($ip.ProcessName -match 'powershell|pwsh|dsh|deepseek')) { $curPid = 0 }
+  }
+} catch {}
 while (-not (Test-Path $StopFile)) {
   $fps = 0
   $app = ''

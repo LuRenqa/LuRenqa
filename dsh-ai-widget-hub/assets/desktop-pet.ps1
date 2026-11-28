@@ -468,6 +468,22 @@ function Update-PerfTexts($cpuText, $gpuText) {
   } catch {}
 }
 
+function Draw-PerfChartRange($canvas, $poly, $vals, [double]$minVal, [double]$maxVal) {
+  try {
+    $w = [double]$canvas.Width; $h = [double]$canvas.Height
+    if ($w -le 0) { $w = 420 }; if ($h -le 0) { $h = 80 }
+    $pts = New-Object System.Windows.Media.PointCollection
+    $n = $vals.Count
+    for ($i = 0; $i -lt $n; $i++) {
+      $x = 4 + ($w - 8) * $i / [math]::Max(1, ($n - 1))
+      $v = [math]::Max($minVal, [math]::Min($maxVal, [double]$vals[$i]))
+      $y = ($h - 6) - ($h - 12) * (($v - $minVal) / [math]::Max(0.5, ($maxVal - $minVal)))
+      $pts.Add((New-Object System.Windows.Point($x, $y)))
+    }
+    $poly.Points = $pts
+  } catch {}
+}
+
 function New-PerfCard([string]$title) {
   $b = New-Object System.Windows.Controls.Border
   $b.CornerRadius = New-Object System.Windows.CornerRadius(10)
@@ -785,7 +801,12 @@ function Open-Performance($st) {
           if ($ui.memChart) {
             [void]$ui.memChart.history.Add($mp)
             while ($ui.memChart.history.Count -gt 40) { $ui.memChart.history.RemoveAt(0) }
-            Draw-PerfChart $ui.memChart.canvas $ui.memChart.poly $ui.memChart.history 100
+            $mh = $ui.memChart.history
+            $mn = 100.0; $mx = 0.0
+            foreach ($vv in $mh) { if ([double]$vv -lt $mn) { $mn = [double]$vv }; if ([double]$vv -gt $mx) { $mx = [double]$vv } }
+            if (($mx - $mn) -lt 1.0) { $mn = $mn - 0.5; $mx = $mx + 0.5 }
+            else { $mn = $mn - 0.5; $mx = $mx + 0.5 }
+            Draw-PerfChartRange $ui.memChart.canvas $ui.memChart.poly $mh $mn $mx
           }
         } } catch {}
         $tag.title.Text = $tag.base
@@ -1021,17 +1042,25 @@ function Update-PerfCards($ui, $st) {
     }
   } catch {}
   try {
-    Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
-    $rates = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.CurrentRefreshRate })
-    $screens = @([System.Windows.Forms.Screen]::AllScreens)
+    $mons = @(Get-CimInstance Win32_DesktopMonitor -ErrorAction SilentlyContinue | Sort-Object PNPDeviceID)
+    $adapters = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -and $_.Name -notlike '*Microsoft Basic*' })
     $lines = @()
-    for ($si = 0; $si -lt $screens.Count; $si++) {
-      $b = $screens[$si].Bounds
-      $rate = if ($si -lt $rates.Count -and $rates[$si] -gt 0) { [string]$rates[$si] } else { '60' }
-      $primary = if ($screens[$si].Primary) { ' [主]' } else { '' }
-      $lines += ([string]($si + 1) + ': ' + [string]$b.Width + '×' + [string]$b.Height + $primary + '   FPS ' + $rate)
+    for ($si = 0; $si -lt $mons.Count; $si++) {
+      $w = [int]$mons[$si].ScreenWidth
+      $h = [int]$mons[$si].ScreenHeight
+      $rate = 60
+      $isPrimary = $false
+      for ($ai = 0; $ai -lt $adapters.Count; $ai++) {
+        if ([int]$adapters[$ai].CurrentHorizontalResolution -eq $w -and [int]$adapters[$ai].CurrentVerticalResolution -eq $h) {
+          if ([int]$adapters[$ai].CurrentRefreshRate -gt 0) { $rate = [int]$adapters[$ai].CurrentRefreshRate }
+          if ($ai -eq 0) { $isPrimary = $true }
+          break
+        }
+      }
+      $primary = if ($isPrimary) { ' [主]' } else { '' }
+      $lines += ([string]($si + 1) + ': ' + [string]$w + '×' + [string]$h + $primary + '   ' + [string]$rate + 'Hz')
     }
-    if ($ui.disp) { $ui.disp.Text = '共 ' + [string]$screens.Count + ' 台' + [char]10 + ($lines -join [char]10) }
+    if ($ui.disp) { $ui.disp.Text = '共 ' + [string]$mons.Count + ' 台' + [char]10 + ($lines -join [char]10) }
       if ($ui.gameFps -gt 0 -and $ui.dispAvgList) { for ($dj = 0; $dj -lt $ui.dispAvgList.Count; $dj++) { try { $ui.dispAvgList[$dj].Text = '显示器' + [string]($dj + 1) + ' 游戏 ' + [string]$ui.gameFps + ' FPS' } catch {} } }
   } catch {}
 }
