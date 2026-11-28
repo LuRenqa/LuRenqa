@@ -25,7 +25,8 @@
     "assets/mutter-lines.txt",
     "assets/wallpapers/*.png",
     "assets/esports/*.png",
-    "assets/lhm/*"
+    "assets/lhm/*",
+    "assets/presentmon/*"
   ],
   "dsh": {
     "bundle": {

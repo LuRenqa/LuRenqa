@@ -527,7 +527,7 @@ function New-PerfChartFor($parent) {
   [void]$parent.Children.Add($c)
   return @{ canvas = $c; poly = $p; history = New-Object System.Collections.ArrayList }
       dispPolys = $dispPolys; dispHistories = $dispHistories; dispAvgList = $dispAvgList; dispCanvas = $dispCanvas
-      gpuLoadCurrent = @(); gpuVolt = @(); gpuPower = @()
+      gpuLoadCurrent = @(); gpuVolt = @(); gpuPower = @(); memChart = $memChart; gameFps = 0
 }
 
 function Open-Performance($st) {
@@ -591,6 +591,7 @@ function Open-Performance($st) {
 
     $memCard = New-PerfCard '内存'
     $memText = Add-PerfLine $memCard '正在读取...' 18
+    $memChart = New-PerfChartFor $memCard.stack
     [void]$cards.Children.Add($memCard.border)
 
     $cpuCard = New-PerfCard 'CPU'
@@ -754,8 +755,14 @@ function Open-Performance($st) {
         while ($hist.Count -gt 40) { $hist.RemoveAt(0) }
         Draw-PerfChart $tag.canvas $tag.poly $hist 100
         if ($ui.cpuDetail) { $ui.cpuDetail.Text = '使用率 ' + [string]$load + '%   ·   温度 ' + [string]$ui.cpuTemp }
-        try { if ($script:PerfMemCounter -and $ui.mem) { $mp = [math]::Round([double]$script:PerfMemCounter.NextValue(), 1); $ui.mem.Text = '内存使用率 ' + [string]$mp + '%' } } catch {}
-        $tag.title.Text = $tag.base + '   FPS ' + [string]$fpsNow
+        try { if ($script:PerfMemCounter -and $ui.mem) { $mp = [math]::Round([double]$script:PerfMemCounter.NextValue(), 1); $ui.mem.Text = '内存使用率 ' + [string]$mp + '%'
+          if ($ui.memChart) {
+            [void]$ui.memChart.history.Add($mp)
+            while ($ui.memChart.history.Count -gt 40) { $ui.memChart.history.RemoveAt(0) }
+            Draw-PerfChart $ui.memChart.canvas $ui.memChart.poly $ui.memChart.history 100
+          }
+        } } catch {}
+        $tag.title.Text = $tag.base
         $script:PerfFrames = 0
       } catch {}
     })
@@ -905,8 +912,35 @@ function Update-LhmTemps($st) {
   return $res
 }
 
+function Get-GameFps() {
+  try {
+    $proc = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -match 'Minecraft' } | Select-Object -First 1
+    if (-not $proc) { return 0 }
+    $exe = Join-Path $PSScriptRoot 'presentmon\PresentMon.exe'
+    if (-not (Test-Path $exe)) { return 0 }
+    $lines = @(& $exe --process_id $proc.Id --timed 1 --output_stdout --v1_metrics --no_console_stats 2>$null)
+    if ($lines.Count -lt 2) { return 0 }
+    $hdr = [string]$lines[0]
+    $cols = $hdr.Split(',')
+    $idx = -1
+    for ($i = 0; $i -lt $cols.Count; $i++) { if ($cols[$i].Trim() -eq 'msBetweenPresents') { $idx = $i; break } }
+    if ($idx -lt 0) { return 0 }
+    $sum = 0.0; $n = 0
+    for ($i = 1; $i -lt $lines.Count; $i++) {
+      $p = ([string]$lines[$i]).Split(',')
+      if ($p.Count -gt $idx) {
+        $v = 0.0
+        if ([double]::TryParse($p[$idx], [ref]$v) -and $v -gt 0) { $sum += $v; $n++ }
+      }
+    }
+    if ($n -gt 0) { return [math]::Round(1000 / ($sum / $n), 0) }
+  } catch {}
+  return 0
+}
+
 function Update-PerfCards($ui, $st) {
   $temps = Update-LhmTemps $st
+  $ui.gameFps = Get-GameFps
   $cpuTempText = if ($temps.cpu -gt 0) { [string]$temps.cpu + '°C' } else { '—' }
   $ui.cpuTemp = $cpuTempText
   try {
@@ -961,6 +995,7 @@ function Update-PerfCards($ui, $st) {
       $lines += ([string]($si + 1) + ': ' + [string]$b.Width + '×' + [string]$b.Height + $primary + '   FPS ' + $rate)
     }
     if ($ui.disp) { $ui.disp.Text = '共 ' + [string]$screens.Count + ' 台' + [char]10 + ($lines -join [char]10) }
+      if ($ui.gameFps -gt 0 -and $ui.dispAvgList) { for ($dj = 0; $dj -lt $ui.dispAvgList.Count; $dj++) { try { $ui.dispAvgList[$dj].Text = '显示器' + [string]($dj + 1) + ' 游戏 ' + [string]$ui.gameFps + ' FPS' } catch {} } }
   } catch {}
 }
 
