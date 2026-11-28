@@ -851,7 +851,7 @@ function Initialize-Lhm($st) {
 }
 
 function Update-LhmTemps($st) {
-  $res = @{ cpu = -1; gpus = @(); loads = @(); volts = @(); powers = @() }
+  $res = @{ cpu = -1; gpus = @(); loads = @(); volts = @(); powers = @(); mems = @() }
   try {
     Initialize-Lhm $st
     if (-not $st.Lhm) { return $res }
@@ -860,6 +860,7 @@ function Update-LhmTemps($st) {
     $gpuL = @()
     $gpuV = @()
     $gpuP = @()
+    $gpuM = @()
     foreach ($hw in $st.Lhm.Hardware) {
       try { $hw.Update() } catch {}
       $ht = [string]$hw.HardwareType
@@ -870,7 +871,7 @@ function Update-LhmTemps($st) {
           } catch {}
         }
       } elseif ($ht -like '*Gpu*') {
-        $tv = 0; $lv = -1; $vv = -1; $pv = -1
+        $tv = 0; $lv = -1; $vv = -1; $pv = -1; $mv = 0
         foreach ($sen in $hw.Sensors) {
           try {
             $stype = [string]$sen.SensorType
@@ -881,12 +882,14 @@ function Update-LhmTemps($st) {
             elseif ($stype -eq 'Load' -and $nm -eq 'GPU Core') { $lv = $val }
             elseif ($stype -eq 'Voltage' -and $nm -eq 'GPU Core') { $vv = $val }
             elseif ($stype -eq 'Power' -and $nm -like 'GPU Package*') { $pv = $val }
+            elseif ($stype -eq 'SmallData' -and $nm -eq 'GPU Memory Total') { $mv = $val }
           } catch {}
         }
         $gpuT += $tv
         $gpuL += $lv
         $gpuV += $vv
         $gpuP += $pv
+        $gpuM += $mv
       }
     }
     if ($cpuVals.Count -gt 0) {
@@ -897,6 +900,7 @@ function Update-LhmTemps($st) {
     $res.loads = @($gpuL | Where-Object { $_ -ge 0 })
     $res.volts = @($gpuV | Where-Object { $_ -gt 0 })
     $res.powers = @($gpuP | Where-Object { $_ -ge 0 })
+    $res.mems = @($gpuM | Where-Object { $_ -gt 0 })
   } catch {}
   return $res
 }
@@ -934,7 +938,11 @@ function Update-PerfCards($ui, $st) {
     for ($i = 0; $i -lt $ui.gpus.Count; $i++) {
       if ($i -ge $gpus.Count) { continue }
       $g = $gpus[$i]
-      $vram = try { [math]::Round([double]$g.AdapterRAM / 1GB, 1) } catch { 0 }
+      $vram = 0
+      try {
+        if ($i -lt $temps.mems.Count -and $temps.mems[$i] -gt 0) { $vram = [math]::Round([double]$temps.mems[$i] / 1024, 1) }
+        else { $vram = [math]::Round([double]$g.AdapterRAM / 1GB, 1) }
+      } catch { $vram = 0 }
       $ui.gpus[$i].name.Text = ([string]$g.Name).Trim()
       $ui.gpus[$i].info = '显存 ' + [string]$vram + 'GB   驱动 ' + [string]$g.DriverVersion + '   ' + [string]$g.CurrentHorizontalResolution + '×' + [string]$g.CurrentVerticalResolution
       $ui.gpus[$i].detail.Text = [string]$ui.gpus[$i].info + ' · 温度 ' + $(if ($i -lt $temps.gpus.Count) { [string]$temps.gpus[$i] + '°C' } else { '—' }) + '   占用 ' + $(if ($i -lt $temps.loads.Count) { [string][math]::Round([double]$temps.loads[$i]) + '%' } else { $gpuUtil }) + '   电压 ' + $(if ($i -lt $temps.volts.Count) { [string][math]::Round([double]$temps.volts[$i], 2) + 'V' } else { '—' }) + '   功耗 ' + $(if ($i -lt $temps.powers.Count) { [string][math]::Round([double]$temps.powers[$i]) + 'W' } else { '—' })
