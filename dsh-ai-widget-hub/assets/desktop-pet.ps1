@@ -668,6 +668,7 @@ function Open-Performance($st) {
     $netText = Add-PerfLine $netCard '↑ 0 KB/s    ↓ 0 KB/s' 15
     $netRxChart = New-PerfChartFor $netCard.stack
     $netTxChart = New-PerfChartFor $netCard.stack
+    try { $netTxChart.poly.Stroke = New-Brush '#ff9f43' 1 } catch {}
     [void]$cards.Children.Add($netCard.border)
 
     $powCard = New-PerfCard '功耗'
@@ -778,7 +779,7 @@ function Open-Performance($st) {
         for ($di = 0; $di -lt $ui.dispHistories.Count; $di++) {
           try {
             $h = $ui.dispHistories[$di]
-            [void]$h.Add($fpsNow)
+            [void]$h.Add($plotFps)
             while ($h.Count -gt 40) { $h.RemoveAt(0) }
             Draw-PerfChart $ui.dispCanvas $ui.dispPolys[$di] $h 144
             foreach ($vv in $h) { $sumAll += [double]$vv; $cntAll++ }
