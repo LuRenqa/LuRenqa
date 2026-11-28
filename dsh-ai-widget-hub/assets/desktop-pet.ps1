@@ -774,24 +774,23 @@ function Open-Performance($st) {
           } catch {}
         }
         try {
-          $stats = @(Get-NetAdapterStatistics -ErrorAction SilentlyContinue)
-          if ($stats.Count -gt 0) {
-            $rx = ($stats | Measure-Object -Property ReceivedBytes -Sum).Sum
-            $tx = ($stats | Measure-Object -Property SentBytes -Sum).Sum
-            $now = [DateTime]::Now
-            if ($ui.netLastRx -ge 0) {
-              $sec = [math]::Max(0.2, ($now - $ui.netLastTick).TotalSeconds)
-              $rxRate = [math]::Max(0, ($rx - $ui.netLastRx) / $sec)
-              $txRate = [math]::Max(0, ($tx - $ui.netLastTx) / $sec)
-              $ui.netText.Text = '↑ ' + [string]([math]::Round($txRate / 1KB, 1)) + ' KB/s    ↓ ' + [string]([math]::Round($rxRate / 1KB, 1)) + ' KB/s'
-              [void]$ui.netRx.history.Add($rxRate); while ($ui.netRx.history.Count -gt 40) { $ui.netRx.history.RemoveAt(0) }
-              [void]$ui.netTx.history.Add($txRate); while ($ui.netTx.history.Count -gt 40) { $ui.netTx.history.RemoveAt(0) }
-              Draw-PerfChart $ui.netRx.canvas $ui.netRx.poly $ui.netRx.history 10485760
-              Draw-PerfChart $ui.netTx.canvas $ui.netTx.poly $ui.netTx.history 10485760
-            }
-            $ui.netLastRx = $rx; $ui.netLastTx = $tx; $ui.netLastTick = $now
+          $rx = 0.0; $tx = 0.0
+          foreach ($ni in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+            try { $st = $ni.GetIPStatistics(); $rx += [double]$st.BytesReceived; $tx += [double]$st.BytesSent } catch {}
           }
-        } catch {}
+          $now = [DateTime]::Now
+          if ($ui.netLastRx -ge 0) {
+            $sec = [math]::Max(0.2, ($now - $ui.netLastTick).TotalSeconds)
+            $rxRate = [math]::Max(0, ($rx - $ui.netLastRx) / $sec)
+            $txRate = [math]::Max(0, ($tx - $ui.netLastTx) / $sec)
+            $ui.netText.Text = '↑ ' + [string]([math]::Round($txRate / 1KB, 1)) + ' KB/s    ↓ ' + [string]([math]::Round($rxRate / 1KB, 1)) + ' KB/s'
+            [void]$ui.netRx.history.Add($rxRate); while ($ui.netRx.history.Count -gt 40) { $ui.netRx.history.RemoveAt(0) }
+            [void]$ui.netTx.history.Add($txRate); while ($ui.netTx.history.Count -gt 40) { $ui.netTx.history.RemoveAt(0) }
+            Draw-PerfChart $ui.netRx.canvas $ui.netRx.poly $ui.netRx.history 10485760
+            Draw-PerfChart $ui.netTx.canvas $ui.netTx.poly $ui.netTx.history 10485760
+          }
+          $ui.netLastRx = $rx; $ui.netLastTx = $tx; $ui.netLastTick = $now
+        } catch { try { $ui.netText.Text = '↑ 0 KB/s    ↓ 0 KB/s' } catch {} }
         $hist = $ui.history
         [void]$hist.Add($load)
         while ($hist.Count -gt 40) { $hist.RemoveAt(0) }
