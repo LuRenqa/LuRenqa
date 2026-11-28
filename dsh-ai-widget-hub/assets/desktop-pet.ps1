@@ -1069,6 +1069,7 @@ function Update-PerfCards($ui, $st) {
       }
       $primary = if ($isPrimary) { ' [主]' } else { '' }
       $lines += ([string]($si + 1) + ': ' + [string]$w + '×' + [string]$h + $primary + '   ' + [string]$rate + 'Hz')
+      if ($ui.dispAvgList -and $ui.dispAvgList.Count -gt $si) { try { $ui.dispAvgList[$si].Text = '显示器' + [string]($si + 1) + ' 刷新率 ' + [string]$rate + 'Hz' } catch {} }
     }
     if ($ui.disp) { $ui.disp.Text = '共 ' + [string]$mons.Count + ' 台' + [char]10 + ($lines -join [char]10) }
       if ($ui.gameFps -gt 0 -and $ui.dispAvgList) { for ($dj = 0; $dj -lt $ui.dispAvgList.Count; $dj++) { try { $ui.dispAvgList[$dj].Text = '显示器' + [string]($dj + 1) + ' 游戏 ' + [string]$ui.gameFps + ' FPS' } catch {} } }
