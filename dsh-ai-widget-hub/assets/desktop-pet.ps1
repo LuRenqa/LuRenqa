@@ -892,11 +892,12 @@ function Open-Performance($st) {
     try {
       $fpsFile = Join-Path $env:TEMP 'dsh-ai-hub-fps.txt'
       $fpsStop = Join-Path $env:TEMP 'dsh-ai-hub-fps.stop'
-      Remove-Item $fpsStop -Force -ErrorAction SilentlyContinue
-      $needStart = $true
-      if (Test-Path $fpsFile) { try { if (((Get-Date) - (Get-Item $fpsFile).LastWriteTime).TotalSeconds -lt 15) { $needStart = $false } } catch {} }
-      if ($needStart) {
-        Start-Process powershell.exe -Verb RunAs -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $PSScriptRoot 'fps-monitor.ps1'),'-OutFile',$fpsFile,'-StopFile',$fpsStop,'-InitialPid',0,'-ParentPid',$PID) -WindowStyle Hidden
+      if (-not $script:FpsMonitorStarted) {
+        try { Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*fps-monitor.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } } catch {}
+        Remove-Item $fpsFile -Force -ErrorAction SilentlyContinue
+        Remove-Item $fpsStop -Force -ErrorAction SilentlyContinue
+        Start-Process powershell.exe -Verb RunAs -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $PSScriptRoot 'fps-monitor.ps1'),'-OutFile',$fpsFile,'-StopFile',$fpsStop,'-InitialPid',0,'-ParentPid',$PID)
+        $script:FpsMonitorStarted = $true
       }
       $timer.Tag.fpsFile = $fpsFile
     } catch {}
