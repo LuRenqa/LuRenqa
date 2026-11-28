@@ -526,6 +526,8 @@ function New-PerfChartFor($parent) {
   [void]$c.Children.Add($p)
   [void]$parent.Children.Add($c)
   return @{ canvas = $c; poly = $p; history = New-Object System.Collections.ArrayList }
+      dispPolys = $dispPolys; dispHistories = $dispHistories; dispAvg = $dispAvg; dispCanvas = $dispCanvas
+      gpuUtilValue = 0
 }
 
 function Open-Performance($st) {
@@ -581,7 +583,7 @@ function Open-Performance($st) {
     [void]$root.Children.Add($titleBar)
 
     $scroll = New-Object System.Windows.Controls.ScrollViewer
-    $scroll.VerticalScrollBarVisibility = [System.Windows.Controls.ScrollBarVisibility]::Auto
+    $scroll.VerticalScrollBarVisibility = [System.Windows.Controls.ScrollBarVisibility]::Hidden
     [System.Windows.Controls.Grid]::SetRow($scroll, 1)
     [void]$root.Children.Add($scroll)
     $cards = New-Object System.Windows.Controls.StackPanel
@@ -657,6 +659,8 @@ function Open-Performance($st) {
       mem = $memText; cpuName = $cpuName; cpuDetail = $cpuDetail
       gpus = $gpuCards; disp = $dispText
       history = New-Object System.Collections.ArrayList
+      dispPolys = $dispPolys; dispHistories = $dispHistories; dispAvg = $dispAvg; dispCanvas = $dispCanvas
+      gpuUtilValue = 0
     }
     $script:PerfFrames = 0
     $renderHandler = [System.EventHandler]{ param($s, $e) try { $script:PerfFrames += 1 } catch {} }
@@ -685,6 +689,28 @@ function Open-Performance($st) {
         $load = 0
         try { $load = [math]::Round([double]$script:PerfCpuCounter.NextValue(), 0) } catch {}
         $ui = $tag.ui
+        $fpsNow = [int]$script:PerfFrames
+        $script:PerfFrames = 0
+        for ($gi = 0; $gi -lt $ui.gpus.Count; $gi++) {
+          try {
+            $gv = [double]$ui.gpuUtilValue
+            $gch = $ui.gpus[$gi].chart
+            [void]$gch.history.Add($gv)
+            while ($gch.history.Count -gt 40) { $gch.history.RemoveAt(0) }
+            Draw-PerfChart $gch.canvas $gch.poly $gch.history 100
+          } catch {}
+        }
+        $sumAll = 0; $cntAll = 0
+        for ($di = 0; $di -lt $ui.dispHistories.Count; $di++) {
+          try {
+            $h = $ui.dispHistories[$di]
+            [void]$h.Add($fpsNow)
+            while ($h.Count -gt 40) { $h.RemoveAt(0) }
+            Draw-PerfChart $ui.dispCanvas $ui.dispPolys[$di] $h 144
+            foreach ($vv in $h) { $sumAll += [double]$vv; $cntAll++ }
+          } catch {}
+        }
+        if ($cntAll -gt 0 -and $ui.dispAvg) { $ui.dispAvg.Text = '平均帧率 ' + [string]([math]::Round($sumAll / $cntAll, 0)) + ' FPS（每台显示器一条曲线）' }
         $hist = $ui.history
         [void]$hist.Add($load)
         while ($hist.Count -gt 40) { $hist.RemoveAt(0) }
@@ -858,6 +884,7 @@ function Update-PerfCards($ui, $st) {
       $vram = try { [math]::Round([double]$g.AdapterRAM / 1GB, 1) } catch { 0 }
       $ui.gpus[$i].name.Text = ([string]$g.Name).Trim()
       $ui.gpus[$i].detail.Text = '显存 ' + [string]$vram + 'GB   驱动 ' + [string]$g.DriverVersion + '   ' + [string]$g.CurrentHorizontalResolution + '×' + [string]$g.CurrentVerticalResolution + '   ·   温度 ' + $(if ($i -lt $temps.gpus.Count) { [string]$temps.gpus[$i] + '°C' } else { '—' }) + '   占用 ' + $gpuUtil
+    $ui.gpuUtilValue = [double]([string]$gpuUtil.TrimEnd('%'))
     }
   } catch {}
   try {
