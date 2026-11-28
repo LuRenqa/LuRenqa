@@ -65,6 +65,7 @@
     冷却内该挂件忽略新点击；计时变量在各自 script 内，互不影响。
 18. **v0.2.13**：Client 面板按 `widgets.enabled === true` 统计数量，`enabledCount >= 4` 时在 header 渲染
     `.dshaihub-memwarn` 警告条（「开启过多AI娘可能引起卡顿，请合理规划内存。」）。
+54. **v0.6.5**：① 菜单主题真正调用；② 菜单 Grid + 扫光层 + 按钮遍历重着色；③ 渐变 stop 修正；④ 测试 hook 移除。
 53. **v0.6.4**：① 抠图 v5（深色头发包围的纯白小洞清理）；② Apply-Menu-Theme 霓虹电竞主题（渐变/发光/按钮重着色/GAME ON）；
     ③ 扫光线改渐变发光。
 52. **v0.6.3**：① 抠图 v3（alpha 收边+去白边+羽化）；② ring 居中；③ esports-on/off 粒子；

@@ -401,7 +401,15 @@ function Open-Menu($st) {
     $border.Padding = New-Object System.Windows.Thickness(12)
     $stack = New-Object System.Windows.Controls.StackPanel
     $border.Child = $stack
-    $win.Content = $border
+    $menuGrid = New-Object System.Windows.Controls.Grid
+    [void]$menuGrid.Children.Add($border)
+    $sweepCanvas = New-Object System.Windows.Controls.Canvas
+    $sweepCanvas.IsHitTestVisible = $false
+    [void]$menuGrid.Children.Add($sweepCanvas)
+    $win.Content = $menuGrid
+    $st.MenuBorder = $border
+    $st.MenuStack = $stack
+    $st.MenuSweep = $sweepCanvas
 
     $gameHeader = New-Object System.Windows.Controls.TextBlock
     $gameHeader.Text = ''
@@ -1304,12 +1312,43 @@ function New-Menu-EsportsBrush() {
     $lg = New-Object System.Windows.Media.LinearGradientBrush
     $lg.StartPoint = New-Object System.Windows.Point(0, 0)
     $lg.EndPoint = New-Object System.Windows.Point(1, 1)
-    $lg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.ColorConverter]::ConvertFromString('#070b22'), 0)))
-    $lg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.ColorConverter]::ConvertFromString('#141c4a'), 0.55)))
-    $lg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.ColorConverter]::ConvertFromString('#2a1450'), 1)))
+    foreach ($spec in @(@('#070b22', 0.0), @('#141c4a', 0.55), @('#2a1450', 1.0))) {
+      $sg = New-Object System.Windows.Media.GradientStop
+      $sg.Color = [System.Windows.Media.ColorConverter]::ConvertFromString([string]$spec[0])
+      $sg.Offset = [double]$spec[1]
+      $lg.GradientStops.Add($sg)
+    }
     $lg.Opacity = 0.98
     return $lg
   } catch { return (New-Brush '#111527' 0.98) }
+}
+
+function Style-Menu-Buttons($st) {
+  try {
+    if (-not $st.MenuStack) { return }
+    $es = ($st.Prefs.esports -eq $true)
+    foreach ($ch in $st.MenuStack.Children) {
+      $targets = @()
+      if ($ch -is [System.Windows.Controls.Border]) { $targets += $ch }
+      elseif ($ch -is [System.Windows.Controls.Panel]) {
+        foreach ($c2 in $ch.Children) { if ($c2 -is [System.Windows.Controls.Border]) { $targets += $c2 } }
+      }
+      foreach ($b in $targets) {
+        if ($b -eq $st.MenuBorder) { continue }
+        if ($es) {
+          $b.Background = New-Brush '#1b2456' 0.92
+          $b.BorderBrush = New-Brush '#6ff7ff' 0.85
+          $b.BorderThickness = New-Object System.Windows.Thickness(1.2)
+          if ($b.Child -is [System.Windows.Controls.TextBlock]) { $b.Child.Foreground = New-Brush '#e6f7ff' 1 }
+        } else {
+          $b.Background = New-Brush '#eef0f7' 1
+          $b.BorderBrush = $null
+          $b.BorderThickness = New-Object System.Windows.Thickness(0)
+          if ($b.Child -is [System.Windows.Controls.TextBlock]) { $b.Child.Foreground = New-Brush '#2a2140' 1 }
+        }
+      }
+    }
+  } catch {}
 }
 
 function Apply-Menu-Theme($st) {
@@ -1334,6 +1373,7 @@ function Apply-Menu-Theme($st) {
       Set-MenuTextColor $st.MenuBorder '#e6f7ff'
       if ($st.MenuTitle) { $st.MenuTitle.Foreground = New-Brush $accent 1 }
       if ($st.MenuGameHeader) { $st.MenuGameHeader.Foreground = New-Brush '#6ff7ff' 1 }
+      Style-Menu-Buttons $st
       if ($st.MenuButtons) {
         foreach ($mb in $st.MenuButtons) {
           try {
@@ -1353,6 +1393,7 @@ function Apply-Menu-Theme($st) {
       if ($st.MenuGameHeader) { $st.MenuGameHeader.Text = '' }
       Set-MenuTextColor $st.MenuBorder '#2a2140'
       if ($st.MenuTitle) { $st.MenuTitle.Foreground = New-Brush $accent 1 }
+      Style-Menu-Buttons $st
       if ($st.MenuButtons) {
         foreach ($mb in $st.MenuButtons) {
           try {
