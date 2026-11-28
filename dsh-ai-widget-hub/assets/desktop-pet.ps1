@@ -661,6 +661,11 @@ function Open-Performance($st) {
       $da = Add-PerfLine $dispCard ('显示器' + [string]($dj + 1) + ' 平均 ' + $ir + ' FPS') 13
       $dispAvgList += $da
     }
+    try {
+      for ($di = 1; $di -lt $dispPolys.Count; $di++) { $dispPolys[$di].Visibility = [System.Windows.Visibility]::Collapsed }
+      if ($dispPolys.Count -gt 0) { $dispPolys = @($dispPolys[0]); $dispHistories = @($dispHistories[0]) }
+      if ($dispAvgList.Count -gt 0) { $dispAvgList[0].Text = '当前界面：— 帧'; for ($di = 1; $di -lt $dispAvgList.Count; $di++) { $dispAvgList[$di].Visibility = [System.Windows.Visibility]::Collapsed }; $dispAvgList = @($dispAvgList[0]) }
+    } catch {}
     [void]$dispCard.stack.Children.Add($dispCanvas)
     [void]$cards.Children.Add($dispCard.border)
 
@@ -774,11 +779,11 @@ function Open-Performance($st) {
         } catch {}
         $fpsNow = [int]$script:PerfFrames
         $script:PerfFrames = 0
-        $plotFps = if ($ui.gameFps -gt 0) { [int]$ui.gameFps } else { $fpsNow }
+        $plotFps = $fpsNow
         if ($ui.gameFps -le 0 -and $ui.dispAvgList) {
-          for ($dj = 0; $dj -lt $ui.dispAvgList.Count; $dj++) { try { $ui.dispAvgList[$dj].Text = '显示器' + [string]($dj + 1) + ' 当前 ' + [string]$fpsNow + ' FPS' } catch {} }
+          for ($dj = 0; $dj -lt $ui.dispAvgList.Count; $dj++) { try { $ui.dispAvgList[0].Text = '当前界面：' + [string]$fpsNow + ' 帧' } catch {} }
         }
-        if ($ui.gameFps -gt 0 -and $ui.dispAvgList) { for ($dj = 0; $dj -lt $ui.dispAvgList.Count; $dj++) { try { $ui.dispAvgList[$dj].Text = '显示器' + [string]($dj + 1) + ' 游戏 ' + [string]$ui.gameFps + ' FPS' } catch {} } }
+        if ($ui.gameFps -gt 0 -and $ui.dispAvgList) { for ($dj = 0; $dj -lt $ui.dispAvgList.Count; $dj++) { try { $ui.dispAvgList[0].Text = '当前界面：' + [string]$fpsNow + ' 帧' } catch {} } }
         $script:PerfFrames = 0
         for ($gi = 0; $gi -lt $ui.gpus.Count; $gi++) {
           try {
@@ -804,7 +809,7 @@ function Open-Performance($st) {
             $hh = $ui.dispHistories[$di]
             if ($hh.Count -gt 0 -and $ui.dispAvgList.Count -gt $di) {
               $ss = 0; foreach ($vv in $hh) { $ss += [double]$vv }
-              $ui.dispAvgList[$di].Text = '显示器' + [string]($di + 1) + ' 平均 ' + [string]([math]::Round($ss / $hh.Count, 0)) + ' FPS'
+              $ui.dispAvgList[0].Text = '当前界面：' + [string]$fpsNow + ' 帧'
             }
           } catch {}
         }
@@ -868,7 +873,7 @@ function Open-Performance($st) {
       param($sender, $e)
       try {
         $tg = $sender.Tag; $win = $tg.win; $drag = $tg.drag
-        \$p = $e.GetPosition($sender)
+        $p = $sender.PointToScreen($e.GetPosition($sender))
         $drag.on = $true; $drag.sx = $p.X; $drag.sy = $p.Y; $drag.wx = $win.Left; $drag.wy = $win.Top
         [void]$sender.CaptureMouse(); $e.Handled = $true
       } catch {}
@@ -878,8 +883,10 @@ function Open-Performance($st) {
       try {
         $tg = $sender.Tag; $win = $tg.win; $drag = $tg.drag
         if (-not $drag.on) { return }
-        \$p = $e.GetPosition($sender)
-        $dx = $p.X - $drag.sx; $dy = $p.Y - $drag.sy
+        $p = $sender.PointToScreen($e.GetPosition($sender))
+        $dxPx = $p.X - $drag.sx; $dyPx = $p.Y - $drag.sy
+        $dpi = [System.Windows.Media.VisualTreeHelper]::GetDpi($win)
+        $dx = $dxPx / $dpi.DpiScaleX; $dy = $dyPx / $dpi.DpiScaleY
         $wa = [System.Windows.SystemParameters]::WorkArea
         $nl = $drag.wx + $dx; $nt = $drag.wy + $dy
         if ($nl -lt $wa.Left) { $nl = $wa.Left }
@@ -2589,7 +2596,7 @@ function New-Pet($cfg) {
     try {
       $s2 = $sender.Tag
       if ($s2.InfoBorder -and (Test-InsideElement $e.OriginalSource $s2.InfoBorder)) { return }
-      \$p = $e.GetPosition($sender)
+      $p = $sender.PointToScreen($e.GetPosition($sender))
       if ($s2.InfoBorder.Visibility -ne [System.Windows.Visibility]::Visible) {
         $s2.JustShowedInfo = $true
         Show-Info $s2 8
@@ -2607,7 +2614,7 @@ function New-Pet($cfg) {
     try {
       $s2 = $sender.Tag
       if (-not $s2.Drag) { return }
-      \$p = $e.GetPosition($sender)
+      $p = $sender.PointToScreen($e.GetPosition($sender))
       $dx = ($p.X - $s2.Drag.sx)
       $dy = ($p.Y - $s2.Drag.sy)
       try {
