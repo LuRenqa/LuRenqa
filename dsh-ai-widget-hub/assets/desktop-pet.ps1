@@ -768,7 +768,7 @@ function Open-Performance($st) {
           $fgPid = 0; $hw = [HubFgWin]::GetForegroundWindow(); [void][HubFgWin]::GetWindowThreadProcessId($hw, [ref]$fgPid)
           $fgName = ''; if ($fgPid -gt 0) { $fgName = [string](Get-Process -Id $fgPid -ErrorAction SilentlyContinue).ProcessName }
           if ($fgName -match 'DeepSeek|dsh') { $ui.gameFps = 0 }
-          else { $rtssFps = [HubRtss]::GetFps(); if ($rtssFps -gt 0) { $ui.gameFps = $rtssFps } }
+          else { $rtssFps = [HubRtss]::GetFps($fgPid); if ($rtssFps -gt 0) { $ui.gameFps = $rtssFps } }
         } catch {}
         $fpsNow = [int]$script:PerfFrames
         $script:PerfFrames = 0
@@ -2455,7 +2455,7 @@ public class HubRtss {
   [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr MapViewOfFile(IntPtr h, uint access, uint offHigh, uint offLow, UIntPtr bytes);
   [DllImport("kernel32.dll")] static extern bool UnmapViewOfFile(IntPtr p);
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
-  public static int GetFps() {
+  public static int GetFps(int targetPid) {
     IntPtr h = OpenFileMapping(0x0004, false, "RTSSSharedMemoryV2");
     if (h == IntPtr.Zero) return 0;
     IntPtr p = MapViewOfFile(h, 0x0004, 0, 0, UIntPtr.Zero);
