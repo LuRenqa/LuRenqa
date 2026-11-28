@@ -883,7 +883,7 @@ function Update-PerfCards($ui, $st) {
       $g = $gpus[$i]
       $vram = try { [math]::Round([double]$g.AdapterRAM / 1GB, 1) } catch { 0 }
       $ui.gpus[$i].name.Text = ([string]$g.Name).Trim()
-      $ui.gpus[$i].detail.Text = '显存 ' + [string]$vram + 'GB   驱动 ' + [string]$g.DriverVersion + '   ' + [string]$g.CurrentHorizontalResolution + '×' + [string]$g.CurrentVerticalResolution + '   ·   温度 ' + $(if ($i -lt $temps.gpus.Count) { [string]$temps.gpus[$i] + '°C' } else { '—' }) + '   占用 ' + $gpuUtil
+      $ui.gpus[$i].detail.Text = '显存 ' + [string]$vram + 'GB   驱动 ' + [string]$g.DriverVersion + '   ' + [string]$g.CurrentHorizontalResolution + '×' + [string]$g.CurrentVerticalResolution + '   ·   温度 ' + $(if ($i -lt $temps.gpus.Count) { [string]$temps.gpus[$i] + '°C' } else { '—' }) + '   占用 ' + $(if ($i -lt $temps.loads.Count) { [string][math]::Round([double]$temps.loads[$i]) + '%' } else { $gpuUtil })
     try { $ui.gpuUtilValue = [double]([string]$gpuUtil -replace '%','') } catch { $ui.gpuUtilValue = 0 }
     }
   } catch {}
