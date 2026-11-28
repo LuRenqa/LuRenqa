@@ -26,7 +26,8 @@
     "assets/wallpapers/*.png",
     "assets/esports/*.png",
     "assets/lhm/*",
-    "assets/presentmon/*"
+    "assets/presentmon/*",
+    "assets/fps-monitor.ps1"
   ],
   "dsh": {
     "bundle": {

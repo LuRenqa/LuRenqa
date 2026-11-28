@@ -1,0 +1,46 @@
+param([string]$OutFile, [string]$StopFile)
+try {
+  Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class FgWin {
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+}
+"@
+} catch {}
+$pmPath = Join-Path $PSScriptRoot 'presentmon\PresentMon.exe'
+while (-not (Test-Path $StopFile)) {
+  $fps = 0
+  $app = ''
+  try {
+    $hwnd = [FgWin]::GetForegroundWindow()
+    $fgPid = 0
+    [void][FgWin]::GetWindowThreadProcessId($hwnd, [ref]$fgPid)
+    if ($fgPid -gt 0) {
+      $proc = Get-Process -Id $fgPid -ErrorAction Stop
+      $app = [string]$proc.ProcessName
+      if (-not ($app -match 'powershell|pwsh|dsh|deepseek')) {
+        $lines = @(& $pmPath --process_id $fgPid --timed 1 --output_stdout --v1_metrics --no_console_stats 2>$null)
+        if ($lines.Count -gt 2) {
+          $cols = ([string]$lines[0]).Split(',')
+          $idx = -1
+          for ($i = 0; $i -lt $cols.Count; $i++) { if ($cols[$i].Trim() -eq 'msBetweenPresents') { $idx = $i; break } }
+          if ($idx -ge 0) {
+            $sum = 0.0; $n = 0
+            for ($i = 1; $i -lt $lines.Count; $i++) {
+              $p = ([string]$lines[$i]).Split(',')
+              if ($p.Count -gt $idx) {
+                $v = 0.0
+                if ([double]::TryParse($p[$idx], [ref]$v) -and $v -gt 0) { $sum += $v; $n++ }
+              }
+            }
+            if ($n -gt 0) { $fps = [math]::Round(1000 / ($sum / $n), 0) }
+          }
+        }
+      }
+    }
+  } catch {}
+  try { Set-Content -LiteralPath $OutFile -Value ("$fps|$app") -Encoding UTF8 } catch {}
+  Start-Sleep -Milliseconds 700
+}

@@ -772,6 +772,8 @@ function Open-Performance($st) {
       param($sender, $e)
       try { [System.Windows.Media.CompositionTarget]::remove_Rendering($sender.Tag.render) } catch {}
       try { $sender.Tag.timer.Stop() } catch {}
+      try { Set-Content -LiteralPath $sender.Tag.fpsStop -Value 'stop' -Encoding ASCII } catch {}
+      try { Stop-Process -Id $sender.Tag.monitor.Id -Force -ErrorAction SilentlyContinue } catch {}
       try { $script:PerfCpuCounter.Dispose() } catch {}
       try { $script:PerfMemCounter.Dispose() } catch {}
     })
