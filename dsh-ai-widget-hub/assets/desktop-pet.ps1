@@ -666,6 +666,9 @@ function Open-Performance($st) {
       if ($dispPolys.Count -gt 0) { $dispPolys = @($dispPolys[0]); $dispHistories = @($dispHistories[0]) }
       if ($dispAvgList.Count -gt 0) { $dispAvgList[0].Text = '当前界面：— 帧'; for ($di = 1; $di -lt $dispAvgList.Count; $di++) { $dispAvgList[$di].Visibility = [System.Windows.Visibility]::Collapsed }; $dispAvgList = @($dispAvgList[0]) }
     } catch {}
+    try { $dispCanvas.Visibility = [System.Windows.Visibility]::Collapsed } catch {}
+    try { foreach ($da in $dispAvgList) { $da.Visibility = [System.Windows.Visibility]::Collapsed } } catch {}
+    $fpsNote = Add-PerfLine $dispCard 'OpenGL 游戏帧率暂不支持（Minecraft 等）' 13 '#ffd166'
     [void]$dispCard.stack.Children.Add($dispCanvas)
     [void]$cards.Children.Add($dispCard.border)
 
@@ -769,14 +772,7 @@ function Open-Performance($st) {
             } catch {}
           }
         } catch {}
-        try {
-          $fgPid = 0; $hw = [HubFgWin]::GetForegroundWindow(); [void][HubFgWin]::GetWindowThreadProcessId($hw, [ref]$fgPid)
-          $fgName = ''; if ($fgPid -gt 0) { $fgName = [string](Get-Process -Id $fgPid -ErrorAction SilentlyContinue).ProcessName }
-          $gameProc = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -match 'Minecraft' } | Select-Object -First 1
-          if ($gameProc) { $fgPid = [int]$gameProc.Id; $fgName = [string]$gameProc.ProcessName }
-          if ($fgName -match 'DeepSeek|dsh') { $ui.gameFps = 0 }
-          else { $rtssFps = [HubRtss]::GetFps($fgPid); if ($rtssFps -gt 0) { $ui.gameFps = $rtssFps } }
-        } catch {}
+        $ui.gameFps = 0
         $fpsNow = [int]$script:PerfFrames
         $script:PerfFrames = 0
         $plotFps = if ($ui.gameFps -gt 0) { [int]$ui.gameFps } else { $fpsNow }
@@ -910,18 +906,6 @@ function Open-Performance($st) {
     if (($top + $win.Height) -gt $wa.Bottom) { $top = [double]($wa.Bottom - $win.Height) }
     $win.Left = $left; $win.Top = $top
     $win.Show()
-    try {
-      $fpsFile = Join-Path $env:TEMP 'dsh-ai-hub-fps.txt'
-      $fpsStop = Join-Path $env:TEMP 'dsh-ai-hub-fps.stop'
-      if (-not $script:FpsMonitorStarted) {
-        try { Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*fps-monitor.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } } catch {}
-        Remove-Item $fpsFile -Force -ErrorAction SilentlyContinue
-        Remove-Item $fpsStop -Force -ErrorAction SilentlyContinue
-        Start-Process powershell.exe -Verb RunAs -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $PSScriptRoot 'fps-monitor.ps1'),'-OutFile',$fpsFile,'-StopFile',$fpsStop,'-InitialPid',0,'-ParentPid',$PID)
-        $script:FpsMonitorStarted = $true
-      }
-      $timer.Tag.fpsFile = $fpsFile
-    } catch {}
     try { $win.Activate() } catch {}
   } catch {}
 }
