@@ -746,6 +746,8 @@ function Open-Performance($st) {
       dispPolys = $dispPolys; dispHistories = $dispHistories; dispAvgList = $dispAvgList; dispCanvas = $dispCanvas
       gpuLoadCurrent = @(); gpuVolt = @(); gpuPower = @()
     }
+    $ui.fpsCanvas = $fpsCanvas; $ui.fpsPoly = $fpsPoly
+    if (-not $ui.fpsHist) { $ui.fpsHist = New-Object System.Collections.ArrayList }
     $script:PerfFrames = 0
     $renderHandler = [System.EventHandler]{ param($s, $e) try { $script:PerfFrames += 1 } catch {} }
     try { [System.Windows.Media.CompositionTarget]::add_Rendering($renderHandler) } catch {}
