@@ -595,6 +595,33 @@ function Open-Performance($st) {
     $closeBtn.add_MouseLeftButtonDown({ param($sender, $e) try { $e.Handled = $true } catch {} })
     $closeBtn.add_MouseLeftButtonUp({ param($sender, $e) try { $sender.Tag.Close(); $e.Handled = $true } catch {} })
     [void]$titleGrid.Children.Add($closeBtn)
+
+    $minBtn = New-RoundButton '—' '#1b2456' '#e6f7ff' 28 12
+    $minBtn.Width = 34
+    $minBtn.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
+    $minBtn.Margin = New-Object System.Windows.Thickness(0, 0, 40, 0)
+    $minBtn.add_MouseLeftButtonDown({ param($sender, $e) try { $e.Handled = $true } catch {} })
+    $minBtn.add_MouseLeftButtonUp({
+      param($sender, $e)
+      try {
+        $t = $sender.Tag
+        if (-not $t.min) {
+          $t.scroll.Visibility = [System.Windows.Visibility]::Collapsed
+          $t.footer.Visibility = [System.Windows.Visibility]::Collapsed
+          $t.win.Height = 60
+          $t.min = $true
+          $sender.Child.Text = '□'
+        } else {
+          $t.scroll.Visibility = [System.Windows.Visibility]::Visible
+          $t.footer.Visibility = [System.Windows.Visibility]::Visible
+          $t.win.Height = $t.h
+          $t.min = $false
+          $sender.Child.Text = '—'
+        }
+        $e.Handled = $true
+      } catch {}
+    })
+    [void]$titleGrid.Children.Add($minBtn)
     $titleBar.Child = $titleGrid
     [System.Windows.Controls.Grid]::SetRow($titleBar, 0)
     [void]$root.Children.Add($titleBar)
@@ -747,6 +774,7 @@ function Open-Performance($st) {
     $close2.add_MouseLeftButtonDown({ param($sender, $e) try { $e.Handled = $true } catch {} })
     $close2.add_MouseLeftButtonUp({ param($sender, $e) try { $sender.Tag.Close(); $e.Handled = $true } catch {} })
     [void]$footer.Children.Add($close2)
+    try { $minBtn.Tag = @{ win = $win; scroll = $scroll; footer = $footer; min = $false; h = $win.Height } } catch {}
 
     $ui = @{
       mem = $memText; cpuName = $cpuName; cpuDetail = $cpuDetail
