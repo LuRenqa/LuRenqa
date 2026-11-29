@@ -683,9 +683,17 @@ function Open-Performance($st) {
 
     try { if ($fpsCanvas) { $fpsCanvas.Visibility = [System.Windows.Visibility]::Collapsed } } catch {}
     $fpsCard = New-PerfCard '帧率'
-    $fpsText = Add-PerfLine $fpsCard '当前界面：— 帧' 18
+    $fpsText = Add-PerfLine $fpsCard '当前界面：— 帧' 20
+    try {
+      $fg = New-Object System.Windows.Media.LinearGradientBrush
+      $fg.StartPoint = New-Object System.Windows.Point(0,0); $fg.EndPoint = New-Object System.Windows.Point(1,0)
+      $fg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.ColorConverter]::ConvertFromString('#6ff7ff'),0)))
+      $fg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.ColorConverter]::ConvertFromString('#ff5ea8'),1)))
+      $fpsText.Foreground = $fg
+    } catch {}
     try { $fpsText.FontFamily = New-Object System.Windows.Media.FontFamily('Consolas') } catch {}
-    $fpsSpark = Add-PerfLine $fpsCard '' 18 '#6ff7ff'
+    $fpsSpark = Add-PerfLine $fpsCard '' 1 '#6ff7ff'
+    try { $fpsSpark.Visibility = [System.Windows.Visibility]::Collapsed } catch {}
     try { $fpsSpark.FontFamily = New-Object System.Windows.Media.FontFamily('Consolas'); $fpsSpark.FontWeight = [System.Windows.FontWeights]::Bold } catch {}
     $fpsCanvas = New-Object System.Windows.Controls.Canvas
     $fpsCanvas.Width = 500
@@ -701,8 +709,8 @@ function Open-Performance($st) {
     $fpsPoly.Points = $fpc
     try { $fpsCanvas.Visibility = [System.Windows.Visibility]::Collapsed } catch {}
     [void]$fpsCard.stack.Children.Add($fpsCanvas)
-    try { $fpsCanvas.Visibility = [System.Windows.Visibility]::Visible } catch {}
-    try { if ($fpsSpark) { $fpsSpark.Visibility = [System.Windows.Visibility]::Collapsed } } catch {}
+    try { $fpsCanvas.Visibility = [System.Windows.Visibility]::Collapsed } catch {}
+
     $st.PerfFpsCanvas = $fpsCanvas
     $st.PerfFpsHist = New-Object System.Collections.ArrayList
     [void]$cards.Children.Add($fpsCard.border)
@@ -859,7 +867,7 @@ function Open-Performance($st) {
         try {
           if ($ui.fpsText) {
             $sparkChars = '▁▂▃▄▅▆▇█'
-            $si = [int][math]::Floor((([double]$plotFps - 30.0) / 40.0) * 7)
+            $si = [int][math]::Floor((([double]$plotFps - 45.0) / 20.0) * 7)
             if ($si -lt 0) { $si = 0 }; if ($si -gt 7) { $si = 7 }
             $ui.spark = [string]$ui.spark + [string]$sparkChars[$si]
             if ($ui.spark.Length -gt 40) { $ui.spark = $ui.spark.Substring($ui.spark.Length - 40) }
