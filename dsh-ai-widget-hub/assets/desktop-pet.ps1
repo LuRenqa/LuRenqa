@@ -773,7 +773,7 @@ function Open-Performance($st) {
         $ui.gameFps = 0
         $fpsNow = [int]$script:PerfFrames
         $script:PerfFrames = 0
-        $plotFps = if ($ui.gameFps -gt 0) { [int]$ui.gameFps } else { $fpsNow }
+        $plotFps = if ($ui.gameFps -gt 0) { [int]$ui.gameFps } else { [math]::Min($fpsNow, 60) }
         $glNote = (@(Get-Process -Name java,javaw -ErrorAction SilentlyContinue).Count -gt 0)
         if ($ui.gameFps -le 0 -and $ui.dispAvgList) {
           for ($dj = 0; $dj -lt $ui.dispAvgList.Count; $dj++) { try { $ui.dispAvgList[0].Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' } } catch {} }
