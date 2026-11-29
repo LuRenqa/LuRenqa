@@ -105,11 +105,11 @@ sh.Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -F
   $enc = New-Object System.Text.UTF8Encoding($false)
   [System.IO.File]::WriteAllText((Join-Path $dir '启动.vbs'), $vbs, $enc)
 
-  # 3) 图标（从卡片头像生成 .ico，供快捷方式使用）
+  # 3) 图标：安装包自带 app.ico 时直接用；否则从卡片头像生成
   $icoPath = Join-Path $dir 'app.ico'
   try {
     $png = Join-Path $dir 'icons\mimo.png'
-    if (Test-Path -LiteralPath $png) {
+    if ((-not (Test-Path -LiteralPath $icoPath)) -and (Test-Path -LiteralPath $png)) {
       $bmp = [System.Drawing.Image]::FromFile($png)
       $icon = [System.Drawing.Icon]::FromHandle($bmp.GetHicon())
       $fs = [System.IO.File]::Create($icoPath)

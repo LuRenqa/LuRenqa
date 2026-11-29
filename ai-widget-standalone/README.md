@@ -47,6 +47,8 @@
 - 首次运行 Windows 可能弹 SmartScreen 提示（安装包未做代码签名），点「更多信息 → 仍要运行」即可
 - 静默安装同样可用：`AI娘集中营-安装程序.exe -Silent -InstallDir "D:\Apps\AI娘集中营" -Lang en`
 
+图标：安装包与桌面快捷方式都用 （由  从角色立绘生成多尺寸 ICO）；换图标后重新跑  与  即可。
+
 构建这个单文件 EXE（不需要 Inno/NSIS，用系统自带 csc）：
 
 ```powershell

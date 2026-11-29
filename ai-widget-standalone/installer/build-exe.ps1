@@ -33,11 +33,13 @@ try {
   if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
   [System.IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
 
-  # 2) 图标：从卡片头像生成
+  # 2) 图标：优先用 installer/app.ico（仓库维护的成品图标），没有再从卡片头像生成
   try {
+    $preferredIco = Join-Path $here 'app.ico'
+    if (Test-Path -LiteralPath $preferredIco) { Copy-Item -LiteralPath $preferredIco -Destination $ico -Force }
     Add-Type -AssemblyName System.Drawing
     $png = Join-Path $PortableDir 'icons\mimo.png'
-    if (Test-Path -LiteralPath $png) {
+    if ((-not (Test-Path -LiteralPath $ico)) -and (Test-Path -LiteralPath $png)) {
       $bmp = [System.Drawing.Image]::FromFile($png)
       $icon = [System.Drawing.Icon]::FromHandle($bmp.GetHicon())
       $fs = [System.IO.File]::Create($ico)

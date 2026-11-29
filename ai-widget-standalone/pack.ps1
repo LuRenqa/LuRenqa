@@ -26,6 +26,9 @@ foreach ($f in @('AI娘集中营.ps1', 'desktop-pet.ps1', 'mutter-lines.txt', '�
   Copy-IfExists (Join-Path $here $f) (Join-Path $OutDir $f) | Out-Null
 }
 
+# 1.5) 成品图标（安装包 / 桌面快捷方式都用它）
+Copy-IfExists (Join-Path $here 'installer\app.ico') (Join-Path $OutDir 'app.ico') | Out-Null
+
 # 2) 9 只挂件：只带桌宠需要的图与音效（<id>1.png / <id>2.png / D1.mp3）
 $widgets = @('neko','kimi','glm','qwen','grok','whale','xiaoke','gptniang','mimo')
 $altFirst = @{ whale = 'DSniang1.png' }
