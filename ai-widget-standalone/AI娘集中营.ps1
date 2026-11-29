@@ -65,6 +65,76 @@ $script:PetConfigFile = Join-Path $script:DataDir 'pet-config.json'
 $script:PosFile = Join-Path $script:DataDir 'pet-pos.json'
 
 # ── 9 只 AI娘 ───────────────────────────────────────────────────────────────
+# ── 语言 / Language ─────────────────────────────────────────────────────────
+function Detect-DefaultLang {
+  try {
+    $n = [System.Globalization.CultureInfo]::InstalledUICulture.Name
+    if ($n -match '^(zh-TW|zh-HK|zh-MO|zh-Hant)') { return 'zh-TW' }
+    if ($n -match '^zh') { return 'zh-CN' }
+    if ($n -match '^en') { return 'en' }
+  } catch {}
+  return 'zh-CN'
+}
+
+$script:Lang = Detect-DefaultLang
+$script:Str = @{
+  appTitle      = @{ 'zh-CN' = 'AI娘集中营 · 独立版'; 'zh-TW' = 'AI娘集中營 · 獨立版'; en = 'AI Girls Hub · Standalone' }
+  winTitle      = @{ 'zh-CN' = 'AI娘集中营 · 设置（独立版）'; 'zh-TW' = 'AI娘集中營 · 設定（獨立版）'; en = 'AI Girls Hub · Settings (Standalone)' }
+  subtitle      = @{ 'zh-CN' = '9 只 AI娘桌宠，各自开关。余额与峰谷来自 DeepSeek 官方接口，需要填写 API Key。';
+                     'zh-TW' = '9 隻 AI娘桌寵，各自開關。餘額與峰谷來自 DeepSeek 官方介面，需要填寫 API Key。';
+                     en = 'Nine desktop pets, each with its own switch. Balance and peak hours come from the official DeepSeek API and need an API key.' }
+  apiKey        = @{ 'zh-CN' = 'API Key'; 'zh-TW' = 'API Key'; en = 'API Key' }
+  langLabel     = @{ 'zh-CN' = '语言'; 'zh-TW' = '語言'; en = 'Language' }
+  saveTest      = @{ 'zh-CN' = '保存并测试'; 'zh-TW' = '儲存並測試'; en = 'Save & test' }
+  refreshBal    = @{ 'zh-CN' = '刷新余额'; 'zh-TW' = '重新整理餘額'; en = 'Refresh' }
+  allOn         = @{ 'zh-CN' = '全部开启'; 'zh-TW' = '全部開啟'; en = 'Enable all' }
+  allOff        = @{ 'zh-CN' = '全部关闭'; 'zh-TW' = '全部關閉'; en = 'Disable all' }
+  recenter      = @{ 'zh-CN' = '桌宠重新居中'; 'zh-TW' = '桌寵重新置中'; en = 'Re-center pets' }
+  quit          = @{ 'zh-CN' = '退出程序'; 'zh-TW' = '結束程式'; en = 'Quit' }
+  balance       = @{ 'zh-CN' = '余额 '; 'zh-TW' = '餘額 '; en = 'Balance ' }
+  balanceNone   = @{ 'zh-CN' = '余额 —'; 'zh-TW' = '餘額 —'; en = 'Balance —' }
+  loading       = @{ 'zh-CN' = '正在查询余额…'; 'zh-TW' = '正在查詢餘額…'; en = 'Fetching balance…' }
+  peak          = @{ 'zh-CN' = '峰时'; 'zh-TW' = '峰時'; en = 'peak' }
+  valley        = @{ 'zh-CN' = '谷时'; 'zh-TW' = '谷時'; en = 'off-peak' }
+  remaining     = @{ 'zh-CN' = ' · 剩余 '; 'zh-TW' = ' · 剩餘 '; en = ' · left ' }
+  hours         = @{ 'zh-CN' = ' 小时 '; 'zh-TW' = ' 小時 '; en = ' h ' }
+  minutes       = @{ 'zh-CN' = ' 分'; 'zh-TW' = ' 分'; en = ' m' }
+  seconds       = @{ 'zh-CN' = ' 秒'; 'zh-TW' = ' 秒'; en = ' s' }
+  noKey         = @{ 'zh-CN' = '未填写 API Key'; 'zh-TW' = '未填寫 API Key'; en = 'API key not set' }
+  fetchTimeout  = @{ 'zh-CN' = '余额请求超时（网络或代理问题）'; 'zh-TW' = '餘額請求逾時（網路或代理問題）'; en = 'Balance request timed out (network or proxy)' }
+  badKey        = @{ 'zh-CN' = 'API Key 无效或已过期：'; 'zh-TW' = 'API Key 無效或已過期：'; en = 'Invalid or expired API key: ' }
+  httpError     = @{ 'zh-CN' = 'HTTP '; 'zh-TW' = 'HTTP '; en = 'HTTP ' }
+  noBalance     = @{ 'zh-CN' = '接口未返回余额'; 'zh-TW' = '介面未回傳餘額'; en = 'The API returned no balance' }
+  noResponse    = @{ 'zh-CN' = '请求没有返回'; 'zh-TW' = '請求沒有回應'; en = 'No response' }
+  badFormat     = @{ 'zh-CN' = '返回格式异常'; 'zh-TW' = '回傳格式異常'; en = 'Unexpected response format' }
+  twoForms      = @{ 'zh-CN' = ' · 双形态'; 'zh-TW' = ' · 雙形態'; en = ' · dual form' }
+  switchOn      = @{ 'zh-CN' = '开'; 'zh-TW' = '開'; en = 'ON' }
+  switchOff     = @{ 'zh-CN' = '关'; 'zh-TW' = '關'; en = 'OFF' }
+  trayTip       = @{ 'zh-CN' = 'AI娘集中营（独立版）'; 'zh-TW' = 'AI娘集中營（獨立版）'; en = 'AI Girls Hub (Standalone)' }
+  trayOpen      = @{ 'zh-CN' = '打开设置'; 'zh-TW' = '開啟設定'; en = 'Settings' }
+  bottomTip     = @{ 'zh-CN' = '提示：桌宠在主屏幕上，拖动可移动；点击桌宠上的菜单按钮可切换形态、开电竞模式、调音效与碎碎念。关闭本窗口不会退出程序，程序在托盘里。';
+                     'zh-TW' = '提示：桌寵在主螢幕上，拖曳可移動；點擊桌寵上的選單按鈕可切換形態、開電競模式、調音效與碎念。關閉本視窗不會結束程式，程式在系統匣裡。';
+                     en = 'Tip: pets live on the desktop — drag to move, use the menu button on a pet to switch form, enable game mode, adjust sound and chatter. Closing this window keeps the app running in the tray.' }
+  keyTip        = @{ 'zh-CN' = 'DeepSeek 开放平台 API Key（sk-…），只保存在本机 settings.json';
+                     'zh-TW' = 'DeepSeek 開放平台 API Key（sk-…），只儲存在本機 settings.json';
+                     en = 'DeepSeek platform API key (sk-…); stored only in the local settings.json' }
+  langHint      = @{ 'zh-CN' = '切换语言后桌宠会重启一次'; 'zh-TW' = '切換語言後桌寵會重新啟動一次'; en = 'Changing language restarts the pets once' }
+  err          = @{ 'zh-CN' = '错误'; 'zh-TW' = '錯誤'; en = 'Error' }
+  lparen        = @{ 'zh-CN' = '（'; 'zh-TW' = '（'; en = ' (' }
+  rparen        = @{ 'zh-CN' = '）'; 'zh-TW' = '）'; en = ')' }
+}
+
+function T([string]$key) {
+  try {
+    $m = $script:Str[$key]
+    if ($m) {
+      if ($m.ContainsKey($script:Lang)) { return [string]$m[$script:Lang] }
+      if ($m.ContainsKey('zh-CN')) { return [string]$m['zh-CN'] }
+    }
+  } catch {}
+  return $key
+}
+
 $script:Widgets = @(
   @{ id = 'neko';     name = 'Gemini娘';   accent = '#8e75f0'; img1 = 'neko1.png' },
   @{ id = 'kimi';     name = 'Kimi娘';     accent = '#9aa7b5'; img1 = 'kimi1.png' },
@@ -132,6 +202,7 @@ function Default-Settings() {
     apiKey = ''
     enabled = $enabled
     autoStartPet = $true
+    lang = (Detect-DefaultLang)
   }
 }
 
@@ -148,6 +219,10 @@ function Load-Settings() {
       }
     }
     if ($null -ne $s.autoStartPet) { $def.autoStartPet = [bool]$s.autoStartPet }
+    if ($s.lang -and @('zh-CN', 'zh-TW', 'en') -contains [string]$s.lang) {
+      $def.lang = [string]$s.lang
+      $script:Lang = [string]$s.lang
+    }
   } catch {}
   return $def
 }
@@ -157,7 +232,7 @@ $script:Settings = Load-Settings
 function Save-Settings() {
   $enabled = @{}
   foreach ($w in $script:Widgets) { $enabled[$w.id] = [bool]$script:Settings.enabled[$w.id] }
-  $obj = [pscustomobject]@{ version = 1; apiKey = [string]$script:Settings.apiKey; enabled = $enabled; autoStartPet = [bool]$script:Settings.autoStartPet }
+  $obj = [pscustomobject]@{ version = 1; apiKey = [string]$script:Settings.apiKey; enabled = $enabled; autoStartPet = [bool]$script:Settings.autoStartPet; lang = [string]$script:Lang }
   Write-Json $script:SettingsFile $obj | Out-Null
 }
 
@@ -245,15 +320,15 @@ try {
     try { $j = $body | ConvertFrom-Json; if ($j.error.message) { $msg = [string]$j.error.message } } catch {}
   }
   if (-not $msg) { $msg = $_.Exception.Message }
-  if ($code -eq 401) { $msg = 'API Key 无效或已过期：' + $msg }
-  elseif ($code -gt 0) { $msg = 'HTTP ' + $code + '：' + $msg }
-  return @{ ok = $false; error = $msg }
+  if ($code -eq 401) { return @{ ok = $false; kind = '401'; msg = $msg } }
+  if ($code -gt 0) { return @{ ok = $false; kind = 'http'; code = $code; msg = $msg } }
+  return @{ ok = $false; kind = 'net'; msg = $msg }
 }
 $infos = @($r.balance_infos)
 $pick = $null
 foreach ($i in $infos) { if ([string]$i.currency -eq 'CNY') { $pick = $i; break } }
 if ($null -eq $pick -and $infos.Count -gt 0) { $pick = $infos[0] }
-if ($null -eq $pick) { return @{ ok = $false; error = '接口未返回余额' } }
+if ($null -eq $pick) { return @{ ok = $false; kind = 'nobal' } }
 return @{ ok = $true; balance = [double]$pick.total_balance; currency = [string]$pick.currency }
 '@
 
@@ -272,7 +347,7 @@ function Start-BalanceFetch {
     $key = [string]$script:Settings.apiKey
     if ([string]::IsNullOrWhiteSpace($key)) {
       $script:Balance.ok = $false
-      $script:Balance.error = '未填写 API Key'
+      $script:Balance.error = (T 'noKey')
       Update-PeakNow
       Write-PetConfig | Out-Null
       return
@@ -296,7 +371,7 @@ function Complete-BalanceFetch {
       $script:FetchHandle = $null
       $script:Balance.loading = $false
       $script:Balance.ok = $false
-      $script:Balance.error = '余额请求超时（网络或代理问题）'
+      $script:Balance.error = (T 'fetchTimeout')
       return $false
     }
     if (-not $script:FetchHandle -or -not $script:FetchHandle.IsCompleted) { return $false }
@@ -306,7 +381,7 @@ function Complete-BalanceFetch {
     $script:Balance.loading = $false
     if ($null -eq $out -or $out.Count -eq 0) {
       $script:Balance.ok = $false
-      $script:Balance.error = '请求没有返回'
+      $script:Balance.error = (T 'noResponse')
       return $false
     }
     $res = $out[0]
@@ -318,11 +393,17 @@ function Complete-BalanceFetch {
         $script:Balance.error = ''
       } else {
         $script:Balance.ok = $false
-        $script:Balance.error = [string]$res['error']
+        $kind = [string]$res['kind']
+        $msg = [string]$res['msg']
+        if ($kind -eq '401') { $script:Balance.error = (T 'badKey') + $msg }
+        elseif ($kind -eq 'http') { $script:Balance.error = (T 'httpError') + [string]$res['code'] + '：' + $msg }
+        elseif ($kind -eq 'nobal') { $script:Balance.error = (T 'noBalance') }
+        elseif ($kind -eq 'net') { $script:Balance.error = $msg }
+        else { $script:Balance.error = (T 'badFormat') }
       }
     } else {
       $script:Balance.ok = $false
-      $script:Balance.error = '返回格式异常'
+      $script:Balance.error = (T 'badFormat')
     }
     $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     $script:Balance.isPeak = (Test-PeakTime $now)
@@ -346,16 +427,16 @@ function Format-Money($amount, [string]$currency) {
 }
 
 function Peak-Text() {
-  $txt = '谷时'
-  if ($script:Balance.isPeak) { $txt = '峰时' }
-  if (-not $script:Balance.peakAt -or $script:Balance.peakAt -le 0) { return $txt + ' · 剩余 —' }
+  $txt = (T 'valley')
+  if ($script:Balance.isPeak) { $txt = (T 'peak') }
+  if (-not $script:Balance.peakAt -or $script:Balance.peakAt -le 0) { return $txt + (T 'remaining') + '—' }
   $remain = [long]($script:Balance.peakAt - [DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
   if ($remain -lt 0) { $remain = 0 }
   $h = [int][math]::Floor($remain / 3600)
   $m = [int][math]::Floor(($remain % 3600) / 60)
-  if ($h -gt 0) { return $txt + ' · 剩余 ' + $h + ' 小时 ' + $m + ' 分' }
-  if ($m -gt 0) { return $txt + ' · 剩余 ' + $m + ' 分' }
-  return $txt + ' · 剩余 ' + $remain + ' 秒'
+  if ($h -gt 0) { return $txt + (T 'remaining') + $h + (T 'hours') + $m + (T 'minutes') }
+  if ($m -gt 0) { return $txt + (T 'remaining') + $m + (T 'minutes') }
+  return $txt + (T 'remaining') + $remain + (T 'seconds')
 }
 
 # ── 宠物配置 ────────────────────────────────────────────────────────────────
@@ -393,7 +474,7 @@ function Write-PetConfig {
       }
       [void]$pets.Add($pet)
     }
-    $cfg = [ordered]@{ pets = @($pets); recenterAt = [long]$script:RecenterAt }
+    $cfg = [ordered]@{ pets = @($pets); recenterAt = [long]$script:RecenterAt; lang = [string]$script:Lang }
     Write-Json $script:PetConfigFile $cfg | Out-Null
     return $true
   } catch { return $false }
@@ -464,11 +545,11 @@ function New-Text([string]$text, [double]$size, [string]$color = '#2a2140', [boo
 function Update-Switch([object]$tg, [bool]$on) {
   try {
     if ($on) {
-      $tg.Content = '开'
+      $tg.Content = (T 'switchOn')
       $tg.Background = New-Brush '#16a34a' 1
       $tg.Foreground = [System.Windows.Media.Brushes]::White
     } else {
-      $tg.Content = '关'
+      $tg.Content = (T 'switchOff')
       $tg.Background = New-Brush '#cbd2dc' 1
       $tg.Foreground = New-Brush '#41505f' 1
     }
@@ -486,11 +567,11 @@ function Save-And-Apply {
 function Update-BalanceText {
   try {
     if (-not $script:BalanceText) { return }
-    if ($script:Balance.loading) { $script:BalanceText.Text = '正在查询余额…'; return }
+    if ($script:Balance.loading) { $script:BalanceText.Text = (T 'loading'); return }
     if ($script:Balance.ok) {
-      $script:BalanceText.Text = '余额 ' + (Format-Money $script:Balance.balance $script:Balance.currency) + '　' + (Peak-Text)
+      $script:BalanceText.Text = (T 'balance') + (Format-Money $script:Balance.balance $script:Balance.currency) + '　' + (Peak-Text)
     } else {
-      $script:BalanceText.Text = '余额 —　' + (Peak-Text) + '　（' + $script:Balance.error + '）'
+      $script:BalanceText.Text = (T 'balanceNone') + '　' + (Peak-Text) + (T 'lparen') + $script:Balance.error + (T 'rparen')
       if ($script:LastLoggedError -ne $script:Balance.error) {
         $script:LastLoggedError = $script:Balance.error
         Log ('balance error: ' + $script:Balance.error)
@@ -542,7 +623,7 @@ function Build-Card($w) {
   $stack.Margin = New-Object System.Windows.Thickness(10, 0, 8, 0)
   $stack.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
   $name = New-Text $w.name 15 $w.accent $true
-  $ver = New-Text ('v' + (Get-WidgetVersion $w.id) + ' · 双形态') 11 '#8b93a7'
+  $ver = New-Text ('v' + (Get-WidgetVersion $w.id) + (T 'twoForms')) 11 '#8b93a7'
   [void]$stack.Children.Add($name)
   [void]$stack.Children.Add($ver)
   [System.Windows.Controls.Grid]::SetColumn($stack, 1)
@@ -576,7 +657,7 @@ function Build-Card($w) {
 
 function Build-SettingsWindow {
   $win = New-Object System.Windows.Window
-  $win.Title = 'AI娘集中营 · 设置（独立版）'
+  $win.Title = (T 'winTitle')
   $win.Width = 760
   $win.Height = 720
   $win.WindowStartupLocation = [System.Windows.WindowStartupLocation]::CenterScreen
@@ -597,15 +678,15 @@ function Build-SettingsWindow {
   # 头部：标题 + 余额 + API Key
   $head = New-Object System.Windows.Controls.StackPanel
   $head.Margin = New-Object System.Windows.Thickness(18, 16, 18, 8)
-  $title = New-Text 'AI娘集中营 · 独立版' 20 '#1c2333' $true
-  $sub = New-Text '9 只 AI娘桌宠，各自开关。余额与峰谷来自 DeepSeek 官方接口，需要填写 API Key。' 12 '#6b7280'
+  $title = New-Text (T 'appTitle') 20 '#1c2333' $true
+  $sub = New-Text (T 'subtitle') 12 '#6b7280'
   $sub.Margin = New-Object System.Windows.Thickness(0, 4, 0, 10)
   [void]$head.Children.Add($title)
   [void]$head.Children.Add($sub)
 
   $keyRow = New-Object System.Windows.Controls.StackPanel
   $keyRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
-  $keyLabel = New-Text 'API Key' 13 '#2a2140' $true
+  $keyLabel = New-Text (T 'apiKey') 13 '#2a2140' $true
   $keyLabel.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
   $keyLabel.Width = 64
   [void]$keyRow.Children.Add($keyLabel)
@@ -615,10 +696,10 @@ function Build-SettingsWindow {
   $box.FontSize = 13
   $box.VerticalContentAlignment = [System.Windows.VerticalAlignment]::Center
   $box.Text = [string]$script:Settings.apiKey
-  $box.ToolTip = 'DeepSeek 开放平台 API Key（sk-…），只保存在本机 %LOCALAPPDATA%\AI娘集中营\settings.json'
+  $box.ToolTip = (T 'keyTip')
   [void]$keyRow.Children.Add($box)
   $btnSaveKey = New-Object System.Windows.Controls.Button
-  $btnSaveKey.Content = '保存并测试'
+  $btnSaveKey.Content = (T 'saveTest')
   $btnSaveKey.Width = 96; $btnSaveKey.Height = 28
   $btnSaveKey.Margin = New-Object System.Windows.Thickness(8, 0, 0, 0)
   $btnSaveKey.FontSize = 12
@@ -634,21 +715,69 @@ function Build-SettingsWindow {
   [void]$keyRow.Children.Add($btnSaveKey)
   [void]$head.Children.Add($keyRow)
 
+  # 语言 / Language
+  $langRow = New-Object System.Windows.Controls.StackPanel
+  $langRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+  $langRow.Margin = New-Object System.Windows.Thickness(0, 8, 0, 0)
+  $langLabel = New-Text (T 'langLabel') 13 '#2a2140' $true
+  $langLabel.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+  $langLabel.Width = 64
+  [void]$langRow.Children.Add($langLabel)
+  $langBox = New-Object System.Windows.Controls.ComboBox
+  $langBox.Width = 180
+  $langBox.Height = 26
+  $langBox.FontSize = 12
+  [void]$langBox.Items.Add('简体中文')
+  [void]$langBox.Items.Add('繁體中文')
+  [void]$langBox.Items.Add('English')
+  $langIndex = 0
+  if ($script:Lang -eq 'zh-TW') { $langIndex = 1 } elseif ($script:Lang -eq 'en') { $langIndex = 2 }
+  $script:LangUpdating = $true
+  $langBox.SelectedIndex = $langIndex
+  $langHint = New-Text (T 'langHint') 11 '#8b93a7'
+  $langHint.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+  $langHint.Margin = New-Object System.Windows.Thickness(10, 0, 0, 0)
+  $langBox.add_SelectionChanged({
+    param($sender, $e)
+    try {
+      if ($script:LangUpdating) { return }
+      $codes = @('zh-CN', 'zh-TW', 'en')
+      $idx = [int]$sender.SelectedIndex
+      if ($idx -lt 0 -or $idx -gt 2) { return }
+      $script:Lang = $codes[$idx]
+      Save-Settings
+      Write-PetConfig | Out-Null
+      Log ('language -> ' + $script:Lang)
+      # 桌宠按新语言重建（文案是创建时取的）
+      Stop-Pet
+      Start-Sleep -Milliseconds 300
+      Start-Pet
+      $script:LastFetchAt = 0
+      Update-BalanceText
+      $e.Handled = $true
+    } catch {}
+  })
+  [void]$langRow.Children.Add($langBox)
+  [void]$langRow.Children.Add($langHint)
+  $script:LangBox = $langBox
+  $script:LangUpdating = $false
+  [void]$head.Children.Add($langRow)
+
   $balRow = New-Object System.Windows.Controls.StackPanel
   $balRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
   $balRow.Margin = New-Object System.Windows.Thickness(0, 8, 0, 0)
-  $bal = New-Text '余额 —' 13 '#2255cc' $true
+  $bal = New-Text (T 'balanceNone') 13 '#2255cc' $true
   $bal.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
   [void]$balRow.Children.Add($bal)
   $btnRefresh = New-Object System.Windows.Controls.Button
-  $btnRefresh.Content = '刷新余额'
+  $btnRefresh.Content = (T 'refreshBal')
   $btnRefresh.Width = 84; $btnRefresh.Height = 26
   $btnRefresh.Margin = New-Object System.Windows.Thickness(10, 0, 0, 0)
   $btnRefresh.FontSize = 12
   $btnRefresh.add_Click({ param($s, $e) try { Start-BalanceFetch; $e.Handled = $true } catch {} })
   [void]$balRow.Children.Add($btnRefresh)
   $btnAllOn = New-Object System.Windows.Controls.Button
-  $btnAllOn.Content = '全部开启'
+  $btnAllOn.Content = (T 'allOn')
   $btnAllOn.Width = 84; $btnAllOn.Height = 26
   $btnAllOn.Margin = New-Object System.Windows.Thickness(10, 0, 0, 0)
   $btnAllOn.FontSize = 12
@@ -661,7 +790,7 @@ function Build-SettingsWindow {
   })
   [void]$balRow.Children.Add($btnAllOn)
   $btnAllOff = New-Object System.Windows.Controls.Button
-  $btnAllOff.Content = '全部关闭'
+  $btnAllOff.Content = (T 'allOff')
   $btnAllOff.Width = 84; $btnAllOff.Height = 26
   $btnAllOff.Margin = New-Object System.Windows.Thickness(8, 0, 0, 0)
   $btnAllOff.FontSize = 12
@@ -691,13 +820,13 @@ function Build-SettingsWindow {
   # 底部
   $foot = New-Object System.Windows.Controls.StackPanel
   $foot.Margin = New-Object System.Windows.Thickness(18, 6, 18, 14)
-  $tip = New-Text '提示：桌宠在主屏幕上，拖动可移动；右键/点击桌宠上的菜单按钮可切换形态、开电竞模式、调音效与碎碎念。关闭本窗口不会退出程序，程序在托盘里。' 11 '#8b93a7'
+  $tip = New-Text (T 'bottomTip') 11 '#8b93a7'
   [void]$foot.Children.Add($tip)
   $footRow = New-Object System.Windows.Controls.StackPanel
   $footRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
   $footRow.Margin = New-Object System.Windows.Thickness(0, 6, 0, 0)
   $btnRecenter = New-Object System.Windows.Controls.Button
-  $btnRecenter.Content = '桌宠重新居中'
+  $btnRecenter.Content = (T 'recenter')
   $btnRecenter.Width = 120; $btnRecenter.Height = 28
   $btnRecenter.FontSize = 12
   $btnRecenter.add_Click({
@@ -706,7 +835,7 @@ function Build-SettingsWindow {
   })
   [void]$footRow.Children.Add($btnRecenter)
   $btnQuit = New-Object System.Windows.Controls.Button
-  $btnQuit.Content = '退出程序'
+  $btnQuit.Content = (T 'quit')
   $btnQuit.Width = 96; $btnQuit.Height = 28
   $btnQuit.Margin = New-Object System.Windows.Thickness(8, 0, 0, 0)
   $btnQuit.FontSize = 12
@@ -752,7 +881,7 @@ function Exit-App {
 function Init-Tray {
   try {
     $script:Tray = New-Object System.Windows.Forms.NotifyIcon
-    $script:Tray.Text = 'AI娘集中营（独立版）'
+    $script:Tray.Text = (T 'trayTip')
     try {
       $icoPath = ''
       if ($script:IconRoot) { $p = Join-Path $script:IconRoot 'mimo.png'; if (Test-Path -LiteralPath $p) { $icoPath = $p } }
@@ -764,26 +893,26 @@ function Init-Tray {
       }
     } catch { $script:Tray.Icon = [System.Drawing.SystemIcons]::Application }
     $menu = New-Object System.Windows.Forms.ContextMenuStrip
-    $i1 = $menu.Items.Add('打开设置')
+    $i1 = $menu.Items.Add((T 'trayOpen'))
     $i1.add_Click({ try { Show-Settings } catch {} })
-    $i2 = $menu.Items.Add('全部开启')
+    $i2 = $menu.Items.Add((T 'allOn'))
     $i2.add_Click({
       try {
         foreach ($w in $script:Widgets) { $script:Settings.enabled[$w.id] = $true }
         Save-And-Apply
       } catch {}
     })
-    $i3 = $menu.Items.Add('全部关闭')
+    $i3 = $menu.Items.Add((T 'allOff'))
     $i3.add_Click({
       try {
         foreach ($w in $script:Widgets) { $script:Settings.enabled[$w.id] = $false }
         Save-And-Apply
       } catch {}
     })
-    $i4 = $menu.Items.Add('桌宠重新居中')
+    $i4 = $menu.Items.Add((T 'recenter'))
     $i4.add_Click({ try { $script:RecenterAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); Write-PetConfig | Out-Null } catch {} })
     [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
-    $i5 = $menu.Items.Add('退出')
+    $i5 = $menu.Items.Add((T 'quit'))
     $i5.add_Click({ try { Exit-App } catch {} })
     $script:Tray.ContextMenuStrip = $menu
     $script:Tray.add_MouseDoubleClick({ try { Show-Settings } catch {} })

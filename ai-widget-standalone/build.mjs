@@ -169,6 +169,105 @@ replaceOnce(
   'mutex name',
 )
 
+// ── 11.9 语言（i18n）：桌宠信息框 / 菜单 / 性能监控窗口标题 —— zh-CN / zh-TW / en ──
+const I18N_SNIPPET = [
+  '',
+  '# ===== 语言（独立版主程序在配置里下发 lang：zh-CN / zh-TW / en）=====',
+  "$script:Lang = 'zh-CN'",
+  '$script:Strings = @{',
+  "  balance     = @{ 'zh-CN' = '余额 ';        'zh-TW' = '餘額 ';          en = 'Balance ' }",
+  "  peakPrefix  = @{ 'zh-CN' = '峰谷 ';        'zh-TW' = '峰谷 ';          en = 'Peak ' }",
+  "  peak        = @{ 'zh-CN' = '峰时';         'zh-TW' = '峰時';           en = 'peak' }",
+  "  valley      = @{ 'zh-CN' = '谷时';         'zh-TW' = '谷時';           en = 'off-peak' }",
+  "  remaining   = @{ 'zh-CN' = ' · 剩余 ';     'zh-TW' = ' · 剩餘 ';       en = ' · left ' }",
+  "  hours       = @{ 'zh-CN' = ' 小时 ';       'zh-TW' = ' 小時 ';         en = ' h ' }",
+  "  minutes     = @{ 'zh-CN' = ' 分';          'zh-TW' = ' 分';            en = ' m' }",
+  "  seconds     = @{ 'zh-CN' = ' 秒';          'zh-TW' = ' 秒';            en = ' s' }",
+  "  dash        = @{ 'zh-CN' = '—';            'zh-TW' = '—';              en = '—' }",
+  "  perfTitle   = @{ 'zh-CN' = ' 性能监控';    'zh-TW' = ' 效能監控';      en = ' Performance' }",
+  "  refresh     = @{ 'zh-CN' = '刷新参数';     'zh-TW' = '重新整理';       en = 'Refresh' }",
+  "  closeWin    = @{ 'zh-CN' = '关闭窗口';     'zh-TW' = '關閉視窗';       en = 'Close' }",
+  "  menu        = @{ 'zh-CN' = ' · 菜单';      'zh-TW' = ' · 選單';        en = ' · Menu' }",
+  "  esportsMenu = @{ 'zh-CN' = ' · ⚡ 电竞菜单'; 'zh-TW' = ' · ⚡ 電競選單';  en = ' · ⚡ Game mode' }",
+  "  textScale   = @{ 'zh-CN' = '文本框大小';   'zh-TW' = '文字框大小';     en = 'Text box size' }",
+  "  esportsOn   = @{ 'zh-CN' = '电竞：开';     'zh-TW' = '電競：開';       en = 'Game: on' }",
+  "  esportsOff  = @{ 'zh-CN' = '电竞：关';     'zh-TW' = '電競：關';       en = 'Game: off' }",
+  "  particlesOn = @{ 'zh-CN' = '粒子：开';     'zh-TW' = '粒子：開';       en = 'Particles: on' }",
+  "  particlesOff= @{ 'zh-CN' = '粒子：关';     'zh-TW' = '粒子：關';       en = 'Particles: off' }",
+  "  soundSet    = @{ 'zh-CN' = '音效设置';     'zh-TW' = '音效設定';       en = 'Sound' }",
+  "  mutterSet   = @{ 'zh-CN' = '碎碎念设置';   'zh-TW' = '碎念設定';       en = 'Chatter' }",
+  "  closeMenu   = @{ 'zh-CN' = '关闭菜单';     'zh-TW' = '關閉選單';       en = 'Close menu' }",
+  "  voiceSoon   = @{ 'zh-CN' = '语音（即将推出）'; 'zh-TW' = '語音（即將推出）'; en = 'Voice (soon)' }",
+  "  stickerSoon = @{ 'zh-CN' = '表情包（即将推出）'; 'zh-TW' = '表情包（即將推出）'; en = 'Stickers (soon)' }",
+  "  wait        = @{ 'zh-CN' = '等待时间 ';    'zh-TW' = '等待時間 ';      en = 'Wait ' }",
+  "  form1       = @{ 'zh-CN' = '状态1';        'zh-TW' = '狀態1';          en = 'Form 1' }",
+  "  form2       = @{ 'zh-CN' = '状态2';        'zh-TW' = '狀態2';          en = 'Form 2' }",
+  '}',
+  'function T([string]$key) {',
+  '  try {',
+  '    $m = $script:Strings[$key]',
+  '    if ($m) {',
+  '      if ($m.ContainsKey($script:Lang)) { return [string]$m[$script:Lang] }',
+  "      if ($m.ContainsKey('zh-CN')) { return [string]$m['zh-CN'] }",
+  '    }',
+  '  } catch {}',
+  '  return $key',
+  '}',
+].join('\n')
+replaceOnce(
+  'Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml, System.Windows.Forms, System.Drawing',
+  'Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml, System.Windows.Forms, System.Drawing' + '\n' + I18N_SNIPPET,
+  'i18n block',
+)
+// 配置里下发语言
+replaceOnce(
+  '    $cfg = Read-JsonFile $ConfigFile',
+  "    $cfg = Read-JsonFile $ConfigFile`n    if (`$cfg -and `$cfg.lang) { `$script:Lang = [string]`$cfg.lang }",
+  'lang from config',
+)
+
+// 文案替换（每处都要命中预期次数）
+function replaceAll(from, to, label, expect) {
+  const n = s.split(from).length - 1
+  if (n !== expect) throw new Error('文案锚点次数不符：' + label + '（期望 ' + expect + '，实际 ' + n + '）')
+  s = s.split(from).join(to)
+  applied.push(label)
+}
+replaceAll("$txt = '谷时'", "$txt = (T 'valley')", 'i18n valley', 1)
+replaceAll("$txt = '峰时'", "$txt = (T 'peak')", 'i18n peak', 1)
+replaceAll("$txt + ' · 剩余 ' + $h + ' 小时 ' + $m + ' 分'", "$txt + (T 'remaining') + $h + (T 'hours') + $m + (T 'minutes')", 'i18n remaining h/m', 1)
+replaceAll("$txt + ' · 剩余 ' + $m + ' 分'", "$txt + (T 'remaining') + $m + (T 'minutes')", 'i18n remaining m', 1)
+replaceAll("$txt + ' · 剩余 ' + $remain + ' 秒'", "$txt + (T 'remaining') + $remain + (T 'seconds')", 'i18n remaining s', 1)
+replaceAll("'余额 ' + (Format-Money", "(T 'balance') + (Format-Money", 'i18n balance', 1)
+replaceAll("$st.TxtBalance.Text = '余额 —'", "$st.TxtBalance.Text = (T 'balance') + (T 'dash')", 'i18n balance dash', 1)
+replaceAll("'峰谷 ' + (Peak-Text $st)", "(T 'peakPrefix') + (Peak-Text $st)", 'i18n peak prefix', 1)
+replaceAll("+ ' 性能监控'", "+ (T 'perfTitle')", 'i18n perf title', 1)
+replaceAll("New-RoundButton '刷新参数'", "New-RoundButton (T 'refresh')", 'i18n refresh', 1)
+replaceAll("New-RoundButton '关闭窗口'", "New-RoundButton (T 'closeWin')", 'i18n close window', 1)
+replaceAll("+ ' · 菜单'", "+ (T 'menu')", 'i18n menu title', 2)
+replaceAll("+ ' · ⚡ 电竞菜单'", "+ (T 'esportsMenu')", 'i18n esports menu title', 1)
+replaceAll("$lbl2.Text = '文本框大小'", "$lbl2.Text = (T 'textScale')", 'i18n text scale', 1)
+replaceAll("$esportsText = '电竞：关'", "$esportsText = (T 'esportsOff')", 'i18n esports off', 1)
+replaceAll("$esportsText = '电竞：开'", "$esportsText = (T 'esportsOn')", 'i18n esports on', 1)
+replaceAll("$sender.Child.Text = '电竞：开'", "$sender.Child.Text = (T 'esportsOn')", 'i18n esports on click', 1)
+replaceAll("$sender.Child.Text = '电竞：关'", "$sender.Child.Text = (T 'esportsOff')", 'i18n esports off click', 1)
+replaceAll("$particlesText = '粒子：开'", "$particlesText = (T 'particlesOn')", 'i18n particles on', 1)
+replaceAll("$particlesText = '粒子：关'", "$particlesText = (T 'particlesOff')", 'i18n particles off', 1)
+replaceAll("$sender.Child.Text = '粒子：开'", "$sender.Child.Text = (T 'particlesOn')", 'i18n particles on click', 1)
+replaceAll("$sender.Child.Text = '粒子：关'", "$sender.Child.Text = (T 'particlesOff')", 'i18n particles off click', 1)
+replaceAll("New-RoundButton '音效设置'", "New-RoundButton (T 'soundSet')", 'i18n sound button', 1)
+replaceAll("$title.Text = '音效设置'", "$title.Text = (T 'soundSet')", 'i18n sound title', 1)
+replaceAll("New-RoundButton '碎碎念设置'", "New-RoundButton (T 'mutterSet')", 'i18n mutter button', 1)
+replaceAll("$title.Text = '碎碎念设置 · '", "$title.Text = (T 'mutterSet') + ' · '", 'i18n mutter title', 1)
+replaceAll("New-RoundButton '关闭菜单'", "New-RoundButton (T 'closeMenu')", 'i18n close menu', 1)
+replaceAll("'语音（即将推出）'", "(T 'voiceSoon')", 'i18n voice', 2)
+replaceAll("'表情包（即将推出）'", "(T 'stickerSoon')", 'i18n stickers', 2)
+replaceAll("'等待时间 ' + [string]([int][double]$st.Prefs.mutterWait) + ' 秒'", "(T 'wait') + [string]([int][double]$st.Prefs.mutterWait) + (T 'seconds')", 'i18n wait label', 1)
+replaceAll("'等待时间 ' + [string]([int]$sender.Value) + ' 秒'", "(T 'wait') + [string]([int]$sender.Value) + (T 'seconds')", 'i18n wait label 2', 1)
+replaceAll("$formText = '状态1'", "$formText = (T 'form1')", 'i18n form1', 1)
+replaceAll("$formText = '状态2'", "$formText = (T 'form2')", 'i18n form2', 1)
+
+
 // ── 12. 注释行与残留的 DSH 会话函数 ─────────────────────────────────────────
 replaceOnce(
   '# v0.4.0: 统一透明桌面显示 + 常驻信息框（名字/余额/峰谷/今日消耗）+ 桌面菜单（大小/文本框/形态/记账/音效）',

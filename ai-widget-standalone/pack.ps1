@@ -50,8 +50,23 @@ Copy-Item -LiteralPath (Join-Path $hub 'assets\lhm') -Destination (Join-Path $Ou
 Copy-Item -LiteralPath (Join-Path $hub 'assets\presentmon') -Destination (Join-Path $OutDir 'presentmon') -Recurse -Force
 Copy-IfExists (Join-Path $hub 'assets\fps-monitor.ps1') (Join-Path $OutDir 'fps-monitor.ps1') | Out-Null
 
+# 卸载器（安装后由开始菜单快捷方式调用）
+Copy-IfExists (Join-Path $here 'installer\卸载.ps1') (Join-Path $OutDir '卸载.ps1') | Out-Null
+
 $all = @(Get-ChildItem -LiteralPath $OutDir -Recurse -File)
 $size = [math]::Round((($all | Measure-Object -Property Length -Sum).Sum) / 1MB, 1)
 Write-Output ('已打包：' + $OutDir)
 Write-Output ('文件 ' + $all.Count + ' 个，约 ' + $size + ' MB')
 Write-Output '把整个目录拷到目标机器，双击「启动.bat」即可；首次在设置窗口里填 DeepSeek API Key。'
+
+# ── 安装包（带语言选择 / 安装位置 / 快捷方式） ──────────────────────────────
+$pk = Join-Path $repo 'dist\AI娘集中营-安装包'
+if (Test-Path -LiteralPath $pk) { Remove-Item -LiteralPath $pk -Recurse -Force }
+New-Item -ItemType Directory -Path $pk -Force | Out-Null
+Copy-IfExists (Join-Path $here 'installer\安装.ps1') (Join-Path $pk '安装.ps1') | Out-Null
+Copy-IfExists (Join-Path $here 'installer\安装.bat') (Join-Path $pk '安装.bat') | Out-Null
+Copy-Item -LiteralPath $OutDir -Destination (Join-Path $pk 'payload') -Recurse -Force
+$pkFiles = @(Get-ChildItem -LiteralPath $pk -Recurse -File)
+$pkSize = [math]::Round((($pkFiles | Measure-Object -Property Length -Sum).Sum) / 1MB, 1)
+Write-Output ('已打包安装包：' + $pk)
+Write-Output ('文件 ' + $pkFiles.Count + ' 个，约 ' + $pkSize + ' MB；双击「安装.bat」可选择语言与安装位置')

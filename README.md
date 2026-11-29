@@ -38,6 +38,7 @@ DeepSeek Harness（DSH）Web 界面右下角的一只常驻桌宠：**Gemini娘*
 | [`dsh-xiaoke-widget/`](dsh-xiaoke-widget/README.md) | **Claude娘**（`dsh-xiaoke-widget`） | 珊瑚橙 | `/dsh-xiaoke/` | 独立版（装 hub 就不需要） |
 | [`dsh-gpt-niang-widget/`](dsh-gpt-niang-widget/README.md) | **GPT娘**（`dsh-gpt-niang-widget`） | 青绿 | `/dsh-gptniang/` | 独立版（装 hub 就不需要） |
 | [`dsh-ai-widget-hub/`](dsh-ai-widget-hub/README.md) | **AI娘挂件中心**（`dsh-ai-widget-hub`）—— 内置全部 9 只，统一开关 | 挂件管理面板 | 左侧栏「AI娘」 | **自包含：装它即可** |
+| [`ai-widget-standalone/`](ai-widget-standalone/README.md) | **AI娘集中营 独立版**（不依赖 DSH，Windows 桌面应用；支持 简/繁/英 安装与界面） | 独立应用 | 桌面托盘 |
 
 上表前 8 行是挂件本身，功能一致，路由 / 存储 / DOM 全部隔离，彼此可以**同时安装、同时显示**（每只的详细说明见各自目录）。
 最后一行「AI娘挂件中心」不是挂件，而是**把 9 只挂件的运行时打包在一起**的管理插件：

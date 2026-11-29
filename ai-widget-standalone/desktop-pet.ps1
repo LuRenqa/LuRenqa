@@ -9,6 +9,48 @@ param(
 
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml, System.Windows.Forms, System.Drawing
 
+# ===== 语言（独立版主程序在配置里下发 lang：zh-CN / zh-TW / en）=====
+$script:Lang = 'zh-CN'
+$script:Strings = @{
+  balance     = @{ 'zh-CN' = '余额 ';        'zh-TW' = '餘額 ';          en = 'Balance ' }
+  peakPrefix  = @{ 'zh-CN' = '峰谷 ';        'zh-TW' = '峰谷 ';          en = 'Peak ' }
+  peak        = @{ 'zh-CN' = '峰时';         'zh-TW' = '峰時';           en = 'peak' }
+  valley      = @{ 'zh-CN' = '谷时';         'zh-TW' = '谷時';           en = 'off-peak' }
+  remaining   = @{ 'zh-CN' = ' · 剩余 ';     'zh-TW' = ' · 剩餘 ';       en = ' · left ' }
+  hours       = @{ 'zh-CN' = ' 小时 ';       'zh-TW' = ' 小時 ';         en = ' h ' }
+  minutes     = @{ 'zh-CN' = ' 分';          'zh-TW' = ' 分';            en = ' m' }
+  seconds     = @{ 'zh-CN' = ' 秒';          'zh-TW' = ' 秒';            en = ' s' }
+  dash        = @{ 'zh-CN' = '—';            'zh-TW' = '—';              en = '—' }
+  perfTitle   = @{ 'zh-CN' = ' 性能监控';    'zh-TW' = ' 效能監控';      en = ' Performance' }
+  refresh     = @{ 'zh-CN' = '刷新参数';     'zh-TW' = '重新整理';       en = 'Refresh' }
+  closeWin    = @{ 'zh-CN' = '关闭窗口';     'zh-TW' = '關閉視窗';       en = 'Close' }
+  menu        = @{ 'zh-CN' = ' · 菜单';      'zh-TW' = ' · 選單';        en = ' · Menu' }
+  esportsMenu = @{ 'zh-CN' = ' · ⚡ 电竞菜单'; 'zh-TW' = ' · ⚡ 電競選單';  en = ' · ⚡ Game mode' }
+  textScale   = @{ 'zh-CN' = '文本框大小';   'zh-TW' = '文字框大小';     en = 'Text box size' }
+  esportsOn   = @{ 'zh-CN' = '电竞：开';     'zh-TW' = '電競：開';       en = 'Game: on' }
+  esportsOff  = @{ 'zh-CN' = '电竞：关';     'zh-TW' = '電競：關';       en = 'Game: off' }
+  particlesOn = @{ 'zh-CN' = '粒子：开';     'zh-TW' = '粒子：開';       en = 'Particles: on' }
+  particlesOff= @{ 'zh-CN' = '粒子：关';     'zh-TW' = '粒子：關';       en = 'Particles: off' }
+  soundSet    = @{ 'zh-CN' = '音效设置';     'zh-TW' = '音效設定';       en = 'Sound' }
+  mutterSet   = @{ 'zh-CN' = '碎碎念设置';   'zh-TW' = '碎念設定';       en = 'Chatter' }
+  closeMenu   = @{ 'zh-CN' = '关闭菜单';     'zh-TW' = '關閉選單';       en = 'Close menu' }
+  voiceSoon   = @{ 'zh-CN' = (T 'voiceSoon'); 'zh-TW' = '語音（即將推出）'; en = 'Voice (soon)' }
+  stickerSoon = @{ 'zh-CN' = (T 'stickerSoon'); 'zh-TW' = '表情包（即將推出）'; en = 'Stickers (soon)' }
+  wait        = @{ 'zh-CN' = '等待时间 ';    'zh-TW' = '等待時間 ';      en = 'Wait ' }
+  form1       = @{ 'zh-CN' = '状态1';        'zh-TW' = '狀態1';          en = 'Form 1' }
+  form2       = @{ 'zh-CN' = '状态2';        'zh-TW' = '狀態2';          en = 'Form 2' }
+}
+function T([string]$key) {
+  try {
+    $m = $script:Strings[$key]
+    if ($m) {
+      if ($m.ContainsKey($script:Lang)) { return [string]$m[$script:Lang] }
+      if ($m.ContainsKey('zh-CN')) { return [string]$m['zh-CN'] }
+    }
+  } catch {}
+  return $key
+}
+
 # 资源根：本目录（打包后的 dist）优先；仓库里开发时退回同级插件目录的 assets
 $script:AssetRoot = $PSScriptRoot
 if (-not (Test-Path -LiteralPath (Join-Path $script:AssetRoot 'lhm'))) {
@@ -213,17 +255,17 @@ function Fetch-PetData($st) {
 function Peak-Text($st) {
   try {
     $isPeak = ($st.Data.isPeak -eq $true)
-    $txt = '谷时'
-    if ($isPeak) { $txt = '峰时' }
+    $txt = (T 'valley')
+    if ($isPeak) { $txt = (T 'peak') }
     $at = [double]$st.Data.peakAt
     if ($at -le 0) { return $txt + ' · 剩余 —' }
     $remain = [long]($at - [DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
     if ($remain -lt 0) { $remain = 0 }
     $h = [int][math]::Floor($remain / 3600)
     $m = [int][math]::Floor(($remain % 3600) / 60)
-    if ($h -gt 0) { return $txt + ' · 剩余 ' + $h + ' 小时 ' + $m + ' 分' }
-    if ($m -gt 0) { return $txt + ' · 剩余 ' + $m + ' 分' }
-    return $txt + ' · 剩余 ' + $remain + ' 秒'
+    if ($h -gt 0) { return $txt + (T 'remaining') + $h + (T 'hours') + $m + (T 'minutes') }
+    if ($m -gt 0) { return $txt + (T 'remaining') + $m + (T 'minutes') }
+    return $txt + (T 'remaining') + $remain + (T 'seconds')
   } catch { return '—' }
 }
 function Update-PetInfo($st) {
@@ -233,11 +275,11 @@ function Update-PetInfo($st) {
     $st.Data = $data
     $st.TxtName.Text = [string]$st.Cfg.name
     if ($null -ne $data.balance) {
-      $st.TxtBalance.Text = '余额 ' + (Format-Money $data.balance $data.currency)
+      $st.TxtBalance.Text = (T 'balance') + (Format-Money $data.balance $data.currency)
     } else {
-      $st.TxtBalance.Text = '余额 —'
+      $st.TxtBalance.Text = (T 'balance') + (T 'dash')
     }
-    $st.TxtPeak.Text = '峰谷 ' + (Peak-Text $st)
+    $st.TxtPeak.Text = (T 'peakPrefix') + (Peak-Text $st)
     if ($st.Data.isPeak -eq $true) {
       $st.TxtPeak.Foreground = New-Brush '#e04545' 1
     } else {
@@ -535,7 +577,7 @@ function Open-Performance($st) {
     $win.AllowsTransparency = $true
     $win.Background = [System.Windows.Media.Brushes]::Transparent
     $win.ShowInTaskbar = $true
-    $win.Title = [string]$st.Cfg.name + ' 性能监控'
+    $win.Title = [string]$st.Cfg.name + (T 'perfTitle')
     $win.Topmost = $true
     $win.Width = 560
     $win.Height = 760
@@ -743,10 +785,10 @@ function Open-Performance($st) {
     $footer = New-Object System.Windows.Controls.StackPanel
     [System.Windows.Controls.Grid]::SetRow($footer, 2)
     [void]$root.Children.Add($footer)
-    $refresh = New-RoundButton '刷新参数' '#1b2456' '#e6f7ff' 34 13
+    $refresh = New-RoundButton (T 'refresh') '#1b2456' '#e6f7ff' 34 13
     $refresh.Margin = New-Object System.Windows.Thickness(0, 6, 0, 4)
     [void]$footer.Children.Add($refresh)
-    $close2 = New-RoundButton '关闭窗口' '#eef0f7' '#2a2140' 34 13
+    $close2 = New-RoundButton (T 'closeWin') '#eef0f7' '#2a2140' 34 13
     $close2.Tag = $win
     $close2.add_MouseLeftButtonDown({ param($sender, $e) try { $e.Handled = $true } catch {} })
     $close2.add_MouseLeftButtonUp({ param($sender, $e) try { $sender.Tag.Close(); $e.Handled = $true } catch {} })
@@ -1288,7 +1330,7 @@ function Open-Menu($st) {
     $st.MenuGameHeader = $gameHeader
 
     $title = New-Object System.Windows.Controls.TextBlock
-    $title.Text = [string]$st.Cfg.name + ' · 菜单'
+    $title.Text = [string]$st.Cfg.name + (T 'menu')
     $st.MenuTitle = $title
     $title.FontSize = 15
     $title.FontWeight = [System.Windows.FontWeights]::SemiBold
@@ -1361,7 +1403,7 @@ function Open-Menu($st) {
 
 
     $lbl2 = New-Object System.Windows.Controls.TextBlock
-    $lbl2.Text = '文本框大小'
+    $lbl2.Text = (T 'textScale')
     $lbl2.FontSize = 12
     $lbl2.Foreground = New-Brush '#4b4660' 1
     $lbl2.Margin = New-Object System.Windows.Thickness(0, 8, 0, 2)
@@ -1412,8 +1454,8 @@ function Open-Menu($st) {
     $stateRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
     $stateRow.Margin = New-Object System.Windows.Thickness(0, 12, 0, 0)
 
-    $formText = '状态1'
-    if ($st.Prefs.form2) { $formText = '状态2' }
+    $formText = (T 'form1')
+    if ($st.Prefs.form2) { $formText = (T 'form2') }
     $btnForm = New-RoundButton $formText $accent '#ffffff' 28 10
     $btnForm.Width = 96
     $btnForm.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Left
@@ -1437,8 +1479,8 @@ function Open-Menu($st) {
     })
     [void]$stateRow.Children.Add($btnForm)
 
-    $esportsText = '电竞：关'
-    if ($st.Prefs.esports) { $esportsText = '电竞：开' }
+    $esportsText = (T 'esportsOff')
+    if ($st.Prefs.esports) { $esportsText = (T 'esportsOn') }
     $btnEsports = New-RoundButton $esportsText '#eef0f7' '#2a2140' 28 10
     $btnEsports.Width = 96
     $btnEsports.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Left
@@ -1456,7 +1498,7 @@ function Open-Menu($st) {
         Play-Sound $s2 ([string]$s2.Cfg.sound1)
         if ($s2.Prefs.esports) { Show-Particles $s2 'esports-on' } else { Show-Particles $s2 'esports-off' }
         Save-Prefs
-        if ($s2.Prefs.esports) { $sender.Child.Text = '电竞：开' } else { $sender.Child.Text = '电竞：关' }
+        if ($s2.Prefs.esports) { $sender.Child.Text = (T 'esportsOn') } else { $sender.Child.Text = (T 'esportsOff') }
         if ($s2.FormBtn) {
           if ($s2.Prefs.esports) { $s2.FormBtn.Visibility = [System.Windows.Visibility]::Collapsed } else { $s2.FormBtn.Visibility = [System.Windows.Visibility]::Visible }
         }
@@ -1467,8 +1509,8 @@ function Open-Menu($st) {
     })
     [void]$stateRow.Children.Add($btnEsports)
 
-    $particlesText = '粒子：开'
-    if ($st.Prefs.particles -eq $false) { $particlesText = '粒子：关' }
+    $particlesText = (T 'particlesOn')
+    if ($st.Prefs.particles -eq $false) { $particlesText = (T 'particlesOff') }
     $btnParticles = New-RoundButton $particlesText '#eef0f7' '#2a2140' 28 10
     $btnParticles.Width = 96
     $btnParticles.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Left
@@ -1479,7 +1521,7 @@ function Open-Menu($st) {
         $s2 = $sender.Tag
         $s2.Prefs.particles = (-not $s2.Prefs.particles)
         Save-Prefs
-        if ($s2.Prefs.particles) { $sender.Child.Text = '粒子：开' } else { $sender.Child.Text = '粒子：关' }
+        if ($s2.Prefs.particles) { $sender.Child.Text = (T 'particlesOn') } else { $sender.Child.Text = (T 'particlesOff') }
         $e.Handled = $true
       } catch {}
     })
@@ -1530,25 +1572,25 @@ function Open-Menu($st) {
     $st.FormBtn = $btnForm
     if ($st.Prefs.esports) { $btnForm.Visibility = [System.Windows.Visibility]::Collapsed }
 
-    $btnSound = New-RoundButton '音效设置' '#eef0f7' '#2a2140' 30 10
+    $btnSound = New-RoundButton (T 'soundSet') '#eef0f7' '#2a2140' 30 10
     $btnSound.Tag = $st
     $btnSound.add_MouseLeftButtonUp({ param($sender, $e) try { Open-SoundMenu $sender.Tag; $e.Handled = $true } catch {} })
     [void]$stack.Children.Add($btnSound)
 
-    $btnMutterSet = New-RoundButton '碎碎念设置' '#eef0f7' '#2a2140' 30 10
+    $btnMutterSet = New-RoundButton (T 'mutterSet') '#eef0f7' '#2a2140' 30 10
     $btnMutterSet.Tag = $st
     $btnMutterSet.add_MouseLeftButtonUp({ param($sender, $e) try { Open-MutterMenu $sender.Tag; $e.Handled = $true } catch {} })
     [void]$stack.Children.Add($btnMutterSet)
 
-    $btnVoice = New-RoundButton '语音（即将推出）' '#f2f3f7' '#9a96a8' 28 10
+    $btnVoice = New-RoundButton (T 'voiceSoon') '#f2f3f7' '#9a96a8' 28 10
     $btnVoice.Opacity = 0.75
     [void]$stack.Children.Add($btnVoice)
 
-    $btnMutter = New-RoundButton '表情包（即将推出）' '#f2f3f7' '#9a96a8' 28 10
+    $btnMutter = New-RoundButton (T 'stickerSoon') '#f2f3f7' '#9a96a8' 28 10
     $btnMutter.Opacity = 0.75
     [void]$stack.Children.Add($btnMutter)
 
-    $btnClose = New-RoundButton '关闭菜单' '#eef0f7' '#2a2140' 28 10
+    $btnClose = New-RoundButton (T 'closeMenu') '#eef0f7' '#2a2140' 28 10
     $btnClose.Tag = $st
     $btnClose.add_MouseLeftButtonUp({ param($sender, $e) try { $s2 = $sender.Tag; if ($s2.HwTimer) { $s2.HwTimer.Stop(); $s2.HwTimer = $null }; if ($s2.MenuWin) { $s2.MenuWin.Close() }; $s2.MenuWin = $null; $e.Handled = $true } catch {} })
     [void]$stack.Children.Add($btnClose)
@@ -1595,7 +1637,7 @@ function Open-SoundMenu($st) {
     $win.Content = $border
 
     $title = New-Object System.Windows.Controls.TextBlock
-    $title.Text = '音效设置'
+    $title.Text = (T 'soundSet')
     $title.FontSize = 14
     $title.FontWeight = [System.Windows.FontWeights]::SemiBold
     $title.Foreground = New-Brush ([string]$st.Cfg.accent) 1
@@ -1906,7 +1948,7 @@ function Open-MutterMenu($st) {
     $win.Content = $border
 
     $title = New-Object System.Windows.Controls.TextBlock
-    $title.Text = '碎碎念设置 · ' + [string]$st.Cfg.name
+    $title.Text = (T 'mutterSet') + ' · ' + [string]$st.Cfg.name
     $title.FontSize = 14
     $title.FontWeight = [System.Windows.FontWeights]::SemiBold
     $title.Foreground = New-Brush ([string]$st.Cfg.accent) 1
@@ -1939,7 +1981,7 @@ function Open-MutterMenu($st) {
     [void]$stack.Children.Add($toggle)
 
     $waitLbl = New-Object System.Windows.Controls.TextBlock
-    $waitLbl.Text = '等待时间 ' + [string]([int][double]$st.Prefs.mutterWait) + ' 秒'
+    $waitLbl.Text = (T 'wait') + [string]([int][double]$st.Prefs.mutterWait) + (T 'seconds')
     $waitLbl.FontSize = 12
     $waitLbl.Foreground = New-Brush '#4b4660' 1
     $waitLbl.Margin = New-Object System.Windows.Thickness(0, 10, 0, 2)
@@ -1960,7 +2002,7 @@ function Open-MutterMenu($st) {
         $s2 = $sender.Tag
         if ($null -eq $s2) { return }
         $s2.Prefs.mutterWait = [double]$sender.Value
-        if ($s2.MutterWaitLbl) { $s2.MutterWaitLbl.Text = '等待时间 ' + [string]([int]$sender.Value) + ' 秒' }
+        if ($s2.MutterWaitLbl) { $s2.MutterWaitLbl.Text = (T 'wait') + [string]([int]$sender.Value) + (T 'seconds') }
         Save-Prefs
         Reset-MutterTimer $s2
       } catch {}
@@ -2206,7 +2248,7 @@ function Apply-Menu-Theme($st) {
         $glow.Opacity = 0.85
         $st.MenuBorder.Effect = $glow
       } catch {}
-      if ($st.MenuTitle) { $st.MenuTitle.Text = [string]$st.Cfg.name + ' · ⚡ 电竞菜单' }
+      if ($st.MenuTitle) { $st.MenuTitle.Text = [string]$st.Cfg.name + (T 'esportsMenu') }
       if ($st.MenuGameHeader) { $st.MenuGameHeader.Text = '🐾  GAME ON ▶▶' }
       if ($st.MenuAccentLine) { $st.MenuAccentLine.Visibility = [System.Windows.Visibility]::Visible; $st.MenuAccentLine.Background = New-Brush '#6ff7ff' 0.7 }
       if ($st.MenuDecor) { $st.MenuDecor.Visibility = [System.Windows.Visibility]::Visible }
@@ -2231,7 +2273,7 @@ function Apply-Menu-Theme($st) {
       $st.MenuBorder.BorderBrush = New-Brush $accent 0.9
       $st.MenuBorder.BorderThickness = New-Object System.Windows.Thickness(1.5)
       $st.MenuBorder.Effect = $null
-      if ($st.MenuTitle) { $st.MenuTitle.Text = [string]$st.Cfg.name + ' · 菜单' }
+      if ($st.MenuTitle) { $st.MenuTitle.Text = [string]$st.Cfg.name + (T 'menu') }
       if ($st.MenuGameHeader) { $st.MenuGameHeader.Text = '' }
       if ($st.MenuAccentLine) { $st.MenuAccentLine.Visibility = [System.Windows.Visibility]::Collapsed }
       if ($st.MenuDecor) { $st.MenuDecor.Visibility = [System.Windows.Visibility]::Collapsed }
@@ -2780,7 +2822,7 @@ function Sync-Config() {
     if (-not $info) { return }
     if ($info.LastWriteTime -le $script:ConfigMtime) { return }
     $script:ConfigMtime = $info.LastWriteTime
-    $cfg = Read-JsonFile $ConfigFile
+    $cfg = Read-JsonFile $ConfigFile`n    if (`$cfg -and `$cfg.lang) { `$script:Lang = [string]`$cfg.lang }
     if (-not $cfg) { return }
     $pets = @()
     try { $pets = @($cfg.pets) } catch {}
