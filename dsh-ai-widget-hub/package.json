@@ -25,10 +25,10 @@
     "assets/mutter-lines.txt",
     "assets/wallpapers/*.png",
     "assets/esports/*.png",
-    "assets/lhm/*",
-    "assets/presentmon/*",
+    "assets/lhm/**",
+    "assets/presentmon/**",
     "assets/fps-monitor.ps1",
-    "assets/rtss/*"
+    "assets/rtss/**"
   ],
   "dsh": {
     "bundle": {

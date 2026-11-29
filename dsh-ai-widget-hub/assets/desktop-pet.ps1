@@ -600,6 +600,7 @@ function Open-Performance($st) {
     $closeBtn.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
     $closeBtn.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
     $closeBtn.Tag = $win
+    try { $closeBtn.Child.VerticalAlignment = [System.Windows.VerticalAlignment]::Center; $closeBtn.Child.TextAlignment = [System.Windows.TextAlignment]::Center; $closeBtn.Child.FontSize = 14; $closeBtn.Child.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe UI Symbol'); $closeBtn.Child.LineHeight = 28; $closeBtn.Child.LineStackingStrategy = [System.Windows.LineStackingStrategy]::BlockLineHeight } catch {}
     $closeBtn.add_MouseLeftButtonDown({ param($sender, $e) try { $e.Handled = $true } catch {} })
     $closeBtn.add_MouseLeftButtonUp({ param($sender, $e) try { $sender.Tag.Close(); $e.Handled = $true } catch {} })
     # close added after min
