@@ -795,7 +795,11 @@ function Open-Performance($st) {
             $h = $ui.dispHistories[$di]
             [void]$h.Add($plotFps)
             while ($h.Count -gt 40) { $h.RemoveAt(0) }
-            Draw-PerfChart $ui.dispCanvas $ui.dispPolys[$di] $h 144
+            $mn = 1000.0; $mx = 0.0
+            foreach ($vv in $h) { if ([double]$vv -lt $mn) { $mn = [double]$vv }; if ([double]$vv -gt $mx) { $mx = [double]$vv } }
+            if ($mn -gt $mx) { $mn = 0; $mx = 1 }
+            $pad = 0.5; if (($mx - $mn) -lt 2) { $pad = 1.0 } elseif (($mx - $mn) -gt 20) { $pad = 3.0 }
+            Draw-PerfChartRange $ui.dispCanvas $ui.dispPolys[$di] $h ($mn - $pad) ($mx + $pad)
             foreach ($vv in $h) { $sumAll += [double]$vv; $cntAll++ }
           } catch {}
         }
