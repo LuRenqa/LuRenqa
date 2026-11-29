@@ -100,7 +100,7 @@ function Install-App([string]$dir, [string]$lang, [bool]$desktop, [bool]$startme
   $vbs = @'
 Set sh = CreateObject("WScript.Shell")
 p = CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName)
-sh.Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & p & "\AI娘集中营.ps1""", 0, False
+sh.Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & p & "\AIGirlsHub.ps1""", 0, False
 '@
   $enc = New-Object System.Text.UTF8Encoding($false)
   [System.IO.File]::WriteAllText((Join-Path $dir '启动.vbs'), $vbs, $enc)

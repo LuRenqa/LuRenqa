@@ -22,7 +22,7 @@ function Copy-IfExists([string]$src, [string]$dst) {
 }
 
 # 1) 脚本与说明
-foreach ($f in @('AI娘集中营.ps1', 'desktop-pet.ps1', 'mutter-lines.txt', '启动.bat', '调试启动.bat', 'README.md')) {
+foreach ($f in @('AIGirlsHub.ps1', 'desktop-pet.ps1', 'mutter-lines.txt', '启动.bat', '调试启动.bat', 'README.md')) {
   Copy-IfExists (Join-Path $here $f) (Join-Path $OutDir $f) | Out-Null
 }
 
@@ -66,7 +66,7 @@ Write-Output '把整个目录拷到目标机器，双击「启动.bat」即可�
 $pk = Join-Path $repo 'dist\AI娘集中营-安装包'
 if (Test-Path -LiteralPath $pk) { Remove-Item -LiteralPath $pk -Recurse -Force }
 New-Item -ItemType Directory -Path $pk -Force | Out-Null
-Copy-IfExists (Join-Path $here 'installer\安装.ps1') (Join-Path $pk '安装.ps1') | Out-Null
+Copy-IfExists (Join-Path $here 'installer\install.ps1') (Join-Path $pk 'install.ps1') | Out-Null
 Copy-IfExists (Join-Path $here 'installer\安装.bat') (Join-Path $pk '安装.bat') | Out-Null
 Copy-Item -LiteralPath $OutDir -Destination (Join-Path $pk 'payload') -Recurse -Force
 $pkFiles = @(Get-ChildItem -LiteralPath $pk -Recurse -File)

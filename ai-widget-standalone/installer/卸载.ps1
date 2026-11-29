@@ -46,7 +46,7 @@ try {
         $_.ProcessId -ne $PID -and
         $_.CommandLine -and
         $_.CommandLine -like ('*' + $dir + '*') -and
-        $_.CommandLine -match '(AI娘集中营\.ps1|desktop-pet\.ps1|启动\.vbs)'
+        $_.CommandLine -match '(AIGirlsHub\.ps1|AI娘集中营\.ps1|desktop-pet\.ps1|启动\.vbs)'
       } |
       ForEach-Object { & taskkill /PID ([string]$_.ProcessId) /T /F 2>$null | Out-Null }
   } catch {}
