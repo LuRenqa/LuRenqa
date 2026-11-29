@@ -779,9 +779,9 @@ function Open-Performance($st) {
         } catch {}
         $fpsNow = [int]$script:PerfFrames
         $script:PerfFrames = 0
-        $plotFps = $fpsNow
+        $plotFps = if ($ui.gameFps -gt 0) { [int]$ui.gameFps } else { $fpsNow }
         if ($ui.gameFps -le 0 -and $ui.dispAvgList) {
-          for ($dj = 0; $dj -lt $ui.dispAvgList.Count; $dj++) { try { $ui.dispAvgList[0].Text = '当前界面：' + [string]$fpsNow + ' 帧' } catch {} }
+          for ($dj = 0; $dj -lt $ui.dispAvgList.Count; $dj++) { try { $ui.dispAvgList[0].Text = '当前界面：' + [string]$plotFps + ' 帧' } catch {} }
         }
         if ($ui.gameFps -gt 0 -and $ui.dispAvgList) { for ($dj = 0; $dj -lt $ui.dispAvgList.Count; $dj++) { try { $ui.dispAvgList[0].Text = '当前界面：' + [string]$fpsNow + ' 帧' } catch {} } }
         $script:PerfFrames = 0
