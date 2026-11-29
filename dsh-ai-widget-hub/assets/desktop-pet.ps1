@@ -543,6 +543,7 @@ function New-PerfChartFor($parent) {
   [void]$parent.Children.Add($c)
   return @{ canvas = $c; poly = $p; history = New-Object System.Collections.ArrayList }
       dispPolys = $dispPolys; dispHistories = $dispHistories; dispAvgList = $dispAvgList; dispCanvas = $dispCanvas
+      fpsCanvas = $fpsCanvas; fpsPoly = $fpsPoly; fpsHist = New-Object System.Collections.ArrayList
       gpuLoadCurrent = @(); gpuVolt = @(); gpuPower = @(); netText = $netText; netRx = $netRxChart; netTx = $netTxChart; netLastRx = -1; netLastTx = -1; netLastTick = [DateTime]::Now; powText = $powText; powChart = $powChart; powPeak = 0; memChart = $memChart; gameFps = 0; memTotalMB = 0; memFreq = ''
 }
 
@@ -667,6 +668,16 @@ function Open-Performance($st) {
       if ($dispAvgList.Count -gt 0) { $dispAvgList[0].Text = '当前界面：— 帧'; for ($di = 1; $di -lt $dispAvgList.Count; $di++) { $dispAvgList[$di].Visibility = [System.Windows.Visibility]::Collapsed }; $dispAvgList = @($dispAvgList[0]) }
     } catch {}
     try { if ($dispAvgList.Count -gt 0) { $dispAvgList[0].Visibility = [System.Windows.Visibility]::Visible } } catch {}
+    try { $dispCanvas.Visibility = [System.Windows.Visibility]::Collapsed } catch {}
+    $fpsCanvas = New-Object System.Windows.Controls.Canvas
+    $fpsCanvas.Width = 500
+    $fpsCanvas.Height = 80
+    $fpsCanvas.Background = New-Brush '#071026' 0.55
+    $fpsPoly = New-Object System.Windows.Shapes.Polyline
+    $fpsPoly.Stroke = New-Brush '#6ff7ff' 1
+    $fpsPoly.StrokeThickness = 2
+    [void]$fpsCanvas.Children.Add($fpsPoly)
+    [void]$dispCard.stack.Children.Add($fpsCanvas)
     [void]$dispCard.stack.Children.Add($dispCanvas)
     [void]$cards.Children.Add($dispCard.border)
 
@@ -774,6 +785,16 @@ function Open-Performance($st) {
         $fpsNow = [int]$script:PerfFrames
         $script:PerfFrames = 0
         $plotFps = if ($ui.gameFps -gt 0) { [int]$ui.gameFps } else { [math]::Min($fpsNow, 60) }
+        try {
+          if ($ui.fpsHist) {
+            [void]$ui.fpsHist.Add($plotFps)
+            while ($ui.fpsHist.Count -gt 40) { $ui.fpsHist.RemoveAt(0) }
+            $fmn = 1000.0; $fmx = 0.0
+            foreach ($vv in $ui.fpsHist) { if ([double]$vv -lt $fmn) { $fmn = [double]$vv }; if ([double]$vv -gt $fmx) { $fmx = [double]$vv } }
+            if ($fmn -gt $fmx) { $fmn = 0; $fmx = 1 }
+            Draw-PerfChartRange $ui.fpsCanvas $ui.fpsPoly $ui.fpsHist ($fmn - 1) ($fmx + 1)
+          }
+        } catch {}
         $glNote = (@(Get-Process -Name java,javaw -ErrorAction SilentlyContinue).Count -gt 0)
         if ($ui.gameFps -le 0 -and $ui.dispAvgList) {
           for ($dj = 0; $dj -lt $ui.dispAvgList.Count; $dj++) { try { $ui.dispAvgList[0].Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' } } catch {} }
