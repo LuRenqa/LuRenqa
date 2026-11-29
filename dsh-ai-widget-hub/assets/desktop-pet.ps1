@@ -683,7 +683,8 @@ function Open-Performance($st) {
 
     try { if ($fpsCanvas) { $fpsCanvas.Visibility = [System.Windows.Visibility]::Collapsed } } catch {}
     $fpsCard = New-PerfCard '帧率'
-    $fpsText = Add-PerfLine $fpsCard '当前界面：— 帧' 20
+    $fpsText = Add-PerfLine $fpsCard '当前界面：— 帧' 24
+    try { $fpsText.TextWrapping = [System.Windows.TextWrapping]::NoWrap } catch {}
     try { $fpsText.Foreground = New-Brush '#dff6ff' 1 } catch {}
     try { $fpsText.FontFamily = New-Object System.Windows.Media.FontFamily('Consolas') } catch {}
     $fpsSpark = Add-PerfLine $fpsCard '' 28 '#6ff7ff'
@@ -879,7 +880,7 @@ function Open-Performance($st) {
             $si = [int][math]::Floor((([double]$plotFps - 45.0) / 20.0) * 7)
             if ($si -lt 0) { $si = 0 }; if ($si -gt 7) { $si = 7 }
             $ui.spark = [string]$ui.spark + [string]$sparkChars[$si]
-            if ($ui.spark.Length -gt 40) { $ui.spark = $ui.spark.Substring($ui.spark.Length - 40) }
+            if ($ui.spark.Length -gt 22) { $ui.spark = $ui.spark.Substring($ui.spark.Length - 22) }
             $sidx = [int][math]::Floor(([double]$plotFps / 70.0) * 7)
             if ($sidx -lt 0) { $sidx = 0 }; if ($sidx -gt 7) { $sidx = 7 }
             $svals = @($ui.fpsHist)
