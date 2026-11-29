@@ -2489,6 +2489,41 @@ public class HubRtss {
 "@ -ErrorAction SilentlyContinue
 } catch {}
 
+try {
+  Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+public class HubRtssOsd {
+  [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern IntPtr OpenFileMapping(uint access, bool inherit, string name);
+  [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr MapViewOfFile(IntPtr h, uint access, uint offHigh, uint offLow, UIntPtr bytes);
+  [DllImport("kernel32.dll")] static extern bool UnmapViewOfFile(IntPtr p);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  public static int GetFps() {
+    IntPtr h = OpenFileMapping(0x0004, false, "RTSSSharedMemoryV2");
+    if (h == IntPtr.Zero) return 0;
+    IntPtr p = MapViewOfFile(h, 0x0004, 0, 0, UIntPtr.Zero);
+    if (p == IntPtr.Zero) { CloseHandle(h); return 0; }
+    try {
+      int entrySize = Marshal.ReadInt32(p, 20);
+      int arrOffset = Marshal.ReadInt32(p, 24);
+      int arrSize = Marshal.ReadInt32(p, 28);
+      if (entrySize <= 0 || arrOffset <= 0 || arrSize <= 0 || arrSize > 64) return 0;
+      for (int i = 0; i < arrSize; i++) {
+        int off = arrOffset + i * entrySize;
+        string txt = Marshal.PtrToStringAnsi((IntPtr)(p.ToInt64() + off));
+        if (string.IsNullOrEmpty(txt)) continue;
+        Match m = Regex.Match(txt, @"(\d{1,3})\s*(?:FPS|fps)");
+        if (!m.Success) m = Regex.Match(txt, @"\b(\d{1,3})\b");
+        if (m.Success) { int v; if (int.TryParse(m.Groups[1].Value, out v) && v > 0 && v < 500) return v; }
+      }
+    } catch {} finally { UnmapViewOfFile(p); CloseHandle(h); }
+    return 0;
+  }
+}
+"@ -ErrorAction SilentlyContinue
+} catch {}
+
 function New-Pet($cfg) {
   $id = [string]$cfg.id
   $prefs = Get-Prefs $id
