@@ -845,7 +845,16 @@ function Open-Performance($st) {
           }
         } catch {}
         $glNote = (@(Get-Process -Name java,javaw -ErrorAction SilentlyContinue).Count -gt 0)
-        try { if ($ui.fpsText) { $ui.fpsText.Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' + [char]10 + [string]$ui.spark } } } catch {}
+        try {
+          if ($ui.fpsText) {
+            $sparkChars = '▁▂▃▄▅▆▇█'
+            $sidx = [int][math]::Floor(([double]$plotFps / 70.0) * 7)
+            if ($sidx -lt 0) { $sidx = 0 }; if ($sidx -gt 7) { $sidx = 7 }
+            $ui.spark = [string]$ui.spark + [string]$sparkChars[$sidx]
+            if ($ui.spark.Length -gt 40) { $ui.spark = $ui.spark.Substring($ui.spark.Length - 40) }
+            $ui.fpsText.Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' + [char]10 + [string]$ui.spark }
+          }
+        } catch {}
         if ($ui.gameFps -le 0 -and $ui.dispAvgList) {
           for ($dj = 0; $dj -lt $ui.dispAvgList.Count; $dj++) { try { $ui.dispAvgList[0].Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' } } catch {} }
         }
