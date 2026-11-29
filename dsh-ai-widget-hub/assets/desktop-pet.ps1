@@ -813,16 +813,18 @@ function Open-Performance($st) {
             if ($fmn -gt $fmx) { $fmn = 0; $fmx = 1 }
             $lo = $fmn - 1; $hi = $fmx + 1
             if (($hi - $lo) -lt 2) { $hi = $lo + 2 }
-            $pts = New-Object System.Windows.Media.PointCollection
+            $ui.fpsCanvas.Children.Clear()
             $n = $ui.fpsHist.Count
             for ($fi = 0; $fi -lt $n; $fi++) {
               $fx = 4 + 492 * $fi / [math]::Max(1, ($n - 1))
               $fv = [double]$ui.fpsHist[$fi]
               $fy = 80 - (($fv - $lo) / ($hi - $lo)) * 68
-              $pts.Add((New-Object System.Windows.Point($fx, $fy)))
+              $ln = New-Object System.Windows.Shapes.Line
+              $ln.X1 = $fx; $ln.X2 = $fx; $ln.Y1 = 80; $ln.Y2 = $fy
+              $ln.Stroke = New-Brush '#6ff7ff' 1
+              $ln.StrokeThickness = 2
+              [void]$ui.fpsCanvas.Children.Add($ln)
             }
-            $ui.fpsPoly.Points = $pts
-          }
         } catch {}
         $glNote = (@(Get-Process -Name java,javaw -ErrorAction SilentlyContinue).Count -gt 0)
         try { if ($ui.fpsText) { $ui.fpsText.Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' } } } catch {}
