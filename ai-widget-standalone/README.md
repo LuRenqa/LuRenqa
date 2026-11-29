@@ -38,6 +38,24 @@
 - PowerShell 5.1（系统自带）
 - 首次打开性能监控时允许一次 UAC（加载 LibreHardwareMonitor 需要管理员权限）
 
+## 安装（推荐：单文件 EXE）
+
+直接双击 **`AI娘集中营-安装程序.exe`**（约 25 MB，自带全部程序与美术资源）：
+
+- 自动解压到临时目录并弹出安装界面，安装完成/取消后临时文件自动清理
+- 安装界面可选择 **语言（简体中文 / 繁體中文 / English）**、**安装位置**、**桌面/开始菜单快捷方式**
+- 首次运行 Windows 可能弹 SmartScreen 提示（安装包未做代码签名），点「更多信息 → 仍要运行」即可
+- 静默安装同样可用：`AI娘集中营-安装程序.exe -Silent -InstallDir "D:\Apps\AI娘集中营" -Lang en`
+
+构建这个单文件 EXE（不需要 Inno/NSIS，用系统自带 csc）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File pack.ps1                 # 先产出便携目录 dist\AI娘集中营
+powershell -ExecutionPolicy Bypass -File installer\build-exe.ps1 # 再编译单文件安装程序（并复制到桌面）
+```
+
+## 安装（备用：安装包目录）
+
 ## 安装（推荐：安装包）
 
 双击 `dist/AI娘集中营-安装包/安装.bat`（由 `pack.ps1` 生成），安装界面可以：
