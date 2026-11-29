@@ -720,6 +720,7 @@ function Open-Performance($st) {
     $ui = @{
       mem = $memText; cpuName = $cpuName; cpuDetail = $cpuDetail
       memChart = $memChart; memTotalMB = 0; memFreq = ''; gameFps = 0
+      fpsCanvas = $fpsCanvas; fpsPoly = $fpsPoly; fpsHist = New-Object System.Collections.ArrayList
       netText = $netText; netRx = $netRxChart; netTx = $netTxChart; netLastRx = -1; netLastTx = -1; netLastTick = [DateTime]::Now
       powText = $powText; powChart = $powChart; powPeak = 0
       gpus = $gpuCards; disp = $dispText
