@@ -606,15 +606,24 @@ function Open-Performance($st) {
       try {
         $t = $sender.Tag
         if (-not $t.min) {
+          $t.savedH = $t.win.Height; $t.savedL = $t.win.Left; $t.savedT = $t.win.Top
           $t.scroll.Visibility = [System.Windows.Visibility]::Collapsed
           $t.footer.Visibility = [System.Windows.Visibility]::Collapsed
           $t.win.Height = 60
+          $wa = [System.Windows.SystemParameters]::WorkArea
+          $t.win.Top = $wa.Bottom - 60 - 8
+          $nl = $t.win.Left
+          if (($nl + $t.win.Width) -gt $wa.Right) { $nl = $wa.Right - $t.win.Width }
+          if ($nl -lt $wa.Left) { $nl = $wa.Left }
+          $t.win.Left = $nl
           $t.min = $true
           $sender.Child.Text = '□'
         } else {
           $t.scroll.Visibility = [System.Windows.Visibility]::Visible
           $t.footer.Visibility = [System.Windows.Visibility]::Visible
-          $t.win.Height = $t.h
+          $t.win.Height = $t.savedH
+          $t.win.Left = $t.savedL
+          $t.win.Top = $t.savedT
           $t.min = $false
           $sender.Child.Text = '—'
         }
