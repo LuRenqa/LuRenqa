@@ -855,6 +855,10 @@ function Open-Performance($st) {
         try {
           if ($ui.fpsText) {
             $sparkChars = '▁▂▃▄▅▆▇█'
+            $si = [int][math]::Floor((([double]$plotFps - 30.0) / 40.0) * 7)
+            if ($si -lt 0) { $si = 0 }; if ($si -gt 7) { $si = 7 }
+            $ui.spark = [string]$ui.spark + [string]$sparkChars[$si]
+            if ($ui.spark.Length -gt 40) { $ui.spark = $ui.spark.Substring($ui.spark.Length - 40) }
             $sidx = [int][math]::Floor(([double]$plotFps / 70.0) * 7)
             if ($sidx -lt 0) { $sidx = 0 }; if ($sidx -gt 7) { $sidx = 7 }
             $svals = @($ui.fpsHist)
