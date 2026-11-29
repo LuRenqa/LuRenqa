@@ -815,32 +815,32 @@ function Open-Performance($st) {
         $script:PerfFrames = 0
         $plotFps = if ($ui.gameFps -gt 0) { [int]$ui.gameFps } else { [math]::Min($fpsNow, 60) }
         try {
-          if ($st.PerfFpsHist) {
-            [void]$st.PerfFpsHist.Add($plotFps)
-            while ($st.PerfFpsHist.Count -gt 40) { $st.PerfFpsHist.RemoveAt(0) }
+          if ($tag.st.PerfFpsHist) {
+            [void]$tag.st.PerfFpsHist.Add($plotFps)
+            while ($tag.st.PerfFpsHist.Count -gt 40) { $tag.st.PerfFpsHist.RemoveAt(0) }
             $fmn = 1000.0; $fmx = 0.0
-            foreach ($vv in $st.PerfFpsHist) { if ([double]$vv -lt $fmn) { $fmn = [double]$vv }; if ([double]$vv -gt $fmx) { $fmx = [double]$vv } }
+            foreach ($vv in $tag.st.PerfFpsHist) { if ([double]$vv -lt $fmn) { $fmn = [double]$vv }; if ([double]$vv -gt $fmx) { $fmx = [double]$vv } }
             if ($fmn -gt $fmx) { $fmn = 0; $fmx = 1 }
             $lo = $fmn - 1; $hi = $fmx + 1
             if (($hi - $lo) -lt 2) { $hi = $lo + 2 }
-            $st.PerfFpsCanvas.Children.Clear()
-            $n = $st.PerfFpsHist.Count
+            $tag.st.PerfFpsCanvas.Children.Clear()
+            $n = $tag.st.PerfFpsHist.Count
             for ($fi = 0; $fi -lt $n; $fi++) {
               $fx = 4 + 492 * $fi / [math]::Max(1, ($n - 1))
-              $fv = [double]$st.PerfFpsHist[$fi]
+              $fv = [double]$tag.st.PerfFpsHist[$fi]
               $fy = 80 - (($fv - $lo) / ($hi - $lo)) * 68
               $ln = New-Object System.Windows.Shapes.Line
               $ln.X1 = $fx; $ln.X2 = $fx; $ln.Y1 = 80; $ln.Y2 = $fy
               $ln.Stroke = New-Brush '#6ff7ff' 1
               $ln.StrokeThickness = 2
-              [void]$st.PerfFpsCanvas.Children.Add($ln)
+              [void]$tag.st.PerfFpsCanvas.Children.Add($ln)
             }
           }
         } catch {}
         try {
-          if (-not $st.PerfFpsHist) { $st.PerfFpsHist = New-Object System.Collections.ArrayList }
+          if (-not $tag.st.PerfFpsHist) { $tag.st.PerfFpsHist = New-Object System.Collections.ArrayList }
           $sparkChars = '▁▂▃▄▅▆▇█'
-          $svals = @($st.PerfFpsHist)
+          $svals = @($tag.st.PerfFpsHist)
           if ($svals.Count -gt 0) {
             $smin = ($svals | Measure-Object -Minimum).Minimum
             $smax = ($svals | Measure-Object -Maximum).Maximum
