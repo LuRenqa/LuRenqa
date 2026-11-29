@@ -602,10 +602,10 @@ function Open-Performance($st) {
     $closeBtn.add_MouseLeftButtonUp({ param($sender, $e) try { $sender.Tag.Close(); $e.Handled = $true } catch {} })
     # close added after min
 
-    $minBtn = New-RoundButton '—' '#1b2456' '#e6f7ff' 28 12
+    $minBtn = New-RoundButton '−' '#1b2456' '#e6f7ff' 28 12
     $minBtn.Width = 34
     $minBtn.Height = 28
-    $minBtn.Margin = New-Object System.Windows.Thickness(6, 0, 0, 0)
+    $minBtn.Margin = New-Object System.Windows.Thickness(0)
     try { $minBtn.Child.VerticalAlignment = [System.Windows.VerticalAlignment]::Center; $minBtn.Child.TextAlignment = [System.Windows.TextAlignment]::Center; $minBtn.Child.FontSize = 14; $minBtn.Child.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe UI Symbol'); $minBtn.Child.LineHeight = 28; $minBtn.Child.LineStackingStrategy = [System.Windows.LineStackingStrategy]::BlockLineHeight } catch {}
     $minBtn.add_MouseLeftButtonDown({ param($sender, $e) try { $e.Handled = $true } catch {} })
     $minBtn.add_MouseLeftButtonUp({
