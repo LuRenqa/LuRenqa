@@ -701,6 +701,10 @@ function Open-Performance($st) {
     $fpsPoly.Points = $fpc
     try { $fpsCanvas.Visibility = [System.Windows.Visibility]::Collapsed } catch {}
     [void]$fpsCard.stack.Children.Add($fpsCanvas)
+    try { $fpsCanvas.Visibility = [System.Windows.Visibility]::Visible } catch {}
+    try { if ($fpsSpark) { $fpsSpark.Visibility = [System.Windows.Visibility]::Collapsed } } catch {}
+    $st.PerfFpsCanvas = $fpsCanvas
+    $st.PerfFpsHist = New-Object System.Collections.ArrayList
     [void]$cards.Children.Add($fpsCard.border)
 
     $netCard = New-PerfCard '网络'
@@ -811,32 +815,32 @@ function Open-Performance($st) {
         $script:PerfFrames = 0
         $plotFps = if ($ui.gameFps -gt 0) { [int]$ui.gameFps } else { [math]::Min($fpsNow, 60) }
         try {
-          if ($ui.fpsHist) {
-            [void]$ui.fpsHist.Add($plotFps)
-            while ($ui.fpsHist.Count -gt 40) { $ui.fpsHist.RemoveAt(0) }
+          if ($st.PerfFpsHist) {
+            [void]$st.PerfFpsHist.Add($plotFps)
+            while ($st.PerfFpsHist.Count -gt 40) { $st.PerfFpsHist.RemoveAt(0) }
             $fmn = 1000.0; $fmx = 0.0
-            foreach ($vv in $ui.fpsHist) { if ([double]$vv -lt $fmn) { $fmn = [double]$vv }; if ([double]$vv -gt $fmx) { $fmx = [double]$vv } }
+            foreach ($vv in $st.PerfFpsHist) { if ([double]$vv -lt $fmn) { $fmn = [double]$vv }; if ([double]$vv -gt $fmx) { $fmx = [double]$vv } }
             if ($fmn -gt $fmx) { $fmn = 0; $fmx = 1 }
             $lo = $fmn - 1; $hi = $fmx + 1
             if (($hi - $lo) -lt 2) { $hi = $lo + 2 }
-            $ui.fpsCanvas.Children.Clear()
-            $n = $ui.fpsHist.Count
+            $st.PerfFpsCanvas.Children.Clear()
+            $n = $st.PerfFpsHist.Count
             for ($fi = 0; $fi -lt $n; $fi++) {
               $fx = 4 + 492 * $fi / [math]::Max(1, ($n - 1))
-              $fv = [double]$ui.fpsHist[$fi]
+              $fv = [double]$st.PerfFpsHist[$fi]
               $fy = 80 - (($fv - $lo) / ($hi - $lo)) * 68
               $ln = New-Object System.Windows.Shapes.Line
               $ln.X1 = $fx; $ln.X2 = $fx; $ln.Y1 = 80; $ln.Y2 = $fy
               $ln.Stroke = New-Brush '#6ff7ff' 1
               $ln.StrokeThickness = 2
-              [void]$ui.fpsCanvas.Children.Add($ln)
+              [void]$st.PerfFpsCanvas.Children.Add($ln)
             }
           }
         } catch {}
         try {
-          if (-not $ui.fpsHist) { $ui.fpsHist = New-Object System.Collections.ArrayList }
+          if (-not $st.PerfFpsHist) { $st.PerfFpsHist = New-Object System.Collections.ArrayList }
           $sparkChars = '▁▂▃▄▅▆▇█'
-          $svals = @($ui.fpsHist)
+          $svals = @($st.PerfFpsHist)
           if ($svals.Count -gt 0) {
             $smin = ($svals | Measure-Object -Minimum).Minimum
             $smax = ($svals | Measure-Object -Maximum).Maximum
