@@ -683,7 +683,8 @@ function Open-Performance($st) {
 
     try { if ($fpsCanvas) { $fpsCanvas.Visibility = [System.Windows.Visibility]::Collapsed } } catch {}
     $fpsCard = New-PerfCard '帧率'
-    $fpsText = Add-PerfLine $fpsCard '当前界面：— 帧' 15
+    $fpsText = Add-PerfLine $fpsCard '当前界面：— 帧' 18
+    try { $fpsText.FontFamily = New-Object System.Windows.Media.FontFamily('Consolas') } catch {}
     $fpsSpark = Add-PerfLine $fpsCard '' 18 '#6ff7ff'
     try { $fpsSpark.FontFamily = New-Object System.Windows.Media.FontFamily('Consolas'); $fpsSpark.FontWeight = [System.Windows.FontWeights]::Bold } catch {}
     $fpsCanvas = New-Object System.Windows.Controls.Canvas
@@ -871,7 +872,7 @@ function Open-Performance($st) {
           }
             if ($ui.spark.Length -gt 40) { $ui.spark = $ui.spark.Substring($ui.spark.Length - 40) }
             try { $ui.fpsSpark.Text = [string]$ui.spark } catch {}
-            $ui.fpsText.Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' }
+            $ui.fpsText.Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' + [char]10 + [string]$ui.spark }
           }
         } catch {}
         if ($ui.gameFps -le 0 -and $ui.dispAvgList) {
