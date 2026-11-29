@@ -595,6 +595,8 @@ function Open-Performance($st) {
     $btnStack.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
     $closeBtn = New-RoundButton '✕' '#1b2456' '#e6f7ff' 28 12
     $closeBtn.Width = 34
+    $closeBtn.Height = 28
+    $closeBtn.Margin = New-Object System.Windows.Thickness(6, 0, 0, 0)
     $closeBtn.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
     $closeBtn.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
     $closeBtn.Tag = $win
