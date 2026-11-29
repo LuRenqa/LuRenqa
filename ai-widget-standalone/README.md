@@ -1,0 +1,96 @@
+# AI娘集中营 · 独立版（不依赖 DSH）
+
+把 **AI娘集中营** 从「DSH 插件」抽出来做成一个**独立应用**：不需要安装 DeepSeek Harness，双击就能在 Windows 桌面上养 9 只 AI娘。
+
+> 与 DSH 版（[`../dsh-ai-widget-hub/`](../dsh-ai-widget-hub/README.md)）同源：桌宠脚本 `desktop-pet.ps1`
+> 由 DSH 版的 `assets/desktop-pet.ps1` **自动生成**（见 `build.mjs`），只去掉依赖 DSH 的部分。
+
+## 它是什么
+
+一个原生 Windows 桌面程序（WPF + PowerShell 5.1，免安装、无第三方依赖）：
+
+- **9 只 AI娘桌宠**：Gemini / Kimi / GLM / 千问 / Grok / DeepSeek / Claude / GPT / MIMO
+- 每只可单独开关（设置窗口里的卡片），支持**双形态**（2 秒内连点三下切换，形态2 默认大 3 档）
+- **常驻信息框**：名字 / 余额 / 峰谷时段倒计时（余额来自 DeepSeek 官方接口，需填 API Key）
+- **桌面菜单**：大小、文本框大小、形态、电竞模式、粒子特效、音效设置、碎碎念设置、
+  「语音（即将推出）」「表情包（即将推出）」、性能监控
+- **性能监控**：CPU / GPU 型号与温度、占用、电压、功耗，内存，网速，每台显示器分辨率与帧率曲线
+  （内置 LibreHardwareMonitor 与 PresentMon，首次打开可能弹一次 UAC）
+- **碎碎念**：桌宠会按台词库自言自语（台词文件 `mutter-lines.txt`，可自己改）
+- 托盘图标：打开设置 / 全部开启 / 全部关闭 / 重新居中 / 退出
+
+## 与 DSH 版的区别（去掉了什么）
+
+| 项 | DSH 版 | 独立版 |
+| --- | --- | --- |
+| 运行方式 | 作为 DSH 插件，随 DSH 启动 | 双击 `启动.bat`，托盘常驻 |
+| 左侧栏「AI娘集中营」页面 | 有（Web UI） | **没有** → 换成 WPF 设置窗口（右键托盘或设置窗口） |
+| 今日消耗 / 本次消耗 | 有（来自 DSH 会话记账） | **已删除**（拿不到 DSH 会话数据） |
+| 菜单「记账（余额 / 今日消耗）」 | 有 | **已删除** |
+| 菜单「切换专属背景」 | 有（DSH 页面背景） | **已删除**（独立版没有宿主页面） |
+| 余额 / 峰谷 | 走 DSH 凭据或 API Key | **自己填 DeepSeek API Key**，直连官方接口 |
+| 碎碎念 / 语音占位 / 表情包占位 | 有 | **保留** |
+| 性能监控 | 有 | **保留** |
+
+## 运行要求
+
+- Windows 10 / 11
+- PowerShell 5.1（系统自带）
+- 首次打开性能监控时允许一次 UAC（加载 LibreHardwareMonitor 需要管理员权限）
+
+## 快速开始
+
+1. 双击 **`启动.bat`**（或 `调试启动.bat` 看控制台输出 / 自检）
+2. 弹出的设置窗口里：
+   - 粘贴 **DeepSeek API Key**（`sk-…`，开放平台 → API keys），点「保存并测试」
+   - 在 9 张卡片上开关想要的 AI娘（默认只开 MIMO娘）
+   - 「全部开启 / 全部关闭 / 刷新余额 / 桌宠重新居中」按需使用
+3. 关掉设置窗口不会退出程序，程序在**托盘**里（双击托盘图标可再打开设置）
+
+余额与峰谷每 60 秒自动刷新一次；没填 Key 时信息框显示「余额 —」。
+
+## 数据与文件
+
+| 位置 | 内容 |
+| --- | --- |
+| `%LOCALAPPDATA%\AI娘集中营\settings.json` | API Key、9 只开关（明文保存，仅本机） |
+| `%LOCALAPPDATA%\AI娘集中营\pet-config.json` | 程序写给桌宠的配置（自动生成，别手改） |
+| `%LOCALAPPDATA%\AI娘集中营\pet-pos.json`（+ `.prefs.json`） | 桌宠位置与每个人偏好（大小/形态/音效…） |
+| `%LOCALAPPDATA%\AI娘集中营\app.log` | 运行日志（双击没反应时先看它） |
+| `%LOCALAPPDATA%\DSH-AI-Widget-Hub\lhm` | 自动复制过去的 LibreHardwareMonitor |
+
+## 打包给别的机器用
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\pack.ps1
+```
+
+生成 `../dist/AI娘集中营/`（自包含：脚本 + 9 只立绘/状态图 + 电竞立绘 + LHM + PresentMon，约 30–40 MB）。
+把整个目录拷到目标机器，双击里面的 `启动.bat` 即可，**不需要仓库、不需要 DSH、不需要联网安装依赖**。
+
+## 开发：改桌宠脚本
+
+桌宠脚本是**生成物**，不要手改：
+
+- 源文件：`../dsh-ai-widget-hub/assets/desktop-pet.ps1`（DSH 版）
+- 生成：`node build.mjs`（19 个补丁点，见脚本内注释）
+- 校验：`node build.mjs --check`（CI/提交前用）
+
+补丁点覆盖：删「本次消耗 / 今日消耗」两行、删「记账」「切换专属背景」菜单项与记账窗口、
+删 DSH 的 authUrl 会话预取、资源根回退（仓库里开发时借用 `../dsh-ai-widget-hub/assets`）、
+单实例互斥量改名（独立版与 DSH 版桌宠可以同时运行）。
+
+## 已知限制
+
+- 只支持 Windows（WPF + PowerShell）
+- 余额只支持 DeepSeek 官方接口（填 Key）；不接其它厂商
+- 今日消耗 / 每轮消耗需要 DSH 会话数据，独立版没有，故已删除
+- 性能监控里 OpenGL 程序（如 Minecraft Java）读不到真实 FPS；AMD 平台温度传感器可能不全
+- API Key 明文保存在本机 `%LOCALAPPDATA%`（与大多数本地工具一致）
+
+## 许可与致谢
+
+代码 MIT（与仓库根 [LICENSE](../LICENSE) 一致）；角色美术来自本仓库各挂件，
+沿用 **CC BY-NC-SA 4.0（不可商用）**，来源见 [PROVENANCE.md](../PROVENANCE.md)。
+上游参考：[MeteorNOX/DeepSeek-Balance-Whale-Widget](https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget)、
+[aklnaaw/dsh-xiaoke-widget](https://github.com/aklnaaw/dsh-xiaoke-widget)。

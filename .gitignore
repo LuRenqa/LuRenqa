@@ -52,3 +52,6 @@ COPY-FINAL.md
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# 独立版打包产物（自包含 dist，不进仓库）
+dist/
