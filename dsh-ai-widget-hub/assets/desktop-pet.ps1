@@ -825,6 +825,7 @@ function Open-Performance($st) {
               $ln.StrokeThickness = 2
               [void]$ui.fpsCanvas.Children.Add($ln)
             }
+          }
         } catch {}
         $glNote = (@(Get-Process -Name java,javaw -ErrorAction SilentlyContinue).Count -gt 0)
         try { if ($ui.fpsText) { $ui.fpsText.Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' } } } catch {}
