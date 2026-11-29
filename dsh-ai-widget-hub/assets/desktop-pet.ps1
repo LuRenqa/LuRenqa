@@ -543,7 +543,7 @@ function New-PerfChartFor($parent) {
   [void]$parent.Children.Add($c)
   return @{ canvas = $c; poly = $p; history = New-Object System.Collections.ArrayList }
       dispPolys = $dispPolys; dispHistories = $dispHistories; dispAvgList = $dispAvgList; dispCanvas = $dispCanvas
-      fpsCanvas = $fpsCanvas; fpsPoly = $fpsPoly; fpsHist = New-Object System.Collections.ArrayList
+      fpsCanvas = $fpsCanvas; fpsPoly = $fpsPoly; fpsHist = New-Object System.Collections.ArrayList; fpsText = $fpsText
       gpuLoadCurrent = @(); gpuVolt = @(); gpuPower = @(); netText = $netText; netRx = $netRxChart; netTx = $netTxChart; netLastRx = -1; netLastTx = -1; netLastTick = [DateTime]::Now; powText = $powText; powChart = $powChart; powPeak = 0; memChart = $memChart; gameFps = 0; memTotalMB = 0; memFreq = ''
 }
 
@@ -681,6 +681,20 @@ function Open-Performance($st) {
     [void]$dispCard.stack.Children.Add($dispCanvas)
     [void]$cards.Children.Add($dispCard.border)
 
+    try { if ($fpsCanvas) { $fpsCanvas.Visibility = [System.Windows.Visibility]::Collapsed } } catch {}
+    $fpsCard = New-PerfCard '帧率'
+    $fpsText = Add-PerfLine $fpsCard '当前界面：— 帧' 15
+    $fpsCanvas = New-Object System.Windows.Controls.Canvas
+    $fpsCanvas.Width = 500
+    $fpsCanvas.Height = 90
+    $fpsCanvas.Background = New-Brush '#071026' 0.55
+    $fpsPoly = New-Object System.Windows.Shapes.Polyline
+    $fpsPoly.Stroke = New-Brush '#6ff7ff' 1
+    $fpsPoly.StrokeThickness = 2
+    [void]$fpsCanvas.Children.Add($fpsPoly)
+    [void]$fpsCard.stack.Children.Add($fpsCanvas)
+    [void]$cards.Children.Add($fpsCard.border)
+
     $netCard = New-PerfCard '网络'
     $netText = Add-PerfLine $netCard '↑ 0 KB/s    ↓ 0 KB/s' 15
     $netRxChart = New-PerfChartFor $netCard.stack
@@ -797,6 +811,7 @@ function Open-Performance($st) {
           }
         } catch {}
         $glNote = (@(Get-Process -Name java,javaw -ErrorAction SilentlyContinue).Count -gt 0)
+        try { if ($ui.fpsText) { $ui.fpsText.Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' } } } catch {}
         if ($ui.gameFps -le 0 -and $ui.dispAvgList) {
           for ($dj = 0; $dj -lt $ui.dispAvgList.Count; $dj++) { try { $ui.dispAvgList[0].Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' } } catch {} }
         }
