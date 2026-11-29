@@ -553,7 +553,8 @@ function Open-Performance($st) {
     $win.WindowStyle = [System.Windows.WindowStyle]::None
     $win.AllowsTransparency = $true
     $win.Background = [System.Windows.Media.Brushes]::Transparent
-    $win.ShowInTaskbar = $false
+    $win.ShowInTaskbar = $true
+    $win.Title = [string]$st.Cfg.name + ' 性能监控'
     $win.Topmost = $true
     $win.Width = 560
     $win.Height = 760
@@ -591,6 +592,7 @@ function Open-Performance($st) {
     $closeBtn = New-RoundButton '✕' '#1b2456' '#e6f7ff' 28 12
     $closeBtn.Width = 34
     $closeBtn.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
+    $closeBtn.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
     $closeBtn.Tag = $win
     $closeBtn.add_MouseLeftButtonDown({ param($sender, $e) try { $e.Handled = $true } catch {} })
     $closeBtn.add_MouseLeftButtonUp({ param($sender, $e) try { $sender.Tag.Close(); $e.Handled = $true } catch {} })
@@ -599,36 +601,12 @@ function Open-Performance($st) {
     $minBtn = New-RoundButton '—' '#1b2456' '#e6f7ff' 28 12
     $minBtn.Width = 34
     $minBtn.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
+    $minBtn.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
     $minBtn.Margin = New-Object System.Windows.Thickness(0, 0, 40, 0)
     $minBtn.add_MouseLeftButtonDown({ param($sender, $e) try { $e.Handled = $true } catch {} })
     $minBtn.add_MouseLeftButtonUp({
       param($sender, $e)
-      try {
-        $t = $sender.Tag
-        if (-not $t.min) {
-          $t.savedH = $t.win.Height; $t.savedL = $t.win.Left; $t.savedT = $t.win.Top
-          $t.scroll.Visibility = [System.Windows.Visibility]::Collapsed
-          $t.footer.Visibility = [System.Windows.Visibility]::Collapsed
-          $t.win.Height = 60
-          $wa = [System.Windows.SystemParameters]::WorkArea
-          $t.win.Top = $wa.Bottom - 60 - 8
-          $nl = $t.win.Left
-          if (($nl + $t.win.Width) -gt $wa.Right) { $nl = $wa.Right - $t.win.Width }
-          if ($nl -lt $wa.Left) { $nl = $wa.Left }
-          $t.win.Left = $nl
-          $t.min = $true
-          $sender.Child.Text = '□'
-        } else {
-          $t.scroll.Visibility = [System.Windows.Visibility]::Visible
-          $t.footer.Visibility = [System.Windows.Visibility]::Visible
-          $t.win.Height = $t.savedH
-          $t.win.Left = $t.savedL
-          $t.win.Top = $t.savedT
-          $t.min = $false
-          $sender.Child.Text = '—'
-        }
-        $e.Handled = $true
-      } catch {}
+      try { $sender.Tag.win.WindowState = [System.Windows.WindowState]::Minimized; $e.Handled = $true } catch {}
     })
     [void]$titleGrid.Children.Add($minBtn)
     $titleBar.Child = $titleGrid
