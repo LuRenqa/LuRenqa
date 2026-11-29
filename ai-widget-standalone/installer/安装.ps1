@@ -318,6 +318,7 @@ function Build-Window {
   $btnOk.Width = 110
   $btnOk.Height = 30
   $btnOk.FontSize = 13
+  $btnOk.IsDefault = $true
   $btnOk.add_Click({
     param($sender, $e)
     try {
@@ -327,7 +328,7 @@ function Build-Window {
         return
       }
       $script:ChosenDir = $dir
-      $btnOk.IsEnabled = $false
+      $sender.IsEnabled = $false
       $script:Status.Text = (T 'installing')
       $script:Win.UpdateLayout()
       Install-App $dir $script:UILang $script:DoDesktop $script:DoStartMenu | Out-Null
@@ -338,6 +339,7 @@ function Build-Window {
       $script:Win.Close()
     } catch {
       $script:Status.Text = $_.Exception.Message
+      try { Add-Content -LiteralPath (Join-Path $env:TEMP 'hub-installer-error.log') -Value ((Get-Date -Format 'HH:mm:ss') + ' ' + $_.Exception.ToString()) -Encoding UTF8 } catch {}
     }
   })
   [void]$btnRow.Children.Add($btnOk)
@@ -370,6 +372,7 @@ function Build-Window {
   }
 
   $script:PathBox = $pathBox
+  try { $btnOk.Focus() | Out-Null } catch {}
   $script:Status = $status
   $script:LangBox = $langBox
   $script:LangBusy = $false

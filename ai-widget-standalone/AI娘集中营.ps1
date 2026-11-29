@@ -561,7 +561,18 @@ function Save-And-Apply {
   Save-Settings
   Write-PetConfig | Out-Null
   if (-not (Test-PetAlive)) { Start-Pet }
+  Sync-CardToggles
   Update-BalanceText
+}
+
+# 把设置里的开关状态同步到窗口上的 9 个开关（托盘/全部开启等入口调用后不会显示旧状态）
+function Sync-CardToggles {
+  try {
+    foreach ($w in $script:Widgets) {
+      $tg = $script:CardToggles[$w.id]
+      if ($tg) { Update-Switch $tg ([bool]$script:Settings.enabled[$w.id]) }
+    }
+  } catch {}
 }
 
 function Update-BalanceText {
@@ -641,12 +652,14 @@ function Build-Card($w) {
     param($sender, $e)
     try {
       $on = [bool]$sender.IsChecked
-      $script:Settings.enabled[$id] = $on
+      $wid = [string]$sender.Tag
+      $script:Settings.enabled[$wid] = $on
       Update-Switch $sender $on
       Save-And-Apply
       $e.Handled = $true
     } catch {}
   })
+  $tg.Tag = $id
   $script:CardToggles[$id] = $tg
   [System.Windows.Controls.Grid]::SetColumn($tg, 2)
   [void]$grid.Children.Add($tg)
