@@ -827,8 +827,25 @@ function Open-Performance($st) {
             }
           }
         } catch {}
+        try {
+          if (-not $ui.fpsHist) { $ui.fpsHist = New-Object System.Collections.ArrayList }
+          $sparkChars = '▁▂▃▄▅▆▇█'
+          $svals = @($ui.fpsHist)
+          if ($svals.Count -gt 0) {
+            $smin = ($svals | Measure-Object -Minimum).Minimum
+            $smax = ($svals | Measure-Object -Maximum).Maximum
+            if ($smax -le $smin) { $smax = $smin + 1 }
+            $spark = ''
+            foreach ($sv in $svals) {
+              $idx = [int][math]::Floor((([double]$sv - $smin) / ($smax - $smin)) * 7)
+              if ($idx -lt 0) { $idx = 0 }; if ($idx -gt 7) { $idx = 7 }
+              $spark += $sparkChars[$idx]
+            }
+            $ui.spark = $spark
+          }
+        } catch {}
         $glNote = (@(Get-Process -Name java,javaw -ErrorAction SilentlyContinue).Count -gt 0)
-        try { if ($ui.fpsText) { $ui.fpsText.Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' } } } catch {}
+        try { if ($ui.fpsText) { $ui.fpsText.Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' + [char]10 + [string]$ui.spark } } } catch {}
         if ($ui.gameFps -le 0 -and $ui.dispAvgList) {
           for ($dj = 0; $dj -lt $ui.dispAvgList.Count; $dj++) { try { $ui.dispAvgList[0].Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' } } catch {} }
         }
