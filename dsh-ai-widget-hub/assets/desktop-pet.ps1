@@ -684,13 +684,14 @@ function Open-Performance($st) {
     try { if ($fpsCanvas) { $fpsCanvas.Visibility = [System.Windows.Visibility]::Collapsed } } catch {}
     $fpsCard = New-PerfCard '帧率'
     $fpsText = Add-PerfLine $fpsCard '当前界面：— 帧' 24
+    try { $fpsText.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe UI Symbol'); $fpsText.Foreground = New-Brush '#6ff7ff' 1; $fpsText.TextAlignment = [System.Windows.TextAlignment]::Left } catch {}
     try { $fpsText.TextWrapping = [System.Windows.TextWrapping]::NoWrap } catch {}
     try { $fpsText.Foreground = New-Brush '#dff6ff' 1 } catch {}
-    try { $fpsText.FontFamily = New-Object System.Windows.Media.FontFamily('Consolas') } catch {}
+    try { $fpsText.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe UI Symbol') } catch {}
     $fpsSpark = Add-PerfLine $fpsCard '' 28 '#6ff7ff'
-    try { $fpsSpark.FontFamily = New-Object System.Windows.Media.FontFamily('Consolas'); $fpsSpark.FontWeight = [System.Windows.FontWeights]::Bold; $fpsSpark.Visibility = [System.Windows.Visibility]::Visible } catch {}
+    try { $fpsSpark.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe UI Symbol'); $fpsSpark.FontWeight = [System.Windows.FontWeights]::Bold; $fpsSpark.Visibility = [System.Windows.Visibility]::Visible } catch {}
     try { $fpsSpark.Visibility = [System.Windows.Visibility]::Collapsed } catch {}
-    try { $fpsSpark.FontFamily = New-Object System.Windows.Media.FontFamily('Consolas'); $fpsSpark.FontWeight = [System.Windows.FontWeights]::Bold } catch {}
+    try { $fpsSpark.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe UI Symbol'); $fpsSpark.FontWeight = [System.Windows.FontWeights]::Bold } catch {}
     $fpsCanvas = New-Object System.Windows.Controls.Canvas
     $fpsCanvas.Width = 500
     $fpsCanvas.Height = 90
