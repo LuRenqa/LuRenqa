@@ -600,19 +600,20 @@ function Open-Performance($st) {
     $closeBtn.Tag = $win
     $closeBtn.add_MouseLeftButtonDown({ param($sender, $e) try { $e.Handled = $true } catch {} })
     $closeBtn.add_MouseLeftButtonUp({ param($sender, $e) try { $sender.Tag.Close(); $e.Handled = $true } catch {} })
-    [void]$btnStack.Children.Add($closeBtn)
+    # close added after min
 
     $minBtn = New-RoundButton '—' '#1b2456' '#e6f7ff' 28 12
     $minBtn.Width = 34
     $minBtn.Height = 28
     $minBtn.Margin = New-Object System.Windows.Thickness(6, 0, 0, 0)
-    try { $minBtn.Child.VerticalAlignment = [System.Windows.VerticalAlignment]::Center; $minBtn.Child.TextAlignment = [System.Windows.TextAlignment]::Center; $minBtn.Child.FontSize = 12 } catch {}
+    try { $minBtn.Child.VerticalAlignment = [System.Windows.VerticalAlignment]::Center; $minBtn.Child.TextAlignment = [System.Windows.TextAlignment]::Center; $minBtn.Child.FontSize = 14; $minBtn.Child.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe UI Symbol'); $minBtn.Child.LineHeight = 28; $minBtn.Child.LineStackingStrategy = [System.Windows.LineStackingStrategy]::BlockLineHeight } catch {}
     $minBtn.add_MouseLeftButtonDown({ param($sender, $e) try { $e.Handled = $true } catch {} })
     $minBtn.add_MouseLeftButtonUp({
       param($sender, $e)
       try { $sender.Tag.win.WindowState = [System.Windows.WindowState]::Minimized; $e.Handled = $true } catch {}
     })
     [void]$btnStack.Children.Add($minBtn)
+    [void]$btnStack.Children.Add($closeBtn)
     [void]$titleGrid.Children.Add($btnStack)
     $titleBar.Child = $titleGrid
     [System.Windows.Controls.Grid]::SetRow($titleBar, 0)
