@@ -692,6 +692,10 @@ function Open-Performance($st) {
     $fpsPoly.Stroke = New-Brush '#6ff7ff' 1
     $fpsPoly.StrokeThickness = 2
     [void]$fpsCanvas.Children.Add($fpsPoly)
+    $fpc = New-Object System.Windows.Media.PointCollection
+    $fpc.Add((New-Object System.Windows.Point(4, 45)))
+    $fpc.Add((New-Object System.Windows.Point(496, 45)))
+    $fpsPoly.Points = $fpc
     [void]$fpsCard.stack.Children.Add($fpsCanvas)
     [void]$cards.Children.Add($fpsCard.border)
 
