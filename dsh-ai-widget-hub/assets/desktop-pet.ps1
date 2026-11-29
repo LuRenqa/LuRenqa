@@ -589,6 +589,10 @@ function Open-Performance($st) {
     $titleText.Foreground = New-Brush '#6ff7ff' 1
     $titleText.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
     [void]$titleGrid.Children.Add($titleText)
+    $btnStack = New-Object System.Windows.Controls.StackPanel
+    $btnStack.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+    $btnStack.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
+    $btnStack.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
     $closeBtn = New-RoundButton '✕' '#1b2456' '#e6f7ff' 28 12
     $closeBtn.Width = 34
     $closeBtn.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
@@ -596,19 +600,20 @@ function Open-Performance($st) {
     $closeBtn.Tag = $win
     $closeBtn.add_MouseLeftButtonDown({ param($sender, $e) try { $e.Handled = $true } catch {} })
     $closeBtn.add_MouseLeftButtonUp({ param($sender, $e) try { $sender.Tag.Close(); $e.Handled = $true } catch {} })
-    [void]$titleGrid.Children.Add($closeBtn)
+    [void]$btnStack.Children.Add($closeBtn)
 
     $minBtn = New-RoundButton '—' '#1b2456' '#e6f7ff' 28 12
     $minBtn.Width = 34
-    $minBtn.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
-    $minBtn.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
-    $minBtn.Margin = New-Object System.Windows.Thickness(0, 0, 40, 0)
+    $minBtn.Height = 28
+    $minBtn.Margin = New-Object System.Windows.Thickness(6, 0, 0, 0)
+    try { $minBtn.Child.VerticalAlignment = [System.Windows.VerticalAlignment]::Center; $minBtn.Child.TextAlignment = [System.Windows.TextAlignment]::Center; $minBtn.Child.FontSize = 12 } catch {}
     $minBtn.add_MouseLeftButtonDown({ param($sender, $e) try { $e.Handled = $true } catch {} })
     $minBtn.add_MouseLeftButtonUp({
       param($sender, $e)
       try { $sender.Tag.win.WindowState = [System.Windows.WindowState]::Minimized; $e.Handled = $true } catch {}
     })
-    [void]$titleGrid.Children.Add($minBtn)
+    [void]$btnStack.Children.Add($minBtn)
+    [void]$titleGrid.Children.Add($btnStack)
     $titleBar.Child = $titleGrid
     [System.Windows.Controls.Grid]::SetRow($titleBar, 0)
     [void]$root.Children.Add($titleBar)
