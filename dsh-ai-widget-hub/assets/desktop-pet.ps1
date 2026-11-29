@@ -684,16 +684,11 @@ function Open-Performance($st) {
     try { if ($fpsCanvas) { $fpsCanvas.Visibility = [System.Windows.Visibility]::Collapsed } } catch {}
     $fpsCard = New-PerfCard '帧率'
     $fpsText = Add-PerfLine $fpsCard '当前界面：— 帧' 20
-    try {
-      $fg = New-Object System.Windows.Media.LinearGradientBrush
-      $fg.StartPoint = New-Object System.Windows.Point(0,0); $fg.EndPoint = New-Object System.Windows.Point(1,0)
-      $fg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.ColorConverter]::ConvertFromString('#6ff7ff'),0)))
-      $fg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.ColorConverter]::ConvertFromString('#ff5ea8'),1)))
-      $fpsText.Foreground = $fg
-    } catch {}
+    try { $fpsText.Foreground = New-Brush '#dff6ff' 1 } catch {}
     try { $fpsText.FontFamily = New-Object System.Windows.Media.FontFamily('Consolas') } catch {}
-    $fpsSpark = Add-PerfLine $fpsCard '' 1 '#6ff7ff'
-    try { $fpsSpark.Visibility = [System.Windows.Visibility]::Collapsed } catch {}
+    $fpsSpark = Add-PerfLine $fpsCard '' 28 '#6ff7ff'
+    try { $fpsSpark.FontFamily = New-Object System.Windows.Media.FontFamily('Consolas'); $fpsSpark.FontWeight = [System.Windows.FontWeights]::Bold; $fpsSpark.Visibility = [System.Windows.Visibility]::Visible } catch {}
+    $st.PerfSparkText = $fpsSpark
     try { $fpsSpark.FontFamily = New-Object System.Windows.Media.FontFamily('Consolas'); $fpsSpark.FontWeight = [System.Windows.FontWeights]::Bold } catch {}
     $fpsCanvas = New-Object System.Windows.Controls.Canvas
     $fpsCanvas.Width = 500
@@ -862,7 +857,21 @@ function Open-Performance($st) {
             $ui.spark = $spark
           }
         } catch {}
-        try { if ($ui.fpsSpark -and $ui.spark) { $ui.fpsSpark.Text = [string]$ui.spark } } catch {}
+        try {
+          if ($tag.st.PerfSparkText -and $tag.st.PerfFpsHist -and $tag.st.PerfFpsHist.Count -gt 0) {
+            $vals = @($tag.st.PerfFpsHist)
+            if ($vals.Count -gt 30) { $vals = $vals[($vals.Count - 30)..($vals.Count - 1)] }
+            $mnv = ($vals | Measure-Object -Minimum).Minimum
+            $chars = '▁▂▃▄▅▆▇█'
+            $sp = ''
+            foreach ($vv in $vals) {
+              $ix = [int][math]::Round(([double]$vv - $mnv))
+              if ($ix -lt 0) { $ix = 0 }; if ($ix -gt 7) { $ix = 7 }
+              $sp += $chars[$ix]
+            }
+            $tag.st.PerfSparkText.Text = $sp
+          }
+        } catch {}
         $glNote = (@(Get-Process -Name java,javaw -ErrorAction SilentlyContinue).Count -gt 0)
         try {
           if ($ui.fpsText) {
@@ -888,7 +897,7 @@ function Open-Performance($st) {
           }
             if ($ui.spark.Length -gt 40) { $ui.spark = $ui.spark.Substring($ui.spark.Length - 40) }
             try { $ui.fpsSpark.Text = [string]$ui.spark } catch {}
-            $ui.fpsText.Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' + [char]10 + [string]$ui.spark }
+            $ui.fpsText.Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' }
           }
         } catch {}
         if ($ui.gameFps -le 0 -and $ui.dispAvgList) {
