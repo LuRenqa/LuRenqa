@@ -222,7 +222,7 @@ replaceOnce(
 // 配置里下发语言
 replaceOnce(
   '    $cfg = Read-JsonFile $ConfigFile',
-  "    $cfg = Read-JsonFile $ConfigFile`n    if (`$cfg -and `$cfg.lang) { `$script:Lang = [string]`$cfg.lang }",
+  '    $cfg = Read-JsonFile $ConfigFile\n    if ($cfg -and $cfg.lang) { $script:Lang = [string]$cfg.lang }',
   'lang from config',
 )
 
@@ -260,8 +260,8 @@ replaceAll("$title.Text = '音效设置'", "$title.Text = (T 'soundSet')", 'i18n
 replaceAll("New-RoundButton '碎碎念设置'", "New-RoundButton (T 'mutterSet')", 'i18n mutter button', 1)
 replaceAll("$title.Text = '碎碎念设置 · '", "$title.Text = (T 'mutterSet') + ' · '", 'i18n mutter title', 1)
 replaceAll("New-RoundButton '关闭菜单'", "New-RoundButton (T 'closeMenu')", 'i18n close menu', 1)
-replaceAll("'语音（即将推出）'", "(T 'voiceSoon')", 'i18n voice', 2)
-replaceAll("'表情包（即将推出）'", "(T 'stickerSoon')", 'i18n stickers', 2)
+replaceAll("New-RoundButton '语音（即将推出）'", "New-RoundButton (T 'voiceSoon')", 'i18n voice', 1)
+replaceAll("New-RoundButton '表情包（即将推出）'", "New-RoundButton (T 'stickerSoon')", 'i18n stickers', 1)
 replaceAll("'等待时间 ' + [string]([int][double]$st.Prefs.mutterWait) + ' 秒'", "(T 'wait') + [string]([int][double]$st.Prefs.mutterWait) + (T 'seconds')", 'i18n wait label', 1)
 replaceAll("'等待时间 ' + [string]([int]$sender.Value) + ' 秒'", "(T 'wait') + [string]([int]$sender.Value) + (T 'seconds')", 'i18n wait label 2', 1)
 replaceAll("$formText = '状态1'", "$formText = (T 'form1')", 'i18n form1', 1)

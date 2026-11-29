@@ -34,8 +34,8 @@ $script:Strings = @{
   soundSet    = @{ 'zh-CN' = '音效设置';     'zh-TW' = '音效設定';       en = 'Sound' }
   mutterSet   = @{ 'zh-CN' = '碎碎念设置';   'zh-TW' = '碎念設定';       en = 'Chatter' }
   closeMenu   = @{ 'zh-CN' = '关闭菜单';     'zh-TW' = '關閉選單';       en = 'Close menu' }
-  voiceSoon   = @{ 'zh-CN' = (T 'voiceSoon'); 'zh-TW' = '語音（即將推出）'; en = 'Voice (soon)' }
-  stickerSoon = @{ 'zh-CN' = (T 'stickerSoon'); 'zh-TW' = '表情包（即將推出）'; en = 'Stickers (soon)' }
+  voiceSoon   = @{ 'zh-CN' = '语音（即将推出）'; 'zh-TW' = '語音（即將推出）'; en = 'Voice (soon)' }
+  stickerSoon = @{ 'zh-CN' = '表情包（即将推出）'; 'zh-TW' = '表情包（即將推出）'; en = 'Stickers (soon)' }
   wait        = @{ 'zh-CN' = '等待时间 ';    'zh-TW' = '等待時間 ';      en = 'Wait ' }
   form1       = @{ 'zh-CN' = '状态1';        'zh-TW' = '狀態1';          en = 'Form 1' }
   form2       = @{ 'zh-CN' = '状态2';        'zh-TW' = '狀態2';          en = 'Form 2' }
@@ -2822,7 +2822,8 @@ function Sync-Config() {
     if (-not $info) { return }
     if ($info.LastWriteTime -le $script:ConfigMtime) { return }
     $script:ConfigMtime = $info.LastWriteTime
-    $cfg = Read-JsonFile $ConfigFile`n    if (`$cfg -and `$cfg.lang) { `$script:Lang = [string]`$cfg.lang }
+    $cfg = Read-JsonFile $ConfigFile
+    if ($cfg -and $cfg.lang) { $script:Lang = [string]$cfg.lang }
     if (-not $cfg) { return }
     $pets = @()
     try { $pets = @($cfg.pets) } catch {}
