@@ -811,7 +811,17 @@ function Open-Performance($st) {
             $fmn = 1000.0; $fmx = 0.0
             foreach ($vv in $ui.fpsHist) { if ([double]$vv -lt $fmn) { $fmn = [double]$vv }; if ([double]$vv -gt $fmx) { $fmx = [double]$vv } }
             if ($fmn -gt $fmx) { $fmn = 0; $fmx = 1 }
-            Draw-PerfChartRange $ui.fpsCanvas $ui.fpsPoly $ui.fpsHist ($fmn - 1) ($fmx + 1)
+            $lo = $fmn - 1; $hi = $fmx + 1
+            if (($hi - $lo) -lt 2) { $hi = $lo + 2 }
+            $pts = New-Object System.Windows.Media.PointCollection
+            $n = $ui.fpsHist.Count
+            for ($fi = 0; $fi -lt $n; $fi++) {
+              $fx = 4 + 492 * $fi / [math]::Max(1, ($n - 1))
+              $fv = [double]$ui.fpsHist[$fi]
+              $fy = 80 - (($fv - $lo) / ($hi - $lo)) * 68
+              $pts.Add((New-Object System.Windows.Point($fx, $fy)))
+            }
+            $ui.fpsPoly.Points = $pts
           }
         } catch {}
         $glNote = (@(Get-Process -Name java,javaw -ErrorAction SilentlyContinue).Count -gt 0)
