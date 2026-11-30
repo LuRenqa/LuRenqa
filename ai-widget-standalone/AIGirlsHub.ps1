@@ -57,6 +57,15 @@ function Wallpaper-File([string]$id, [string]$kind) {
       $p = Join-Path $script:WallpaperRoot (Join-Path 'card' ($id + $ext))
       if (Test-Path -LiteralPath $p) { return $p }
     }
+  } elseif ($kind -eq 'raw') {
+    foreach ($ext in @('.jpg', '.png')) {
+      $p = Join-Path $script:WallpaperRoot ($id + $ext)
+      if (Test-Path -LiteralPath $p) { return $p }
+    }
+    foreach ($ext in @('.jpg', '.png')) {
+      $p = Join-Path $script:WallpaperRoot (Join-Path 'ui' ($id + $ext))
+      if (Test-Path -LiteralPath $p) { return $p }
+    }
   } elseif ($kind -eq 'ui') {
     foreach ($ext in @('.jpg', '.png')) {
       $p = Join-Path $script:WallpaperRoot (Join-Path 'ui' ($id + $ext))
@@ -148,6 +157,7 @@ $script:Str = @{
   uiBg         = @{ 'zh-CN' = '界面背景'; 'zh-TW' = '介面背景'; en = 'Wallpaper' }
   uiBgNone     = @{ 'zh-CN' = '无'; 'zh-TW' = '無'; en = 'None' }
   cardBg       = @{ 'zh-CN' = '背景'; 'zh-TW' = '背景'; en = 'BG' }
+  setAsBg      = @{ 'zh-CN' = '设为背景'; 'zh-TW' = '設為背景'; en = 'Set as BG' }
   bgNone       = @{ 'zh-CN' = '无'; 'zh-TW' = '無'; en = 'None' }
   bgAuto       = @{ 'zh-CN' = '专属'; 'zh-TW' = '專屬'; en = 'Own' }
   bgUi         = @{ 'zh-CN' = '跟随界面'; 'zh-TW' = '跟隨介面'; en = 'With UI' }
@@ -541,7 +551,7 @@ function Write-PetConfig {
         img2 = $img2
         img3 = $img3
         sound1 = $sound
-        bg = (Get-PetBgPath $w.id)
+        bg = ''
         data = $data
       }
       [void]$pets.Add($pet)
@@ -663,6 +673,22 @@ function Update-BalanceText {
   } catch {}
 }
 
+# 圆角药丸按钮（插件版那种）：玻璃质感、圆角、悬停变亮
+function New-PillButton([string]$text, [string]$fg = '#2a2140', [double]$bgA = 0.74) {
+  $b = New-Object System.Windows.Controls.Button
+  $b.Content = $text
+  $b.Foreground = New-Brush $fg 1
+  $b.Background = New-Brush '#ffffff' $bgA
+  $b.BorderBrush = New-Brush '#ffffff' 0.95
+  $b.BorderThickness = New-Object System.Windows.Thickness(1)
+  $b.Padding = New-Object System.Windows.Thickness(16, 5, 16, 5)
+  $b.FontSize = 12
+  $b.Cursor = [System.Windows.Input.Cursors]::Hand
+  $xaml = '<ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button"><Border x:Name="bd" CornerRadius="14" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.84"/></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.66"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter TargetName="bd" Property="Opacity" Value="0.5"/></Trigger></ControlTemplate.Triggers></ControlTemplate>'
+  $b.Template = [System.Windows.Markup.XamlReader]::Parse($xaml)
+  return $b
+}
+
 function Build-Card($w) {
   $border = New-Object System.Windows.Controls.Border
   $border.Width = 320
@@ -670,7 +696,7 @@ function Build-Card($w) {
   $border.Margin = New-Object System.Windows.Thickness(0, 0, 12, 12)
   $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
   # 液态玻璃：半透明白 + 高光描边 + 柔和投影
-  $border.Background = New-Brush '#ffffff' 0.55
+  $border.Background = New-Brush '#ffffff' 0.70
   $border.BorderThickness = New-Object System.Windows.Thickness(1)
   $border.BorderBrush = New-Brush '#ffffff' 0.9
   $border.Padding = New-Object System.Windows.Thickness(10)
@@ -719,7 +745,11 @@ function Build-Card($w) {
   [void]$grid.Children.Add($stack)
 
   $tg = New-Object System.Windows.Controls.Primitives.ToggleButton
-  $tg.Width = 46; $tg.Height = 26
+  $tgXaml = '<ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="ToggleButton"><Border x:Name="bd" CornerRadius="13" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.85"/></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.7"/></Trigger></ControlTemplate.Triggers></ControlTemplate>'
+  try { $tg.Template = [System.Windows.Markup.XamlReader]::Parse($tgXaml) } catch {}
+  $tg.BorderThickness = New-Object System.Windows.Thickness(1)
+  $tg.BorderBrush = New-Brush '#ffffff' 0.9
+  $tg.Width = 52; $tg.Height = 26
   $tg.FontSize = 12
   $tg.Cursor = [System.Windows.Input.Cursors]::Hand
   $tg.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
@@ -739,39 +769,32 @@ function Build-Card($w) {
   })
   $tg.Tag = $id
   $script:CardToggles[$id] = $tg
-  # 右侧：背景选择 + 开关
+  # 右侧：设为背景（药丸按钮）+ 开关
   $rightCol = New-Object System.Windows.Controls.StackPanel
   $rightCol.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
   $rightCol.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
-  $bgBox = New-Object System.Windows.Controls.ComboBox
-  $bgBox.Width = 84
-  $bgBox.Height = 24
-  $bgBox.FontSize = 11
-  [void]$bgBox.Items.Add((T 'bgNone'))
-  [void]$bgBox.Items.Add((T 'bgAuto'))
-  [void]$bgBox.Items.Add((T 'bgUi'))
-  $mode = 'auto'
-  try { $mode = [string]$script:Settings.bg[$id] } catch {}
-  $bgIdx = 1
-  if ($mode -eq 'none') { $bgIdx = 0 } elseif ($mode -eq 'ui') { $bgIdx = 2 }
-  $script:BgBusy = $true
-  $bgBox.SelectedIndex = $bgIdx
-  $bgBox.Margin = New-Object System.Windows.Thickness(0, 0, 0, 6)
-  $bgBox.Tag = $id
-  $bgBox.add_SelectionChanged({
+  $setBg = New-PillButton (T 'setAsBg') '#2a2140' 0.72
+  $setBg.FontSize = 11
+  $setBg.Padding = New-Object System.Windows.Thickness(10, 4, 10, 4)
+  $setBg.Margin = New-Object System.Windows.Thickness(0, 0, 0, 6)
+  $setBg.Tag = $id
+  $setBg.add_Click({
     param($sender, $e)
     try {
-      if ($script:BgBusy) { return }
       $wid2 = [string]$sender.Tag
-      $codes = @('none', 'auto', 'ui')
-      $ix = [int]$sender.SelectedIndex
-      if ($ix -lt 0 -or $ix -gt 2) { return }
-      $script:Settings.bg[$wid2] = $codes[$ix]
+      $script:Settings.uiBackground = $wid2
       Save-And-Apply
+      Update-UiBackground
+      if ($script:UiBgBox) {
+        try {
+          $codes2 = @($script:UiBgBox.Tag)
+          for ($qi = 0; $qi -lt $codes2.Count; $qi++) { if ($codes2[$qi] -eq $wid2) { $script:UiBgBusy = $true; $script:UiBgBox.SelectedIndex = $qi; $script:UiBgBusy = $false; break } }
+        } catch {}
+      }
       $e.Handled = $true
     } catch {}
   })
-  [void]$rightCol.Children.Add($bgBox)
+  [void]$rightCol.Children.Add($setBg)
   [void]$rightCol.Children.Add($tg)
   [System.Windows.Controls.Grid]::SetColumn($rightCol, 2)
   [void]$grid.Children.Add($rightCol)
@@ -787,7 +810,7 @@ function Update-UiBackground {
     if (-not $script:BgImage) { return }
     $ui = [string]$script:Settings.uiBackground
     $path = ''
-    if ($ui -and $ui -ne 'none') { $path = Wallpaper-File $ui 'ui' }
+    if ($ui -and $ui -ne 'none') { $path = Wallpaper-File $ui 'raw' }
     if (-not $path) { $script:BgImage.Source = $null; return }
     $bmp = New-Object System.Windows.Media.Imaging.BitmapImage
     $bmp.BeginInit()
@@ -801,8 +824,8 @@ function Update-UiBackground {
 function Build-SettingsWindow {
   $win = New-Object System.Windows.Window
   $win.Title = (T 'winTitle')
-  $win.Width = 760
-  $win.Height = 720
+  $win.Width = 840
+  $win.Height = 920
   $win.WindowStartupLocation = [System.Windows.WindowStartupLocation]::CenterScreen
   $win.Background = New-Brush '#f4f6fb' 1
   $win.ShowInTaskbar = $true
@@ -841,7 +864,7 @@ function Build-SettingsWindow {
   $box.Text = [string]$script:Settings.apiKey
   $box.ToolTip = (T 'keyTip')
   [void]$keyRow.Children.Add($box)
-  $btnSaveKey = New-Object System.Windows.Controls.Button
+  $btnSaveKey = New-PillButton ''
   $btnSaveKey.Content = (T 'saveTest')
   $btnSaveKey.Width = 96; $btnSaveKey.Height = 28
   $btnSaveKey.Margin = New-Object System.Windows.Thickness(8, 0, 0, 0)
@@ -951,14 +974,14 @@ function Build-SettingsWindow {
   $bal = New-Text (T 'balanceNone') 13 '#2255cc' $true
   $bal.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
   [void]$balRow.Children.Add($bal)
-  $btnRefresh = New-Object System.Windows.Controls.Button
+  $btnRefresh = New-PillButton ''
   $btnRefresh.Content = (T 'refreshBal')
   $btnRefresh.Width = 84; $btnRefresh.Height = 26
   $btnRefresh.Margin = New-Object System.Windows.Thickness(10, 0, 0, 0)
   $btnRefresh.FontSize = 12
   $btnRefresh.add_Click({ param($s, $e) try { Start-BalanceFetch; $e.Handled = $true } catch {} })
   [void]$balRow.Children.Add($btnRefresh)
-  $btnAllOn = New-Object System.Windows.Controls.Button
+  $btnAllOn = New-PillButton ''
   $btnAllOn.Content = (T 'allOn')
   $btnAllOn.Width = 84; $btnAllOn.Height = 26
   $btnAllOn.Margin = New-Object System.Windows.Thickness(10, 0, 0, 0)
@@ -971,7 +994,7 @@ function Build-SettingsWindow {
     } catch {}
   })
   [void]$balRow.Children.Add($btnAllOn)
-  $btnAllOff = New-Object System.Windows.Controls.Button
+  $btnAllOff = New-PillButton ''
   $btnAllOff.Content = (T 'allOff')
   $btnAllOff.Width = 84; $btnAllOff.Height = 26
   $btnAllOff.Margin = New-Object System.Windows.Thickness(8, 0, 0, 0)
@@ -986,7 +1009,23 @@ function Build-SettingsWindow {
   [void]$balRow.Children.Add($btnAllOff)
   [void]$head.Children.Add($balRow)
   [System.Windows.Controls.Grid]::SetRow($head, 0)
-  [void]$rootGrid.Children.Add($head)
+  # 头部信息放进一块玻璃面板（壁纸直接透出来，面板本身是液态玻璃）
+  $headPanel = New-Object System.Windows.Controls.Border
+  $headPanel.CornerRadius = New-Object System.Windows.CornerRadius(18)
+  $headPanel.Background = New-Brush '#ffffff' 0.84
+  $headPanel.BorderThickness = New-Object System.Windows.Thickness(1)
+  $headPanel.BorderBrush = New-Brush '#ffffff' 0.9
+  $headPanel.Padding = New-Object System.Windows.Thickness(6, 10, 6, 10)
+  $headPanel.Margin = New-Object System.Windows.Thickness(18, 14, 18, 6)
+  try {
+    $hsh = New-Object System.Windows.Media.Effects.DropShadowEffect
+    $hsh.BlurRadius = 20; $hsh.ShadowDepth = 3; $hsh.Opacity = 0.12; $hsh.Color = [System.Windows.Media.Color]::FromArgb(255, 70, 90, 140)
+    $headPanel.Effect = $hsh
+  } catch {}
+  $head.Margin = New-Object System.Windows.Thickness(10, 4, 10, 4)
+  $headPanel.Child = $head
+  [System.Windows.Controls.Grid]::SetRow($headPanel, 0)
+  [void]$rootGrid.Children.Add($headPanel)
 
   # 卡片区
   $scroll = New-Object System.Windows.Controls.ScrollViewer
@@ -1000,14 +1039,21 @@ function Build-SettingsWindow {
   [void]$rootGrid.Children.Add($scroll)
 
   # 底部
+  $footPanel = New-Object System.Windows.Controls.Border
+  $footPanel.CornerRadius = New-Object System.Windows.CornerRadius(16)
+  $footPanel.Background = New-Brush '#ffffff' 0.86
+  $footPanel.BorderThickness = New-Object System.Windows.Thickness(1)
+  $footPanel.BorderBrush = New-Brush '#ffffff' 0.9
+  $footPanel.Padding = New-Object System.Windows.Thickness(12, 8, 12, 10)
+  $footPanel.Margin = New-Object System.Windows.Thickness(18, 8, 18, 16)
   $foot = New-Object System.Windows.Controls.StackPanel
-  $foot.Margin = New-Object System.Windows.Thickness(18, 6, 18, 14)
+  $foot.Margin = New-Object System.Windows.Thickness(0)
   $tip = New-Text (T 'bottomTip') 11 '#8b93a7'
   [void]$foot.Children.Add($tip)
   $footRow = New-Object System.Windows.Controls.StackPanel
   $footRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
   $footRow.Margin = New-Object System.Windows.Thickness(0, 6, 0, 0)
-  $btnRecenter = New-Object System.Windows.Controls.Button
+  $btnRecenter = New-PillButton ''
   $btnRecenter.Content = (T 'recenter')
   $btnRecenter.Width = 120; $btnRecenter.Height = 28
   $btnRecenter.FontSize = 12
@@ -1016,7 +1062,7 @@ function Build-SettingsWindow {
     try { $script:RecenterAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); Write-PetConfig | Out-Null; $e.Handled = $true } catch {}
   })
   [void]$footRow.Children.Add($btnRecenter)
-  $btnQuit = New-Object System.Windows.Controls.Button
+  $btnQuit = New-PillButton ''
   $btnQuit.Content = (T 'quit')
   $btnQuit.Width = 96; $btnQuit.Height = 28
   $btnQuit.Margin = New-Object System.Windows.Thickness(8, 0, 0, 0)
@@ -1024,8 +1070,9 @@ function Build-SettingsWindow {
   $btnQuit.add_Click({ param($s, $e) try { Exit-App; $e.Handled = $true } catch {} })
   [void]$footRow.Children.Add($btnQuit)
   [void]$foot.Children.Add($footRow)
-  [System.Windows.Controls.Grid]::SetRow($foot, 2)
-  [void]$rootGrid.Children.Add($foot)
+  $footPanel.Child = $foot
+  [System.Windows.Controls.Grid]::SetRow($footPanel, 2)
+  [void]$rootGrid.Children.Add($footPanel)
 
   # 液态玻璃：壁纸背景层 + 白色薄雾 + 玻璃卡片
   $hostGrid = New-Object System.Windows.Controls.Grid
@@ -1033,7 +1080,7 @@ function Build-SettingsWindow {
   $bgImage.Stretch = [System.Windows.Media.Stretch]::UniformToFill
   [void]$hostGrid.Children.Add($bgImage)
   $veil = New-Object System.Windows.Controls.Border
-  $veil.Background = New-Brush '#f7f9fd' 0.22
+  $veil.Background = New-Brush '#f7f9fd' 0.10
   [void]$hostGrid.Children.Add($veil)
   [void]$hostGrid.Children.Add($rootGrid)
   $script:BgImage = $bgImage
