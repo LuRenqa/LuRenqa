@@ -253,7 +253,7 @@ function Default-Settings() {
     enabled = $enabled
     autoStartPet = $true
     lang = (Detect-DefaultLang)
-    uiBackground = 'none'
+    uiBackground = 'mimo'
     bg = (New-BgMap 'auto')
   }
 }
@@ -277,7 +277,7 @@ function Load-Settings() {
     }
     if ($s.uiBackground) { $def.uiBackground = [string]$s.uiBackground }
     # v3：改回清晰壁纸 + 模块玻璃；老配置一次性迁到 MIMO
-    try { if ([int]$s.version -lt 4) { $def.uiBackground = 'none' } } catch {}
+    try { if ([int]$s.version -lt 5) { $def.uiBackground = 'mimo' } } catch {}
     if ($s.bg) {
       foreach ($w in $script:Widgets) {
         try {
@@ -302,7 +302,7 @@ function Save-Settings() {
     if (@('none', 'auto', 'ui') -notcontains $v) { $v = 'auto' }
     $bg[$w.id] = $v
   }
-  $obj = [pscustomobject]@{ version = 4; apiKey = [string]$script:Settings.apiKey; enabled = $enabled; autoStartPet = [bool]$script:Settings.autoStartPet; lang = [string]$script:Lang; uiBackground = [string]$script:Settings.uiBackground; bg = $bg }
+  $obj = [pscustomobject]@{ version = 5; apiKey = [string]$script:Settings.apiKey; enabled = $enabled; autoStartPet = [bool]$script:Settings.autoStartPet; lang = [string]$script:Lang; uiBackground = [string]$script:Settings.uiBackground; bg = $bg }
   Write-Json $script:SettingsFile $obj | Out-Null
 }
 
@@ -792,7 +792,7 @@ function New-GlassBrush([double]$alpha = 0.92) {
 function Use-Glass($border, [double]$alpha = 0.92) {
   # 只给模块加液态玻璃：半透明白 + 高光描边（背景图保持清晰）
   try {
-    $border.Background = New-Brush '#ffffff' 0.30
+    $border.Background = New-Brush '#ffffff' 0.34
     $border.BorderBrush = New-Brush '#ffffff' 0.95
     $border.BorderThickness = New-Object System.Windows.Thickness(1)
     if (-not $script:GlassPanels.Contains($border)) { [void]$script:GlassPanels.Add($border) }
@@ -805,7 +805,7 @@ function Refresh-GlassPanels {
   try {
     foreach ($p in $script:GlassPanels) {
       if ($null -eq $p) { continue }
-      $p.Background = New-Brush '#ffffff' 0.30
+      $p.Background = New-Brush '#ffffff' 0.34
     }
   } catch {}
 }
@@ -933,12 +933,7 @@ function Update-UiBackground {
     $ui = [string]$script:Settings.uiBackground
     $path = ''
     if ($ui -and $ui -ne 'none') { $path = Wallpaper-File $ui 'raw' }
-    if (-not $path) {
-      $script:BgImage.Source = $null
-      if ($script:WinHwnd) { Set-WindowBlur $script:WinHwnd $true }
-      return
-    }
-    if ($script:WinHwnd) { Set-WindowBlur $script:WinHwnd $false }
+    if (-not $path) { $script:BgImage.Source = $null; return }
     $bmp = New-Object System.Windows.Media.Imaging.BitmapImage
     $bmp.BeginInit()
     $bmp.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
@@ -957,7 +952,7 @@ function Build-SettingsWindow {
   $win.WindowStartupLocation = [System.Windows.WindowStartupLocation]::CenterScreen
   $win.WindowStyle = [System.Windows.WindowStyle]::SingleBorderWindow
   $win.ResizeMode = [System.Windows.ResizeMode]::CanResize
-  $win.Background = [System.Windows.Media.Brushes]::Transparent
+  $win.Background = New-Brush '#f4f6fb' 1
   $win.AllowsTransparency = $false
   $win.ShowInTaskbar = $true
 
@@ -1241,7 +1236,7 @@ function Build-SettingsWindow {
     try {
       $helper = New-Object System.Windows.Interop.WindowInteropHelper($s)
       $script:WinHwnd = $helper.Handle
-      Set-WindowBlur $script:WinHwnd $true
+      Set-WindowBlur $script:WinHwnd $false
     } catch {}
   })
   Update-UiBackground
