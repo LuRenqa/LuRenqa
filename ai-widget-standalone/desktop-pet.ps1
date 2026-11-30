@@ -916,6 +916,12 @@ function Open-Performance($st) {
     $closeBtn.add_MouseLeftButtonUp({ param($sender, $e) try { $e.Handled = $true; $script:PerfUI.win.Close() } catch {} })
     [void]$btnStack.Children.Add($closeBtn)
 
+    # 标题栏整块可拖动 —— 按钮必须先吃掉 MouseDown，否则拖动会 CaptureMouse，
+    # 随后的 MouseUp 被标题栏接手，按钮的 click 永远不触发（上一版就是这个坑）
+    foreach ($b in @($btnMini, $btnMax, $minBtn, $closeBtn)) {
+      $b.add_MouseLeftButtonDown({ param($sender, $e) try { $e.Handled = $true } catch {} })
+    }
+
     [void]$titleGrid.Children.Add($btnStack)
     $titleBar.Child = $titleGrid
     [System.Windows.Controls.Grid]::SetRow($titleBar, 0)
@@ -1021,6 +1027,9 @@ function Open-Performance($st) {
       mainCards = @($cpuCard.card.border, $gpuHost, $memCard.border, $dispCard.border, $netCard.border, $powCard.border)
       btnMini = $btnMini
       btnMax = $btnMax
+      btnMin = $minBtn
+      btnClose = $closeBtn
+      btnStack = $btnStack
       mini = $false
       ticks = 0
       gameFps = 0
@@ -1046,11 +1055,12 @@ function Open-Performance($st) {
 
     # 拖动
     $drag = @{ on = $false; sx = 0; sy = 0; wx = 0.0; wy = 0.0 }
-    $titleBar.Tag = @{ win = $win; drag = $drag }
+    $titleBar.Tag = @{ win = $win; drag = $drag; btns = $btnStack }
     $titleBar.Add_MouseLeftButtonDown({
       param($sender, $e)
       try {
         $tg = $sender.Tag; $w = $tg.win; $d = $tg.drag
+        if ($tg.btns -and $tg.btns.IsMouseOver) { return }
         if ([string]$script:PerfMode -eq 'max') { Perf-Log 'drag: 最大化状态下不拖'; return }
         $p = $sender.PointToScreen($e.GetPosition($sender))
         $d.on = $true; $d.sx = $p.X; $d.sy = $p.Y; $d.wx = $w.Left; $d.wy = $w.Top
@@ -1501,6 +1511,16 @@ function Perf-Tick($u) {
     }
 
     # 调试：几何尺寸（只有 AIHUB_PERF_DEBUG_COLORS=1 才记）
+    if ($env:AIHUB_PERF_DEBUG_COLORS -eq '1') {
+      try {
+        foreach ($bd in @(@{ n = 'mini'; b = $u.btnMini }, @{ n = 'max'; b = $u.btnMax }, @{ n = 'min'; b = $u.btnMin }, @{ n = 'close'; b = $u.btnClose })) {
+          $bx = [double]$bd.b.ActualWidth / 2
+          $by = [double]$bd.b.ActualHeight / 2
+          $pt = $bd.b.PointToScreen((New-Object System.Windows.Point($bx, $by)))
+          Perf-Log ('btn ' + $bd.n + ' ' + [int]$pt.X + ',' + [int]$pt.Y + ' ' + [int]$bd.b.ActualWidth + 'x' + [int]$bd.b.ActualHeight)
+        }
+      } catch { Perf-Log ('btn rect err: ' + $_.Exception.Message) }
+    }
     if ($env:AIHUB_PERF_DEBUG_COLORS -eq '1') {
       try {
         $c0 = $u.cpuCard
