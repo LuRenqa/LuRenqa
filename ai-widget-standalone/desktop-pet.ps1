@@ -450,95 +450,109 @@ function Layout-StateRow($st) {
   } catch {}
 }
 
+# ============================================================================
+# 性能监控窗（独立模板）—— desktop-pet.ps1 的这一整段由 build.mjs 从本文件注入
+# 本文件是性能监控窗的唯一真源：改这里、node build.mjs 重新生成即可。
+# 依赖主脚本里的：New-Brush / New-RoundButton / T
+#
+# 三态布局：
+#   normal  帧率 + CPU/GPU(占用曲线) + 内存 + 显示器 + 网络 + 功耗  560x760
+#   mini    帧率 + 曲线 + 一行 CPU/GPU/内存 参数文字               430x264
+#   max     占满工作区；CPU/GPU 卡片 = 左占用曲线 + 右温度曲线（同一行）
+# 日志：%TEMP%\aihub-perf.log
+# ============================================================================
+
+# ── 0. 日志 ──────────────────────────────────────────────────────────────────
+function Perf-Log([string]$msg) {
+  try {
+    $p = Join-Path $env:TEMP 'aihub-perf.log'
+    try { if ((Test-Path -LiteralPath $p) -and ((Get-Item -LiteralPath $p).Length -gt 400KB)) { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue } } catch {}
+    Add-Content -LiteralPath $p -Value ((Get-Date).ToString('MM-dd HH:mm:ss.fff') + '  ' + $msg) -Encoding UTF8
+  } catch {}
+}
+
+# ── 0.5 原生计数器（GetSystemTimes / GlobalMemoryStatusEx）──────────────────
+# 不用 System.Diagnostics.PerformanceCounter：第一次 New-Object 要 2 秒以上，
+# 打开窗口时会卡在 Show() 之前，而且每秒 NextValue 也贵。
+function Perf-InitNative {
+  try {
+    if ('PerfNative' -as [type]) { return $true }
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public class PerfNative {
+  [StructLayout(LayoutKind.Sequential)]
+  public struct FILETIME { public uint dwLowDateTime; public uint dwHighDateTime; }
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+  public struct MEMORYSTATUSEX {
+    public uint dwLength; public uint dwMemoryLoad;
+    public ulong ullTotalPhys; public ulong ullAvailPhys;
+    public ulong ullTotalPageFile; public ulong ullAvailPageFile;
+    public ulong ullTotalVirtual; public ulong ullAvailVirtual; public ulong ullAvailExtendedVirtual;
+  }
+  [DllImport("kernel32.dll", SetLastError = true)]
+  static extern bool GetSystemTimes(out FILETIME idle, out FILETIME kernel, out FILETIME user);
+  [DllImport("kernel32.dll", SetLastError = true)]
+  static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+  static ulong L(FILETIME f) { return ((ulong)f.dwHighDateTime << 32) | (ulong)f.dwLowDateTime; }
+  static long _i0 = -1, _k0 = -1, _u0 = -1;
+  public static double CpuPercent() {
+    FILETIME i, k, u;
+    if (!GetSystemTimes(out i, out k, out u)) { return -1; }
+    long idle = (long)L(i), kern = (long)L(k), usr = (long)L(u);
+    if (_i0 < 0) { _i0 = idle; _k0 = kern; _u0 = usr; return -1; }
+    long di = idle - _i0, dk = kern - _k0, du = usr - _u0;
+    _i0 = idle; _k0 = kern; _u0 = usr;
+    long total = dk + du;
+    if (total <= 0) { return -1; }
+    double busy = (double)(total - di);
+    if (busy < 0) { busy = 0; }
+    return Math.Round(100.0 * busy / (double)total, 1);
+  }
+  public static int[] MemStatus() {
+    MEMORYSTATUSEX m = new MEMORYSTATUSEX();
+    m.dwLength = (uint)Marshal.SizeOf(typeof(MEMORYSTATUSEX));
+    if (!GlobalMemoryStatusEx(ref m)) { return null; }
+    return new int[] { (int)m.dwMemoryLoad, (int)(m.ullTotalPhys / 1048576), (int)(m.ullAvailPhys / 1048576) };
+  }
+}
+'@
+    Perf-Log 'native: 计数器已编译'
+    return $true
+  } catch { Perf-Log ('native: 编译失败 ' + $_.Exception.Message); return $false }
+}
+
+# ── 1. 硬件信息（WMI，低频；菜单里的硬件面板留着，逻辑不变）────────────────
 function Load-HardwareInfo($st) {
   try {
     if ($st.HwInfo) { return $st.HwInfo }
-    $cpu = Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1
-    $gpu = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -and $_.Name -notlike '*Microsoft Basic*' } | Select-Object -First 1
-    $ram = 0
-    try { $ram = [math]::Round([double]$gpu.AdapterRAM / 1GB, 1) } catch {}
-    $st.HwInfo = @{
-      cpuName = ([string]$cpu.Name).Trim()
-      cpuCores = [string]$cpu.NumberOfCores
-      cpuThreads = [string]$cpu.NumberOfLogicalProcessors
-      cpuClock = [string]$cpu.MaxClockSpeed
-      gpuName = if ($gpu) { ([string]$gpu.Name).Trim() } else { '未检测到独显' }
-      gpuRam = $ram
-    }
+    $cpu = Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
+    $gpus = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -and $_.Name -notlike '*Microsoft Basic*' })
+    $st.HwInfo = @{ cpu = $cpu; gpus = $gpus; at = [DateTime]::Now }
     return $st.HwInfo
   } catch { return $null }
 }
 
 function Update-HardwareInfo($st) {
   try {
-    if (-not $st.CpuText -or -not $st.GpuText) { return }
+    $st.HwInfo = $null
     $info = Load-HardwareInfo $st
-    $cpuLoad = '—'
-    try {
-      $cpu = Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
-      if ($cpu -and $null -ne $cpu.LoadPercentage) { $cpuLoad = [string]$cpu.LoadPercentage + '%' }
-    } catch {}
-    $gpuUsed = ''
-    try {
-      $nvsmi = Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue
-      if ($nvsmi) {
-        $line = & $nvsmi.Source --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>$null | Select-Object -First 1
-        if ($line) { $gpuUsed = ' · GPU ' + ($line -replace ',', ' / ') }
-      }
-    } catch {}
-    if ($info) {
-      $cpuClockGHz = if ([double]$info.cpuClock -gt 0) { [math]::Round([double]$info.cpuClock / 1000, 2) } else { 0 }
-      $st.CpuText.Text = 'CPU  ' + $info.cpuName + '  ·  ' + $info.cpuCores + 'C/' + $info.cpuThreads + 'T  ·  ' + $cpuClockGHz + 'GHz  ·  使用 ' + $cpuLoad
-      $gpuRamText = if ($info.gpuRam -gt 0) { '  ·  ' + [string]$info.gpuRam + 'GB' } else { '' }
-      $st.GpuText.Text = 'GPU  ' + $info.gpuName + $gpuRamText + $gpuUsed
+    if (-not $info) { return }
+    if ($st.CpuText -and $info.cpu) {
+      $c = $info.cpu
+      $clk = if ([double]$c.MaxClockSpeed -gt 0) { [math]::Round([double]$c.MaxClockSpeed / 1000, 2) } else { 0 }
+      $st.CpuText.Text = ([string]$c.Name).Trim() + [char]10 + [string]$c.NumberOfCores + 'C/' + [string]$c.NumberOfLogicalProcessors + 'T  ' + [string]$clk + 'GHz'
+    }
+    if ($st.GpuText -and $info.gpus.Count -gt 0) {
+      $g = $info.gpus[0]
+      $vram = 0
+      try { $vram = [math]::Round([double]$g.AdapterRAM / 1GB, 1) } catch { $vram = 0 }
+      $st.GpuText.Text = ([string]$g.Name).Trim() + [char]10 + '显存 ' + [string]$vram + 'GB  ' + [string]$g.CurrentHorizontalResolution + '×' + [string]$g.CurrentVerticalResolution
     }
   } catch {}
 }
 
-function Start-HardwareTimer($st) {
-  try {
-    if ($st.HwTimer) { $st.HwTimer.Stop(); $st.HwTimer = $null }
-    Update-HardwareInfo $st
-    $t = New-Object System.Windows.Threading.DispatcherTimer
-    $t.Interval = [TimeSpan]::FromSeconds(3)
-    $t.Tag = $st
-    $t.add_Tick({ param($sender, $e) try { Update-HardwareInfo $sender.Tag } catch {} })
-    $t.Start()
-    $st.HwTimer = $t
-  } catch {}
-}
-
-function Update-PerfTexts($cpuText, $gpuText) {
-  try {
-    $cpu = Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
-    $gpu = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -and $_.Name -notlike '*Microsoft Basic*' } | Select-Object -First 1
-    if ($cpu) {
-      $clock = if ([double]$cpu.MaxClockSpeed -gt 0) { [math]::Round([double]$cpu.MaxClockSpeed / 1000, 2) } else { 0 }
-      $cpuText.Text = 'CPU  ' + ([string]$cpu.Name).Trim() + [char]10 + '核心/线程  ' + [string]$cpu.NumberOfCores + 'C / ' + [string]$cpu.NumberOfLogicalProcessors + 'T   最大频率  ' + [string]$clock + 'GHz' + [char]10 + '当前使用率  ' + [string]$cpu.LoadPercentage + '%   插槽  ' + [string]$cpu.SocketDesignation
-    }
-    if ($gpu) {
-      $vram = try { [math]::Round([double]$gpu.AdapterRAM / 1GB, 1) } catch { 0 }
-      $gpuText.Text = 'GPU  ' + ([string]$gpu.Name).Trim() + [char]10 + '显存  ' + [string]$vram + 'GB   驱动  ' + [string]$gpu.DriverVersion + [char]10 + '分辨率  ' + [string]$gpu.CurrentHorizontalResolution + ' × ' + [string]$gpu.CurrentVerticalResolution
-    }
-  } catch {}
-}
-
-function Draw-PerfChartRange($canvas, $poly, $vals, [double]$minVal, [double]$maxVal) {
-  try {
-    $w = [double]$canvas.Width; $h = [double]$canvas.Height
-    if ($w -le 0) { $w = 420 }; if ($h -le 0) { $h = 80 }
-    $pts = New-Object System.Windows.Media.PointCollection
-    $n = $vals.Count
-    for ($i = 0; $i -lt $n; $i++) {
-      $x = 4 + ($w - 8) * $i / [math]::Max(1, ($n - 1))
-      $v = [math]::Max($minVal, [math]::Min($maxVal, [double]$vals[$i]))
-      $y = ($h - 6) - ($h - 12) * (($v - $minVal) / [math]::Max(0.5, ($maxVal - $minVal)))
-      $pts.Add((New-Object System.Windows.Point($x, $y)))
-    }
-    $poly.Points = $pts
-  } catch {}
-}
-
+# ── 2. 图表与卡片工具 ───────────────────────────────────────────────────────
 function New-PerfCard([string]$title) {
   $b = New-Object System.Windows.Controls.Border
   $b.CornerRadius = New-Object System.Windows.CornerRadius(10)
@@ -568,658 +582,91 @@ function Add-PerfLine($card, [string]$text, [int]$size = 15, [string]$color = '#
   return $tb
 }
 
-function Draw-PerfChart($canvas, $poly, $vals, [double]$maxVal) {
-  try {
-    $w = [double]$canvas.Width
-    $h = [double]$canvas.Height
-    if ($w -le 0) { $w = 420 }
-    if ($h -le 0) { $h = 80 }
-    $pts = New-Object System.Windows.Media.PointCollection
-    $n = $vals.Count
-    for ($i = 0; $i -lt $n; $i++) {
-      $x = 4 + ($w - 8) * $i / [math]::Max(1, ($n - 1))
-      $v = [math]::Max(0, [math]::Min($maxVal, [double]$vals[$i]))
-      $y = ($h - 6) - ($h - 12) * ($v / [math]::Max(1, $maxVal))
-      $pts.Add((New-Object System.Windows.Point($x, $y)))
-    }
-    $poly.Points = $pts
-  } catch {}
-}
-
-function New-PerfChartFor($parent) {
+# 一条曲线：Canvas + Polyline + 历史
+function New-PerfPlot($parent, [double]$h = 54, [string]$color = '#6ff7ff') {
   $c = New-Object System.Windows.Controls.Canvas
-  $c.Width = 500
-  $c.Height = 55
+  $c.Height = $h
+  $c.MinWidth = 24
   $c.Background = New-Brush '#071026' 0.55
+  $c.ClipToBounds = $true
+  $c.Margin = New-Object System.Windows.Thickness(0, 3, 0, 0)
   $p = New-Object System.Windows.Shapes.Polyline
-  $p.Stroke = New-Brush '#6ff7ff' 1
+  $p.Stroke = New-Brush $color 1
   $p.StrokeThickness = 2
+  $p.StrokeLineJoin = [System.Windows.Media.PenLineJoin]::Round
   [void]$c.Children.Add($p)
   [void]$parent.Children.Add($c)
-  return @{ canvas = $c; poly = $p; history = New-Object System.Collections.ArrayList }
-      dispPolys = $dispPolys; dispHistories = $dispHistories; dispAvgList = $dispAvgList; dispCanvas = $dispCanvas
-      fpsCanvas = $fpsCanvas; fpsPoly = $fpsPoly; fpsHist = New-Object System.Collections.ArrayList; fpsText = $fpsText; fpsSpark = $fpsSpark
-      gpuLoadCurrent = @(); gpuVolt = @(); gpuPower = @(); netText = $netText; netRx = $netRxChart; netTx = $netTxChart; netLastRx = -1; netLastTx = -1; netLastTick = [DateTime]::Now; powText = $powText; powChart = $powChart; powPeak = 0; memChart = $memChart; gameFps = 0; memTotalMB = 0; memFreq = ''
+  return @{ canvas = $c; poly = $p; hist = New-Object System.Collections.ArrayList }
 }
 
-# 性能监控：小窗模式（只留帧率卡片）
-function Perf-Mini-Mode {
+# 画一条曲线（隐藏的图直接跳过：切换模式后不用重画看不见的东西）
+function Perf-Draw($plot, [double]$maxVal = 100, [double]$minVal = 0) {
   try {
-    if (-not $script:PerfWin) { return }
-    $script:PerfWin.WindowState = [System.Windows.WindowState]::Normal
-    $script:PerfWin.Width = 460
-    $script:PerfWin.Height = 250
-    foreach ($c in $script:PerfCards.Children) {
-      if ($script:PerfFpsCard -and ($c -ne $script:PerfFpsCard.border)) { $c.Visibility = [System.Windows.Visibility]::Collapsed }
+    if ($null -eq $plot) { return }
+    $c = $plot.canvas
+    if (-not $c.IsVisible) { return }
+    if ($maxVal -le $minVal) { $maxVal = $minVal + 1 }
+    $w = [double]$c.ActualWidth
+    if ($w -le 2) { return }
+    $h = [double]$c.ActualHeight
+    if ($h -le 2) { $h = [double]$c.Height }
+    $vals = $plot.hist
+    $n = $vals.Count
+    if ($n -lt 1) { return }
+    $pts = New-Object System.Windows.Media.PointCollection
+    for ($i = 0; $i -lt $n; $i++) {
+      $x = 2 + ($w - 4) * $i / [math]::Max(1, ($n - 1))
+      $v = [double]$vals[$i]
+      if ($v -lt $minVal) { $v = $minVal }
+      if ($v -gt $maxVal) { $v = $maxVal }
+      $y = ($h - 3) - ($h - 6) * (($v - $minVal) / ($maxVal - $minVal))
+      [void]$pts.Add((New-Object System.Windows.Point($x, $y)))
     }
-    if ($script:PerfFpsCard) { $script:PerfFpsCard.border.Visibility = [System.Windows.Visibility]::Visible }
+    $plot.poly.Points = $pts
   } catch {}
 }
 
-# 性能监控：最大化（还原全部卡片）
-function Perf-Max-Mode {
+function Perf-Push($plot, [double]$v, [int]$cap = 40) {
   try {
-    if (-not $script:PerfWin) { return }
-    foreach ($c in $script:PerfCards.Children) { $c.Visibility = [System.Windows.Visibility]::Visible }
-    $script:PerfWin.WindowState = [System.Windows.WindowState]::Maximized
+    if ($null -eq $plot) { return }
+    [void]$plot.hist.Add($v)
+    while ($plot.hist.Count -gt $cap) { $plot.hist.RemoveAt(0) }
   } catch {}
 }
 
-function Open-Performance($st) {
-  try {
-    $win = New-Object System.Windows.Window
-    $win.WindowStyle = [System.Windows.WindowStyle]::None
-    $win.AllowsTransparency = $true
-    $win.Background = [System.Windows.Media.Brushes]::Transparent
-    $win.ShowInTaskbar = $true
-    $win.Title = [string]$st.Cfg.name + (T 'perfTitle')
-    $win.Topmost = $true
-    $win.Width = 560
-    $win.Height = 760
-    $border = New-Object System.Windows.Controls.Border
-    $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
-    $border.Background = New-Brush '#0d1530' 0.98
-    $border.BorderThickness = New-Object System.Windows.Thickness(1.5)
-    $border.BorderBrush = New-Brush '#6ff7ff' 0.9
-    $border.Padding = New-Object System.Windows.Thickness(12)
-    $win.Content = $border
+# CPU / GPU 卡片：左=占用曲线，右=温度曲线（温度列只在最大化时出现）
+function New-PerfMetricCard([string]$title) {
+  $card = New-PerfCard $title
+  # UniformGrid：两列时严格等分（Star 列会被内容实际宽度带偏）
+  $grid = New-Object System.Windows.Controls.Primitives.UniformGrid
+  $grid.Columns = 2
 
-    $root = New-Object System.Windows.Controls.Grid
-    $border.Child = $root
-    $rows = New-Object System.Windows.Controls.RowDefinition
-    $rows.Height = [System.Windows.GridLength]::Auto
-    $row2 = New-Object System.Windows.Controls.RowDefinition
-    $row2.Height = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star)
-    $row3 = New-Object System.Windows.Controls.RowDefinition
-    $row3.Height = [System.Windows.GridLength]::Auto
-    [void]$root.RowDefinitions.Add($rows)
-    [void]$root.RowDefinitions.Add($row2)
-    [void]$root.RowDefinitions.Add($row3)
+  $left = New-Object System.Windows.Controls.StackPanel
+  $left.Margin = New-Object System.Windows.Thickness(0, 2, 5, 0)
+  $capL = New-Object System.Windows.Controls.TextBlock
+  $capL.Text = '占用'
+  $capL.FontSize = 11
+  $capL.Foreground = New-Brush '#7fb6d9' 1
+  [void]$left.Children.Add($capL)
+  $loadPlot = New-PerfPlot $left 52 '#6ff7ff'
+  [void]$grid.Children.Add($left)
 
-    $titleBar = New-Object System.Windows.Controls.Border
-    $titleBar.Background = [System.Windows.Media.Brushes]::Transparent
-    $titleBar.Margin = New-Object System.Windows.Thickness(0, 0, 0, 8)
-    $titleGrid = New-Object System.Windows.Controls.Grid
-    $titleText = New-Object System.Windows.Controls.TextBlock
-    $titleText.Text = '⚡ 性能监控 · ' + [string]$st.Cfg.name
-    $titleText.FontSize = 18
-    $titleText.FontWeight = [System.Windows.FontWeights]::SemiBold
-    $titleText.Foreground = New-Brush '#6ff7ff' 1
-    $titleText.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
-    [void]$titleGrid.Children.Add($titleText)
-    $btnStack = New-Object System.Windows.Controls.StackPanel
-    $btnStack.Orientation = [System.Windows.Controls.Orientation]::Horizontal
-    $btnStack.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
-    $btnStack.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
-    $closeBtn = New-RoundButton '✕' '#1b2456' '#e6f7ff' 28 12
-    $closeBtn.Width = 34
-    $closeBtn.Height = 28
-    $closeBtn.Margin = New-Object System.Windows.Thickness(6, 0, 0, 0)
-    $closeBtn.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
-    $closeBtn.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
-    $closeBtn.Tag = $win
-    try { $closeBtn.Child.VerticalAlignment = [System.Windows.VerticalAlignment]::Center; $closeBtn.Child.TextAlignment = [System.Windows.TextAlignment]::Center; $closeBtn.Child.FontSize = 14; $closeBtn.Child.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe UI Symbol'); $closeBtn.Child.LineHeight = 28; $closeBtn.Child.LineStackingStrategy = [System.Windows.LineStackingStrategy]::BlockLineHeight } catch {}
-    $closeBtn.add_MouseLeftButtonDown({ param($sender, $e) try { $e.Handled = $true } catch {} })
-    $closeBtn.add_MouseLeftButtonUp({ param($sender, $e) try { $sender.Tag.Close(); $e.Handled = $true } catch {} })
-    # close added after min
+  $right = New-Object System.Windows.Controls.StackPanel
+  $right.Margin = New-Object System.Windows.Thickness(5, 2, 0, 0)
+  $right.Visibility = [System.Windows.Visibility]::Collapsed
+  $capR = New-Object System.Windows.Controls.TextBlock
+  $capR.Text = '温度'
+  $capR.FontSize = 11
+  $capR.Foreground = New-Brush '#ffd166' 1
+  [void]$right.Children.Add($capR)
+  $tempPlot = New-PerfPlot $right 52 '#ffd166'
+  [void]$grid.Children.Add($right)
 
-    $minBtn = New-RoundButton '−' '#1b2456' '#e6f7ff' 28 12
-    $minBtn.Width = 34
-    $minBtn.Height = 28
-    $minBtn.Margin = New-Object System.Windows.Thickness(0)
-    try { $minBtn.Child.VerticalAlignment = [System.Windows.VerticalAlignment]::Center; $minBtn.Child.TextAlignment = [System.Windows.TextAlignment]::Center; $minBtn.Child.FontSize = 14; $minBtn.Child.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe UI Symbol'); $minBtn.Child.LineHeight = 28; $minBtn.Child.LineStackingStrategy = [System.Windows.LineStackingStrategy]::BlockLineHeight } catch {}
-    $minBtn.add_MouseLeftButtonDown({ param($sender, $e) try { $e.Handled = $true } catch {} })
-    $minBtn.add_MouseLeftButtonUp({
-      param($sender, $e)
-      try { $sender.Tag.win.WindowState = [System.Windows.WindowState]::Minimized; $e.Handled = $true } catch {}
-    })
-    $btnMiniMode = New-RoundButton (T 'miniMode') '#1b2456' '#e6f7ff' 26 10
-    $btnMiniMode.Width = 56; $btnMiniMode.Height = 28
-    $btnMiniMode.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0)
-    $btnMiniMode.add_MouseLeftButtonUp({ param($sender, $e) try { Perf-Mini-Mode; $e.Handled = $true } catch {} })
-    [void]$btnStack.Children.Add($btnMiniMode)
-    $btnMaxMode = New-RoundButton (T 'maxMode') '#1b2456' '#e6f7ff' 26 10
-    $btnMaxMode.Width = 62; $btnMaxMode.Height = 28
-    $btnMaxMode.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0)
-    $btnMaxMode.add_MouseLeftButtonUp({ param($sender, $e) try { Perf-Max-Mode; $e.Handled = $true } catch {} })
-    [void]$btnStack.Children.Add($btnMaxMode)
-    [void]$btnStack.Children.Add($minBtn)
-    [void]$btnStack.Children.Add($closeBtn)
-    [void]$titleGrid.Children.Add($btnStack)
-    $titleBar.Child = $titleGrid
-    [System.Windows.Controls.Grid]::SetRow($titleBar, 0)
-    [void]$root.Children.Add($titleBar)
-
-    $scroll = New-Object System.Windows.Controls.ScrollViewer
-    $scroll.VerticalScrollBarVisibility = [System.Windows.Controls.ScrollBarVisibility]::Hidden
-    [System.Windows.Controls.Grid]::SetRow($scroll, 1)
-    [void]$root.Children.Add($scroll)
-    $cards = New-Object System.Windows.Controls.StackPanel
-    $scroll.Content = $cards
-
-    $memCard = New-PerfCard '内存'
-    $memText = Add-PerfLine $memCard '正在读取...' 18
-    $memChart = New-PerfChartFor $memCard.stack
-    [void]$cards.Children.Add($memCard.border)
-
-    $cpuCard = New-PerfCard 'CPU'
-    $cpuName = Add-PerfLine $cpuCard '正在读取...' 17
-    $cpuDetail = Add-PerfLine $cpuCard '' 14
-    [void]$cards.Children.Add($cpuCard.border)
-
-    $gpuCards = @()
-    $gpuList = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -and $_.Name -notlike '*Microsoft Basic*' })
-    for ($i = 0; $i -lt $gpuList.Count; $i++) {
-      $gc = New-PerfCard ('GPU' + $i)
-      $gName = Add-PerfLine $gc (([string]$gpuList[$i].Name).Trim()) 16
-      $gDetail = Add-PerfLine $gc '' 14
-      $gTitle = Add-PerfLine $gc '实时曲线 · GPU 占用' 12
-      $gChart = New-PerfChartFor $gc.stack
-      $gChart = New-PerfChartFor $gc.stack
-      [void]$cards.Children.Add($gc.border)
-      $gpuCards += @{ card = $gc; name = $gName; detail = $gDetail; chart = $gChart }
-    }
-
-    $dispCard = New-PerfCard '显示器'
-    $dispText = Add-PerfLine $dispCard '正在读取...' 15
-    $dispCanvas = New-Object System.Windows.Controls.Canvas
-    $dispCanvas.Width = 500
-    $dispCanvas.Height = 70
-    $dispCanvas.Background = New-Brush '#071026' 0.55
-    $dispPolys = @()
-    $dispHistories = @()
-    try { $screenCount = @([System.Windows.Forms.Screen]::AllScreens).Count } catch { $screenCount = 2 }
-    $chartColors = @('#6ff7ff', '#ffd166', '#ff5ea8', '#a0ffcf')
-    $initRates = @()
-    try { $initRates = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.CurrentRefreshRate }) } catch {}
-    for ($di = 0; $di -lt $screenCount; $di++) {
-      $pp = New-Object System.Windows.Shapes.Polyline
-      $pp.Stroke = New-Brush $chartColors[$di % $chartColors.Count] 1
-      $pp.StrokeThickness = 2
-      $ir0 = if ($di -lt $initRates.Count -and $initRates[$di] -gt 0) { [int]$initRates[$di] } else { 60 }
-      $pc = New-Object System.Windows.Media.PointCollection
-      $y0 = 64 - 52 * ([math]::Min(144, $ir0) / 144.0)
-      $pc.Add((New-Object System.Windows.Point(4, $y0)))
-      $pc.Add((New-Object System.Windows.Point(496, $y0)))
-      $pp.Points = $pc
-      [void]$dispCanvas.Children.Add($pp)
-      $dispPolys += $pp
-      $dispHistories += (New-Object System.Collections.ArrayList)
-      $dispAvgList = @()
-    }
-    $dispAvgList = @()
-    for ($dj = 0; $dj -lt $screenCount; $dj++) {
-      $ir = if ($dj -lt $initRates.Count -and $initRates[$dj] -gt 0) { [string]$initRates[$dj] } else { '60' }
-      $da = Add-PerfLine $dispCard ('显示器' + [string]($dj + 1) + ' 平均 ' + $ir + ' FPS') 13
-      $dispAvgList += $da
-    }
-    try {
-      for ($di = 1; $di -lt $dispPolys.Count; $di++) { $dispPolys[$di].Visibility = [System.Windows.Visibility]::Collapsed }
-      if ($dispPolys.Count -gt 0) { $dispPolys = @($dispPolys[0]); $dispHistories = @($dispHistories[0]) }
-      if ($dispAvgList.Count -gt 0) { $dispAvgList[0].Text = '当前界面：— 帧'; for ($di = 1; $di -lt $dispAvgList.Count; $di++) { $dispAvgList[$di].Visibility = [System.Windows.Visibility]::Collapsed }; $dispAvgList = @($dispAvgList[0]) }
-    } catch {}
-    try { if ($dispAvgList.Count -gt 0) { $dispAvgList[0].Visibility = [System.Windows.Visibility]::Visible } } catch {}
-    try { $dispCanvas.Visibility = [System.Windows.Visibility]::Collapsed } catch {}
-    $fpsCanvas = New-Object System.Windows.Controls.Canvas
-    $fpsCanvas.Width = 500
-    $fpsCanvas.Height = 80
-    $fpsCanvas.Background = New-Brush '#071026' 0.55
-    $fpsPoly = New-Object System.Windows.Shapes.Polyline
-    $fpsPoly.Stroke = New-Brush '#6ff7ff' 1
-    $fpsPoly.StrokeThickness = 2
-    [void]$fpsCanvas.Children.Add($fpsPoly)
-    [void]$dispCard.stack.Children.Add($fpsCanvas)
-    [void]$dispCard.stack.Children.Add($dispCanvas)
-    [void]$cards.Children.Add($dispCard.border)
-
-    try { if ($fpsCanvas) { $fpsCanvas.Visibility = [System.Windows.Visibility]::Collapsed } } catch {}
-    $fpsCard = New-PerfCard '帧率'
-    $fpsText = Add-PerfLine $fpsCard '当前界面：— 帧' 24
-    try { $fpsText.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe UI Symbol'); $fpsText.Foreground = New-Brush '#6ff7ff' 1; $fpsText.TextAlignment = [System.Windows.TextAlignment]::Left } catch {}
-    try { $fpsText.TextWrapping = [System.Windows.TextWrapping]::NoWrap } catch {}
-    try { $fpsText.Foreground = New-Brush '#dff6ff' 1 } catch {}
-    try { $fpsText.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe UI Symbol') } catch {}
-# 帧率卡片只留数值与曲线画布（火花字符已移除）
-    $fpsCanvas = New-Object System.Windows.Controls.Canvas
-    $fpsCanvas.Width = 500
-    $fpsCanvas.Height = 90
-    $fpsCanvas.Background = New-Brush '#071026' 0.55
-    $fpsPoly = New-Object System.Windows.Shapes.Polyline
-    $fpsPoly.Stroke = New-Brush '#6ff7ff' 1
-    $fpsPoly.StrokeThickness = 2
-    [void]$fpsCanvas.Children.Add($fpsPoly)
-    $fpc = New-Object System.Windows.Media.PointCollection
-    $fpc.Add((New-Object System.Windows.Point(4, 45)))
-    $fpc.Add((New-Object System.Windows.Point(496, 45)))
-    $fpsPoly.Points = $fpc
-    try { $fpsCanvas.Visibility = [System.Windows.Visibility]::Visible } catch {}
-    [void]$fpsCard.stack.Children.Add($fpsCanvas)
-    try { $fpsCanvas.Visibility = [System.Windows.Visibility]::Visible } catch {}
-
-    $st.PerfFpsCanvas = $fpsCanvas
-    $st.PerfFpsPoly = $fpsPoly
-    $script:PerfCards = $cards
-    $script:PerfFpsCard = $fpsCard
-    $script:PerfWin = $win
-    $st.PerfFpsHist = New-Object System.Collections.ArrayList
-    [void]$cards.Children.Add($fpsCard.border)
-
-    $netCard = New-PerfCard '网络'
-    $netText = Add-PerfLine $netCard '↑ 0 KB/s    ↓ 0 KB/s' 15
-    $netRxChart = New-PerfChartFor $netCard.stack
-    $netTxChart = New-PerfChartFor $netCard.stack
-    try { $netTxChart.poly.Stroke = New-Brush '#ff9f43' 1 } catch {}
-    [void]$cards.Children.Add($netCard.border)
-
-    $powCard = New-PerfCard '功耗'
-    $powText = Add-PerfLine $powCard '当前 — / 峰值 —' 15
-    $powChart = New-PerfChartFor $powCard.stack
-    [void]$cards.Children.Add($powCard.border)
-
-    $chartCard = New-PerfCard '实时曲线 · CPU 使用率'
-    $canvas = New-Object System.Windows.Controls.Canvas
-    $canvas.Width = 500
-    $canvas.Height = 90
-    $canvas.Background = New-Brush '#071026' 0.55
-    $poly = New-Object System.Windows.Shapes.Polyline
-    $poly.Stroke = New-Brush '#6ff7ff' 1
-    $poly.StrokeThickness = 2
-    [void]$canvas.Children.Add($poly)
-    [void]$chartCard.stack.Children.Add($canvas)
-    [void]$cpuCard.stack.Children.Add($chartCard.border)
-
-    $footer = New-Object System.Windows.Controls.StackPanel
-    [System.Windows.Controls.Grid]::SetRow($footer, 2)
-    [void]$root.Children.Add($footer)
-    $refresh = New-RoundButton (T 'refresh') '#1b2456' '#e6f7ff' 34 13
-    $refresh.Margin = New-Object System.Windows.Thickness(0, 6, 0, 4)
-    [void]$footer.Children.Add($refresh)
-    $close2 = New-RoundButton (T 'closeWin') '#eef0f7' '#2a2140' 34 13
-    $close2.Tag = $win
-    $close2.add_MouseLeftButtonDown({ param($sender, $e) try { $e.Handled = $true } catch {} })
-    $close2.add_MouseLeftButtonUp({ param($sender, $e) try { $sender.Tag.Close(); $e.Handled = $true } catch {} })
-    [void]$footer.Children.Add($close2)
-    try { $minBtn.Tag = @{ win = $win; scroll = $scroll; footer = $footer; min = $false; h = $win.Height } } catch {}
-
-    $ui = @{
-      mem = $memText; cpuName = $cpuName; cpuDetail = $cpuDetail
-      memChart = $memChart; memTotalMB = 0; memFreq = ''; gameFps = 0
-      fpsCanvas = $fpsCanvas; fpsPoly = $fpsPoly; fpsHist = New-Object System.Collections.ArrayList; fpsText = $fpsText
-      netText = $netText; netRx = $netRxChart; netTx = $netTxChart; netLastRx = -1; netLastTx = -1; netLastTick = [DateTime]::Now
-      powText = $powText; powChart = $powChart; powPeak = 0
-      gpus = $gpuCards; disp = $dispText
-      history = New-Object System.Collections.ArrayList
-      dispPolys = $dispPolys; dispHistories = $dispHistories; dispAvgList = $dispAvgList; dispCanvas = $dispCanvas
-      gpuLoadCurrent = @(); gpuVolt = @(); gpuPower = @()
-    }
-    $ui.fpsCanvas = $fpsCanvas; $ui.fpsPoly = $fpsPoly
-    if (-not $ui.fpsHist) { $ui.fpsHist = New-Object System.Collections.ArrayList }
-    $script:PerfFrames = 0
-    $renderHandler = [System.EventHandler]{ param($s, $e) try { $script:PerfFrames += 1 } catch {} }
-    try { [System.Windows.Media.CompositionTarget]::add_Rendering($renderHandler) } catch {}
-    $script:PerfCpuCounter = New-Object System.Diagnostics.PerformanceCounter('Processor', '% Processor Time', '_Total')
-    try { $script:PerfMemCounter = New-Object System.Diagnostics.PerformanceCounter('Memory', '% Committed Bytes In Use') } catch {}
-    try { [void]$script:PerfCpuCounter.NextValue() } catch {}
-
-    $refresh.Tag = @{ ui = $ui; st = $st; poly = $poly; canvas = $canvas }
-    $refresh.add_MouseLeftButtonUp({
-      param($sender, $e)
-      try {
-        $tag = $sender.Tag
-        Update-PerfCards $tag.ui $tag.st
-        $e.Handled = $true
-      } catch {}
-    })
-
-    $timer = New-Object System.Windows.Threading.DispatcherTimer
-    $timer.Interval = [TimeSpan]::FromSeconds(1)
-    $timer.Tag = @{ ui = $ui; title = $titleText; base = $titleText.Text; poly = $poly; canvas = $canvas; st = $st; ticks = 0 }
-    $timer.add_Tick({
-      param($sender, $e)
-      try {
-        $tag = $sender.Tag
-        $load = 0
-        try { $load = [math]::Round([double]$script:PerfCpuCounter.NextValue(), 0) } catch {}
-        $ui = $tag.ui
-        try {
-          if ($tag.fpsFile -and (Test-Path $tag.fpsFile)) {
-            $line = [string](Get-Content -LiteralPath $tag.fpsFile -Raw -ErrorAction SilentlyContinue)
-            $parts = $line.Trim().Split('|')
-            if ($parts.Count -ge 1) { $ui.gameFps = [int]$parts[0] }
-          }
-        } catch {}
-        try {
-          $tlive = Update-LhmTemps $tag.st
-          if ($tlive.cpu -gt 0 -and $ui.cpuTemp) { $ui.cpuTemp = [string]$tlive.cpu + '°C' }
-          for ($gi = 0; $gi -lt $ui.gpus.Count; $gi++) {
-            try {
-              $ct = if ($gi -lt $tlive.gpus.Count) { [string]$tlive.gpus[$gi] + '°C' } else { '—' }
-              $cl = if ($gi -lt $tlive.loads.Count) { [string][math]::Round([double]$tlive.loads[$gi]) + '%' } else { '—' }
-              $cv = if ($gi -lt $tlive.volts.Count) { [string][math]::Round([double]$tlive.volts[$gi], 2) + 'V' } else { '—' }
-              $cp = if ($gi -lt $tlive.powers.Count) { [string][math]::Round([double]$tlive.powers[$gi]) + 'W' } else { '—' }
-              if ($ui.gpus[$gi].info) { $ui.gpus[$gi].detail.Text = [string]$ui.gpus[$gi].info + ' · 温度 ' + $ct + ' 占用 ' + $cl + ' 电压 ' + $cv + ' 功耗 ' + $cp }
-              if ($gi -lt $tlive.loads.Count) { $ui.gpuLoadCurrent = $tlive.loads }
-              if ($ui.powText -and $tlive.powers.Count -gt 0) {
-                $pw = 0.0; foreach ($pv in $tlive.powers) { $pw += [double]$pv }
-                if ($pw -gt $ui.powPeak) { $ui.powPeak = $pw }
-                $ui.powText.Text = '当前 ' + [string][math]::Round($pw) + 'W / 峰值 ' + [string][math]::Round($ui.powPeak) + 'W'
-                if ($ui.powChart) { [void]$ui.powChart.history.Add($pw); while ($ui.powChart.history.Count -gt 40) { $ui.powChart.history.RemoveAt(0) }; Draw-PerfChart $ui.powChart.canvas $ui.powChart.poly $ui.powChart.history 500 }
-              }
-            } catch {}
-          }
-        } catch {}
-        $fpsNow = [int]$script:PerfFrames
-        $script:PerfFrames = 0
-        $plotFps = if ($ui.gameFps -gt 0) { [int]$ui.gameFps } else { [math]::Min($fpsNow, 60) }
-        try {
-          if (-not $tag.st.PerfFpsHist) { $tag.st.PerfFpsHist = New-Object System.Collections.ArrayList }
-          [void]$tag.st.PerfFpsHist.Add($plotFps)
-          while ($tag.st.PerfFpsHist.Count -gt 40) { $tag.st.PerfFpsHist.RemoveAt(0) }
-          $fh2 = $tag.st.PerfFpsHist
-          $mn2 = 1000.0; $mx2 = 0.0
-          foreach ($vv2 in $fh2) { $x3 = [double]$vv2; if ($x3 -lt $mn2) { $mn2 = $x3 }; if ($x3 -gt $mx2) { $mx2 = $x3 } }
-          $lo2 = [math]::Floor($mn2) - 1
-          $hi2 = [math]::Ceiling($mx2) + 1
-          if (($hi2 - $lo2) -lt 4) { $hi2 = $lo2 + 4 }
-          $n2 = $fh2.Count
-          $pts2 = New-Object System.Windows.Media.PointCollection
-          for ($fi2 = 0; $fi2 -lt $n2; $fi2++) {
-            $fx2 = 4 + 492 * $fi2 / [math]::Max(1, ($n2 - 1))
-            $fy2 = 78 - (([double]$fh2[$fi2] - $lo2) / ($hi2 - $lo2)) * 64
-            if ($fy2 -lt 6) { $fy2 = 6 }
-            if ($fy2 -gt 82) { $fy2 = 82 }
-            [void]$pts2.Add((New-Object System.Windows.Point(($fx2), ($fy2))))
-          }
-          if ($tag.st.PerfFpsPoly) { $tag.st.PerfFpsPoly.Points = $pts2 }
-          try { $tag.st.PerfFpsCanvas.Visibility = [System.Windows.Visibility]::Visible } catch {}
-        } catch {}
-        try {
-          if ($tag.st.PerfFpsHist) {
-            [void]$tag.st.PerfFpsHist.Add($plotFps)
-            while ($tag.st.PerfFpsHist.Count -gt 40) { $tag.st.PerfFpsHist.RemoveAt(0) }
-            $fmn = 1000.0; $fmx = 0.0
-            foreach ($vv in $tag.st.PerfFpsHist) { if ([double]$vv -lt $fmn) { $fmn = [double]$vv }; if ([double]$vv -gt $fmx) { $fmx = [double]$vv } }
-            if ($fmn -gt $fmx) { $fmn = 0; $fmx = 1 }
-            $lo = $fmn - 1; $hi = $fmx + 1
-            if (($hi - $lo) -lt 2) { $hi = $lo + 2 }
-            $fhist = $tag.st.PerfFpsHist
-            if (-not $fhist) { $fhist = New-Object System.Collections.ArrayList; $tag.st.PerfFpsHist = $fhist }
-            [void]$fhist.Add($plotFps)
-            while ($fhist.Count -gt 40) { $fhist.RemoveAt(0) }
-            $cv = $tag.st.PerfFpsCanvas
-            if ($cv) {
-              $fmn = 1000.0; $fmx = 0.0
-              foreach ($vv in $fhist) { $x2 = [double]$vv; if ($x2 -lt $fmn) { $fmn = $x2 }; if ($x2 -gt $fmx) { $fmx = $x2 } }
-              $lo = [math]::Floor($fmn) - 1
-              $hi = [math]::Ceiling($fmx) + 1
-              if (($hi - $lo) -lt 2) { $hi = $lo + 2 }
-              if (($hi - $lo) -lt 4) { $hi = $lo + 4 }
-              $cv.Children.Clear()
-              $n = $fhist.Count
-              $pts = New-Object System.Windows.Media.PointCollection
-              for ($fi = 0; $fi -lt $n; $fi++) {
-                $fx = 4 + 492 * $fi / [math]::Max(1, ($n - 1))
-                $fv = [double]$fhist[$fi]
-                $fy = 78 - (($fv - $lo) / ($hi - $lo)) * 64
-                if ($fy -lt 6) { $fy = 6 }
-                if ($fy -gt 82) { $fy = 82 }
-                [void]$pts.Add((New-Object System.Windows.Point(($fx), ($fy))))
-              }
-              if ($n -ge 1) {
-                $area = New-Object System.Windows.Media.PointCollection
-                [void]$area.Add((New-Object System.Windows.Point(4, 82)))
-                foreach ($pp2 in $pts) { [void]$area.Add($pp2) }
-                [void]$area.Add((New-Object System.Windows.Point(496, 82)))
-                $fill = New-Object System.Windows.Shapes.Polygon
-                $fill.Points = $area
-                $fill.Fill = New-Brush '#6ff7ff' 0.16
-                $fill.Stroke = New-Brush '#6ff7ff' 0.05
-                [void]$cv.Children.Add($fill)
-                $curve = New-Object System.Windows.Shapes.Polyline
-                $curve.Points = $pts
-                $curve.Stroke = New-Brush '#6ff7ff' 1
-                $curve.StrokeThickness = 2
-                $curve.StrokeLineJoin = [System.Windows.Media.PenLineJoin]::Round
-                [void]$cv.Children.Add($curve)
-              }
-              try { $cv.Visibility = [System.Windows.Visibility]::Visible } catch {}
-            }
-          }
-        } catch {}
-        try {
-          if (-not $tag.st.PerfFpsHist) { $tag.st.PerfFpsHist = New-Object System.Collections.ArrayList }
-          $sparkChars = '▁▂▃▄▅▆▇█'
-          $svals = @($tag.st.PerfFpsHist)
-          if ($svals.Count -gt 0) {
-            $smin = ($svals | Measure-Object -Minimum).Minimum
-            $smax = ($svals | Measure-Object -Maximum).Maximum
-            if ($smax -le $smin) { $smax = $smin + 1 }
-            $spark = ''
-            foreach ($sv in $svals) {
-              $idx = [int][math]::Floor((([double]$sv - $smin) / ($smax - $smin)) * 7)
-              if ($idx -lt 0) { $idx = 0 }; if ($idx -gt 7) { $idx = 7 }
-              $spark += $sparkChars[$idx]
-            }
-            $ui.spark = $spark
-          }
-        } catch {}
-        try {
-          if ($tag.st.PerfSparkText -and $tag.st.PerfFpsHist -and $tag.st.PerfFpsHist.Count -gt 0) {
-            $vals = @($tag.st.PerfFpsHist)
-            if ($vals.Count -gt 30) { $vals = $vals[($vals.Count - 30)..($vals.Count - 1)] }
-            $mnv = ($vals | Measure-Object -Minimum).Minimum
-            $chars = '▁▂▃▄▅▆▇█'
-            $sp = ''
-            foreach ($vv in $vals) {
-              $ix = [int][math]::Round(([double]$vv - $mnv))
-              if ($ix -lt 0) { $ix = 0 }; if ($ix -gt 7) { $ix = 7 }
-              $sp += $chars[$ix]
-            }
-            $tag.st.PerfSparkText.Text = $sp
-          }
-        } catch {}
-        $glNote = (@(Get-Process -Name java,javaw -ErrorAction SilentlyContinue).Count -gt 0)
-        try {
-          if ($ui.fpsText) {
-            $sparkChars = '▁▂▃▄▅▆▇█'
-            $si = [int][math]::Floor((([double]$plotFps - 45.0) / 20.0) * 7)
-            if ($si -lt 0) { $si = 0 }; if ($si -gt 7) { $si = 7 }
-            $ui.spark = [string]$ui.spark + [string]$sparkChars[$si]
-            if ($ui.spark.Length -gt 22) { $ui.spark = $ui.spark.Substring($ui.spark.Length - 22) }
-            $sidx = [int][math]::Floor(([double]$plotFps / 70.0) * 7)
-            if ($sidx -lt 0) { $sidx = 0 }; if ($sidx -gt 7) { $sidx = 7 }
-            $svals = @($ui.fpsHist)
-          if ($svals.Count -gt 0) {
-            $smin = ($svals | Measure-Object -Minimum).Minimum
-            $smax = ($svals | Measure-Object -Maximum).Maximum
-            if (($smax - $smin) -lt 2) { $smin = $smin - 0.5; $smax = $smax + 1.5 }
-            $spark2 = ''
-            foreach ($sv in $svals) {
-              $sidx2 = [int][math]::Floor((([double]$sv - $smin) / ($smax - $smin)) * 7)
-              if ($sidx2 -lt 0) { $sidx2 = 0 }; if ($sidx2 -gt 7) { $sidx2 = 7 }
-              $spark2 += $sparkChars[$sidx2]
-            }
-            $ui.spark = $spark2
-          }
-            if ($ui.spark.Length -gt 40) { $ui.spark = $ui.spark.Substring($ui.spark.Length - 40) }
-            try { $ui.fpsSpark.Text = [string]$ui.spark } catch {}
-            if (-not $tag.st.PerfFpsAll) { $tag.st.PerfFpsAll = New-Object System.Collections.ArrayList }
-            [void]$tag.st.PerfFpsAll.Add($plotFps)
-            while ($tag.st.PerfFpsAll.Count -gt 300) { $tag.st.PerfFpsAll.RemoveAt(0) }
-            $sortedAll = @($tag.st.PerfFpsAll | Sort-Object)
-            $li = [int][math]::Floor($sortedAll.Count * 0.01)
-            if ($li -ge $sortedAll.Count) { $li = $sortedAll.Count - 1 }
-            if ($li -lt 0) { $li = 0 }
-            $low1 = if ($sortedAll.Count -gt 0) { [int]$sortedAll[$li] } else { 0 }
-            $ui.fpsText.Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧 · 1% Low ' + [string]$low1 }
-          }
-        } catch {}
-        if ($ui.gameFps -le 0 -and $ui.dispAvgList) {
-          for ($dj = 0; $dj -lt $ui.dispAvgList.Count; $dj++) { try { $ui.dispAvgList[0].Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' } } catch {} }
-        }
-        if ($ui.gameFps -gt 0 -and $ui.dispAvgList) { for ($dj = 0; $dj -lt $ui.dispAvgList.Count; $dj++) { try { $ui.dispAvgList[0].Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' } } catch {} } }
-        $script:PerfFrames = 0
-        for ($gi = 0; $gi -lt $ui.gpus.Count; $gi++) {
-          try {
-            $gv = if ($gi -lt $ui.gpuLoadCurrent.Count) { [double]$ui.gpuLoadCurrent[$gi] } else { 0 }
-            $gch = $ui.gpus[$gi].chart
-            [void]$gch.history.Add($gv)
-            while ($gch.history.Count -gt 40) { $gch.history.RemoveAt(0) }
-            Draw-PerfChart $gch.canvas $gch.poly $gch.history 100
-          } catch {}
-        }
-        $sumAll = 0; $cntAll = 0
-        for ($di = 0; $di -lt $ui.dispHistories.Count; $di++) {
-          try {
-            $h = $ui.dispHistories[$di]
-            [void]$h.Add($plotFps)
-            while ($h.Count -gt 40) { $h.RemoveAt(0) }
-            $mn = 1000.0; $mx = 0.0
-            foreach ($vv in $h) { if ([double]$vv -lt $mn) { $mn = [double]$vv }; if ([double]$vv -gt $mx) { $mx = [double]$vv } }
-            if ($mn -gt $mx) { $mn = 0; $mx = 1 }
-            $pad = 0.5; if (($mx - $mn) -lt 2) { $pad = 1.0 } elseif (($mx - $mn) -gt 20) { $pad = 3.0 }
-            Draw-PerfChartRange $ui.dispCanvas $ui.dispPolys[$di] $h ($mn - $pad) ($mx + $pad)
-            foreach ($vv in $h) { $sumAll += [double]$vv; $cntAll++ }
-          } catch {}
-        }
-        for ($di = 0; $di -lt $ui.dispHistories.Count; $di++) {
-          try {
-            $hh = $ui.dispHistories[$di]
-            if ($hh.Count -gt 0 -and $ui.dispAvgList.Count -gt $di) {
-              $ss = 0; foreach ($vv in $hh) { $ss += [double]$vv }
-              $ui.dispAvgList[0].Text = '当前界面：' + [string]$fpsNow + ' 帧'
-            }
-          } catch {}
-        }
-        try {
-          $rx = 0.0; $tx = 0.0
-          foreach ($ni in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
-            try { $st = $ni.GetIPStatistics(); $rx += [double]$st.BytesReceived; $tx += [double]$st.BytesSent } catch {}
-          }
-          $now = [DateTime]::Now
-          if ($ui.netLastRx -ge 0) {
-            $sec = [math]::Max(0.2, ($now - $ui.netLastTick).TotalSeconds)
-            $rxRate = [math]::Max(0, ($rx - $ui.netLastRx) / $sec)
-            $txRate = [math]::Max(0, ($tx - $ui.netLastTx) / $sec)
-            $ui.netText.Text = '↑ ' + [string]([math]::Round($txRate / 1KB, 1)) + ' KB/s    ↓ ' + [string]([math]::Round($rxRate / 1KB, 1)) + ' KB/s'
-            [void]$ui.netRx.history.Add($rxRate); while ($ui.netRx.history.Count -gt 40) { $ui.netRx.history.RemoveAt(0) }
-            [void]$ui.netTx.history.Add($txRate); while ($ui.netTx.history.Count -gt 40) { $ui.netTx.history.RemoveAt(0) }
-            Draw-PerfChart $ui.netRx.canvas $ui.netRx.poly $ui.netRx.history 10485760
-            Draw-PerfChart $ui.netTx.canvas $ui.netTx.poly $ui.netTx.history 10485760
-          }
-          $ui.netLastRx = $rx; $ui.netLastTx = $tx; $ui.netLastTick = $now
-        } catch { try { $ui.netText.Text = '↑ 0 KB/s    ↓ 0 KB/s' } catch {} }
-        $hist = $ui.history
-        [void]$hist.Add($load)
-        while ($hist.Count -gt 40) { $hist.RemoveAt(0) }
-        Draw-PerfChart $tag.canvas $tag.poly $hist 100
-        if ($ui.cpuDetail) { $ui.cpuDetail.Text = '使用率 ' + [string]$load + '%   ·   温度 ' + [string]$ui.cpuTemp }
-        try { if ($script:PerfMemCounter -and $ui.mem) { $mp = [math]::Round([double]$script:PerfMemCounter.NextValue(), 1); $used = [math]::Round(($mp / 100.0) * [double]$ui.memTotalMB, 0); $ui.mem.Text = '内存使用率 ' + [string]$mp + '%   ' + [string]$used + 'MB / ' + [string]$ui.memTotalMB + 'MB   ' + [string]$ui.memFreq
-          if ($ui.memChart) {
-            [void]$ui.memChart.history.Add($mp)
-            while ($ui.memChart.history.Count -gt 40) { $ui.memChart.history.RemoveAt(0) }
-            $mh = $ui.memChart.history
-            $mn = 100.0; $mx = 0.0
-            foreach ($vv in $mh) { if ([double]$vv -lt $mn) { $mn = [double]$vv }; if ([double]$vv -gt $mx) { $mx = [double]$vv } }
-            if (($mx - $mn) -lt 1.0) { $mn = $mn - 0.5; $mx = $mx + 0.5 }
-            else { $mn = $mn - 0.5; $mx = $mx + 0.5 }
-            Draw-PerfChartRange $ui.memChart.canvas $ui.memChart.poly $mh $mn $mx
-          }
-        } } catch {}
-        $tag.title.Text = $tag.base
-        $script:PerfFrames = 0
-      } catch {}
-    })
-    $timer.Start()
-    $win.Tag = @{ render = $renderHandler; timer = $timer }
-    $win.Add_Closed({
-      param($sender, $e)
-      try { [System.Windows.Media.CompositionTarget]::remove_Rendering($sender.Tag.render) } catch {}
-      try { $sender.Tag.timer.Stop() } catch {}
-      try { Set-Content -LiteralPath $sender.Tag.fpsStop -Value 'stop' -Encoding ASCII } catch {}
-      try { Stop-Process -Id $sender.Tag.monitor.Id -Force -ErrorAction SilentlyContinue } catch {}
-      try { $script:PerfCpuCounter.Dispose() } catch {}
-      try { $script:PerfMemCounter.Dispose() } catch {}
-    })
-
-    Update-PerfCards $ui $st
-
-    # 拖动
-    $drag = @{ on = $false; sx = 0; sy = 0; wx = 0; wy = 0 }
-    $titleBar.Tag = @{ win = $win; drag = $drag }
-    $titleBar.Add_MouseLeftButtonDown({
-      param($sender, $e)
-      try {
-        $tg = $sender.Tag; $win = $tg.win; $drag = $tg.drag
-        $p = $sender.PointToScreen($e.GetPosition($sender))
-        $drag.on = $true; $drag.sx = $p.X; $drag.sy = $p.Y; $drag.wx = $win.Left; $drag.wy = $win.Top
-        [void]$sender.CaptureMouse(); $e.Handled = $true
-      } catch {}
-    })
-    $titleBar.Add_MouseMove({
-      param($sender, $e)
-      try {
-        $tg = $sender.Tag; $win = $tg.win; $drag = $tg.drag
-        if (-not $drag.on) { return }
-        $p = $sender.PointToScreen($e.GetPosition($sender))
-        $dxPx = $p.X - $drag.sx; $dyPx = $p.Y - $drag.sy
-        $dpi = [System.Windows.Media.VisualTreeHelper]::GetDpi($win)
-        $dx = $dxPx / $dpi.DpiScaleX; $dy = $dyPx / $dpi.DpiScaleY
-        $wa = [System.Windows.SystemParameters]::WorkArea
-        $nl = $drag.wx + $dx; $nt = $drag.wy + $dy
-        if ($nl -lt $wa.Left) { $nl = $wa.Left }
-        if ($nt -lt $wa.Top) { $nt = $wa.Top }
-        if ($nl -gt ($wa.Right - $win.Width)) { $nl = $wa.Right - $win.Width }
-        if ($nt -gt ($wa.Bottom - $win.Height)) { $nt = $wa.Bottom - $win.Height }
-        $win.Left = $nl; $win.Top = $nt
-      } catch {}
-    })
-    $titleBar.Add_MouseLeftButtonUp({
-      param($sender, $e)
-      try { [void]$sender.ReleaseMouseCapture(); $sender.Tag.drag.on = $false; $e.Handled = $true } catch {}
-    })
-
-    $wa = [System.Windows.SystemParameters]::WorkArea
-    $left = [double]($st.Win.Left - 580)
-    if ($left -lt $wa.Left) { $left = [double]($st.Win.Left + $st.Win.Width + 8) }
-    if (($left + $win.Width) -gt $wa.Right) { $left = [double]($wa.Right - $win.Width) }
-    $top = [double]($st.Win.Top + $st.Win.Height - $win.Height)
-    if ($top -lt $wa.Top) { $top = [double]$wa.Top }
-    if (($top + $win.Height) -gt $wa.Bottom) { $top = [double]($wa.Bottom - $win.Height) }
-    $win.Left = $left; $win.Top = $top
-    $win.Show()
-    try {
-      $fpsFile = Join-Path $env:TEMP 'dsh-ai-hub-fps.txt'
-      $fpsStop = Join-Path $env:TEMP 'dsh-ai-hub-fps.stop'
-      $needStart = $true
-      if (Test-Path $fpsFile) { try { if (((Get-Date) - (Get-Item $fpsFile).LastWriteTime).TotalSeconds -lt 15) { $needStart = $false } } catch {} }
-      if ($needStart) { Start-Process powershell.exe -Verb RunAs -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $script:AssetRoot 'fps-monitor.ps1'),'-OutFile',$fpsFile,'-StopFile',$fpsStop,'-InitialPid',0,'-ParentPid',$PID) }
-      $timer.Tag.fpsFile = $fpsFile
-    } catch {}
-    try { $win.Activate() } catch {}
-  } catch {}
+  return @{ card = $card; grid = $grid; left = $left; right = $right; load = $loadPlot; temp = $tempPlot }
 }
 
+# ── 3. LHM（温度）───────────────────────────────────────────────────────────
+# 后台 runspace 初始化成功时 $st.Lhm 已经被塞好，这里只做兜底初始化。
 function Initialize-Lhm($st) {
   try {
     if ($st.LhmTried) { return }
@@ -1231,47 +678,33 @@ function Initialize-Lhm($st) {
       if (Test-Path $src) { Copy-Item (Join-Path $src '*') $dir -Recurse -Force -ErrorAction SilentlyContinue }
     }
     $dll = Join-Path $dir 'LibreHardwareMonitorLib.dll'
-    if (-not (Test-Path $dll)) { return }
-    try { Get-ChildItem $dir -Filter *.dll | Unblock-File -ErrorAction SilentlyContinue; Unblock-File $dll -ErrorAction SilentlyContinue } catch {}
-    $script:LhmDir = $dir
-    [System.AppDomain]::CurrentDomain.add_AssemblyResolve({
-      param($s, $e)
-      try {
-        $name = (New-Object System.Reflection.AssemblyName($e.Name)).Name
-        $p = Join-Path $script:LhmDir ($name + '.dll')
-        if (Test-Path $p) { return [System.Reflection.Assembly]::LoadFrom($p) }
-      } catch {}
-      return $null
-    })
-    Add-Type -Path $dll
+    if (-not (Test-Path $dll)) { Perf-Log 'lhm: 找不到 dll'; return }
+    try { Get-ChildItem $dir -Filter *.dll | Unblock-File -ErrorAction SilentlyContinue } catch {}
+    $hid = Join-Path $dir 'HidSharp.dll'
+    try { if (Test-Path $hid) { [System.Reflection.Assembly]::LoadFrom($hid) | Out-Null } } catch {}
+    [System.Reflection.Assembly]::LoadFrom($dll) | Out-Null
     $c = New-Object LibreHardwareMonitor.Hardware.Computer
     $c.IsCpuEnabled = $true
     $c.IsGpuEnabled = $true
     $c.IsMotherboardEnabled = $false
     $c.Open()
     $st.Lhm = $c
-  } catch {}
+    Perf-Log 'lhm: 主线程兜底初始化完成'
+  } catch { Perf-Log ('lhm: 兜底初始化失败 ' + $_.Exception.Message) }
 }
 
 function Update-LhmTemps($st) {
   $res = @{ cpu = -1; gpus = @(); loads = @(); volts = @(); powers = @(); mems = @() }
   try {
-    Initialize-Lhm $st
     if (-not $st.Lhm) { return $res }
     $cpuVals = @()
-    $gpuT = @()
-    $gpuL = @()
-    $gpuV = @()
-    $gpuP = @()
-    $gpuM = @()
+    $gpuT = @(); $gpuL = @(); $gpuV = @(); $gpuP = @(); $gpuM = @()
     foreach ($hw in $st.Lhm.Hardware) {
       try { $hw.Update() } catch {}
       $ht = [string]$hw.HardwareType
       if ($ht -like '*Cpu*') {
         foreach ($sen in $hw.Sensors) {
-          try {
-            if ([string]$sen.SensorType -eq 'Temperature' -and $null -ne $sen.Value) { $cpuVals += [double]$sen.Value }
-          } catch {}
+          try { if ([string]$sen.SensorType -eq 'Temperature' -and $null -ne $sen.Value) { $cpuVals += [double]$sen.Value } } catch {}
         }
       } elseif ($ht -like '*Gpu*') {
         $tv = 0; $lv = -1; $vv = -1; $pv = -1; $mv = 0
@@ -1288,11 +721,7 @@ function Update-LhmTemps($st) {
             elseif ($stype -eq 'SmallData' -and $nm -eq 'GPU Memory Total') { $mv = $val }
           } catch {}
         }
-        $gpuT += $tv
-        $gpuL += $lv
-        $gpuV += $vv
-        $gpuP += $pv
-        $gpuM += $mv
+        $gpuT += $tv; $gpuL += $lv; $gpuV += $vv; $gpuP += $pv; $gpuM += $mv
       }
     }
     if ($cpuVals.Count -gt 0) {
@@ -1308,108 +737,794 @@ function Update-LhmTemps($st) {
   return $res
 }
 
-function Get-GameFps() {
+# ── 4. 三态布局（唯一状态机）────────────────────────────────────────────────
+$script:PerfMode = 'normal'
+$script:PerfRect = $null
+
+function Perf-Set-Mode([string]$mode) {
+  $u = $script:PerfUI
+  if (-not $u -or -not $u.win) { Perf-Log ('mode: 窗口还没建好，忽略 ' + $mode); return }
+  $win = $u.win
+  $prev = [string]$script:PerfMode
+  if ($prev -eq $mode) { Perf-Log ('mode: 已经是 ' + $mode + '，忽略'); return }
+  Perf-Log ('mode: ' + $prev + ' -> ' + $mode)
   try {
-    $proc = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -match 'Minecraft' } | Select-Object -First 1
-    if (-not $proc) { return 0 }
-    $exe = Join-Path $script:AssetRoot 'presentmon\PresentMon.exe'
-    if (-not (Test-Path $exe)) { return 0 }
-    $lines = @(& $exe --process_id $proc.Id --timed 1 --output_stdout --v1_metrics --no_console_stats 2>$null)
-    if ($lines.Count -lt 2) { return 0 }
-    $hdr = [string]$lines[0]
-    $cols = $hdr.Split(',')
-    $idx = -1
-    for ($i = 0; $i -lt $cols.Count; $i++) { if ($cols[$i].Trim() -eq 'msBetweenPresents') { $idx = $i; break } }
-    if ($idx -lt 0) { return 0 }
-    $sum = 0.0; $n = 0
-    for ($i = 1; $i -lt $lines.Count; $i++) {
-      $p = ([string]$lines[$i]).Split(',')
-      if ($p.Count -gt $idx) {
-        $v = 0.0
-        if ([double]::TryParse($p[$idx], [ref]$v) -and $v -gt 0) { $sum += $v; $n++ }
-      }
+    if ($prev -eq 'normal' -and $mode -ne 'normal') {
+      $script:PerfRect = @{ l = [double]$win.Left; t = [double]$win.Top; w = [double]$win.Width; h = [double]$win.Height }
     }
-    if ($n -gt 0) { return [math]::Round(1000 / ($sum / $n), 0) }
-  } catch {}
-  return 0
+    $wa = [System.Windows.SystemParameters]::WorkArea
+    # 1) 尺寸 / 位置
+    if ($mode -eq 'mini') {
+      $win.Width = 430
+      $win.Height = 264
+    } elseif ($mode -eq 'max') {
+      $win.Width = [math]::Max(760, [math]::Round($wa.Width - 20))
+      $win.Height = [math]::Max(540, [math]::Round($wa.Height - 20))
+      $win.Left = [math]::Round($wa.Left + 10)
+      $win.Top = [math]::Round($wa.Top + 10)
+    } else {
+      $r = $script:PerfRect
+      if ($r) { $win.Width = $r.w; $win.Height = $r.h; $win.Left = $r.l; $win.Top = $r.t }
+      else { $win.Width = 560; $win.Height = 760 }
+    }
+    if ($win.Left -lt $wa.Left) { $win.Left = $wa.Left }
+    if ($win.Top -lt $wa.Top) { $win.Top = $wa.Top }
+    if (($win.Left + $win.Width) -gt ($wa.Right + 1)) { $win.Left = [math]::Max($wa.Left, $wa.Right - $win.Width) }
+    if (($win.Top + $win.Height) -gt ($wa.Bottom + 1)) { $win.Top = [math]::Max($wa.Top, $wa.Bottom - $win.Height) }
+
+    # 2) 卡片显隐
+    $isMini = ($mode -eq 'mini')
+    $showMain = if ($isMini) { [System.Windows.Visibility]::Collapsed } else { [System.Windows.Visibility]::Visible }
+    foreach ($c in $u.mainCards) { try { $c.Visibility = $showMain } catch {} }
+    try { $u.fpsCard.border.Visibility = [System.Windows.Visibility]::Visible } catch {}
+    try { $u.miniLine.Visibility = if ($isMini) { [System.Windows.Visibility]::Visible } else { [System.Windows.Visibility]::Collapsed } } catch {}
+    try { $u.fpsPlot.canvas.Visibility = [System.Windows.Visibility]::Visible } catch {}
+
+    # 3) CPU/GPU 温度列（只最大化显示）：UniformGrid 列数 2↔1
+    $showTemp = ($mode -eq 'max')
+    $cols = 1
+    if ($showTemp) { $cols = 2 }
+    $tempVis = if ($showTemp) { [System.Windows.Visibility]::Visible } else { [System.Windows.Visibility]::Collapsed }
+    foreach ($m in $u.metricCards) {
+      try { $m.grid.Columns = $cols } catch {}
+      try { $m.right.Visibility = $tempVis } catch {}
+    }
+
+    # 4) 按钮高亮
+    $miniBg = '#1b2456'; if ($isMini) { $miniBg = '#2f6fd0' }
+    $maxBg = '#1b2456'; if ($mode -eq 'max') { $maxBg = '#2f6fd0' }
+    try { $u.btnMini.Background = New-Brush $miniBg 1 } catch {}
+    try { $u.btnMax.Background = New-Brush $maxBg 1 } catch {}
+
+    $script:PerfMode = $mode
+    Perf-Log ('mode: applied ' + $mode + ' ' + [int]$win.Width + 'x' + [int]$win.Height + ' @' + [int]$win.Left + ',' + [int]$win.Top)
+    # 5) 立刻重画一次（尺寸变了，曲线要按新宽度重排）
+    Perf-Redraw $u
+  } catch {
+    Perf-Log ('mode: 切换失败 ' + $_.Exception.Message + ' @ ' + $_.ScriptStackTrace)
+  }
 }
 
-function Update-PerfCards($ui, $st) {
-  $temps = Update-LhmTemps $st
-  $ui.gameFps = Get-GameFps
-  $cpuTempText = if ($temps.cpu -gt 0) { [string]$temps.cpu + '°C' } else { '—' }
-  $ui.cpuTemp = $cpuTempText
+function Perf-Redraw($u) {
   try {
-    $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
-    if ($os) {
-      $tot = [math]::Round([double]$os.TotalVisibleMemorySize / 1MB, 1)
-      $free = [math]::Round([double]$os.FreePhysicalMemory / 1MB, 1)
-      $used = [math]::Round($tot - $free, 1)
-      $pct = if ($tot -gt 0) { [math]::Round($used / $tot * 100, 1) } else { 0 }
-      $totMB = [math]::Round([double]$os.TotalVisibleMemorySize / 1KB, 0)
-      $usedMB = [math]::Round($totMB - [double]$os.FreePhysicalMemory / 1KB, 0)
-      $ui.memTotalMB = $totMB
-      $freq = ''
+    if (-not $u) { return }
+    if ($u.cpuCard) { Perf-Draw $u.cpuCard.load 100 0; Perf-Draw $u.cpuCard.temp 100 0 }
+    foreach ($m in $u.metricCards) {
+      Perf-Draw $m.load 100 0
+      Perf-Draw $m.temp 100 0
+    }
+    Perf-Draw $u.fpsPlot 100 0
+    Perf-Draw $u.memPlot 100 0
+    Perf-Draw $u.netRx 1048576 0
+    Perf-Draw $u.netTx 1048576 0
+    Perf-Draw $u.powPlot 500 0
+  } catch {}
+}
+
+function Perf-Toggle-Mini {
+  if ($script:PerfMode -eq 'mini') { Perf-Set-Mode 'normal' } else { Perf-Set-Mode 'mini' }
+}
+
+function Perf-Toggle-Max {
+  if ($script:PerfMode -eq 'max') { Perf-Set-Mode 'normal' } else { Perf-Set-Mode 'max' }
+}
+
+# 兼容旧名字（别的代码/事件可能还按这两个名字调用）
+function Perf-Mini-Mode { Perf-Set-Mode 'mini' }
+function Perf-Max-Mode { Perf-Set-Mode 'max' }
+
+# ── 5. 打开窗口（先出窗口，数据后到）────────────────────────────────────────
+function Open-Performance($st) {
+  try {
+    if ($script:PerfUI -and $script:PerfUI.win) {
+      try { $script:PerfUI.win.Activate() } catch {}
+      return
+    }
+    $t0 = [System.Diagnostics.Stopwatch]::StartNew()
+    Perf-Log 'open: begin'
+
+    Perf-Log ('open: win obj ' + $t0.ElapsedMilliseconds)
+    $win = New-Object System.Windows.Window
+    $win.WindowStyle = [System.Windows.WindowStyle]::None
+    $win.AllowsTransparency = $true
+    $win.Background = [System.Windows.Media.Brushes]::Transparent
+    $win.ShowInTaskbar = $true
+    $win.Title = [string]$st.Cfg.name + (T 'perfTitle')
+    $win.Topmost = $true
+    $win.ResizeMode = [System.Windows.ResizeMode]::NoResize
+    $win.Width = 560
+    $win.Height = 760
+
+    $border = New-Object System.Windows.Controls.Border
+    $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
+    $border.Background = New-Brush '#0d1530' 0.98
+    $border.BorderThickness = New-Object System.Windows.Thickness(1.5)
+    $border.BorderBrush = New-Brush '#6ff7ff' 0.9
+    $border.Padding = New-Object System.Windows.Thickness(12)
+    $win.Content = $border
+
+    $root = New-Object System.Windows.Controls.Grid
+    $border.Child = $root
+    $r0 = New-Object System.Windows.Controls.RowDefinition
+    $r0.Height = [System.Windows.GridLength]::Auto
+    $r1 = New-Object System.Windows.Controls.RowDefinition
+    $r1.Height = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star)
+    [void]$root.RowDefinitions.Add($r0)
+    [void]$root.RowDefinitions.Add($r1)
+
+    # 标题栏：标题 + [小窗][最大化][−][✕]
+    $titleBar = New-Object System.Windows.Controls.Border
+    $titleBar.Background = [System.Windows.Media.Brushes]::Transparent
+    $titleBar.Margin = New-Object System.Windows.Thickness(0, 0, 0, 8)
+    $titleGrid = New-Object System.Windows.Controls.Grid
+    $titleText = New-Object System.Windows.Controls.TextBlock
+    $titleText.Text = '⚡ 性能监控 · ' + [string]$st.Cfg.name
+    $titleText.FontSize = 17
+    $titleText.FontWeight = [System.Windows.FontWeights]::SemiBold
+    $titleText.Foreground = New-Brush '#6ff7ff' 1
+    $titleText.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+    $titleText.TextTrimming = [System.Windows.TextTrimming]::CharacterEllipsis
+    [void]$titleGrid.Children.Add($titleText)
+
+    $btnStack = New-Object System.Windows.Controls.StackPanel
+    $btnStack.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+    $btnStack.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
+    $btnStack.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+
+    $btnMini = New-RoundButton (T 'miniMode') '#1b2456' '#e6f7ff' 26 10
+    $btnMini.Width = 56; $btnMini.Height = 28
+    $btnMini.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0)
+    $btnMini.add_MouseLeftButtonUp({ param($sender, $e) try { $e.Handled = $true; Perf-Toggle-Mini } catch { Perf-Log ('btn mini: ' + $_.Exception.Message) } })
+    [void]$btnStack.Children.Add($btnMini)
+
+    $btnMax = New-RoundButton (T 'maxMode') '#1b2456' '#e6f7ff' 26 10
+    $btnMax.Width = 62; $btnMax.Height = 28
+    $btnMax.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0)
+    $btnMax.add_MouseLeftButtonUp({ param($sender, $e) try { $e.Handled = $true; Perf-Toggle-Max } catch { Perf-Log ('btn max: ' + $_.Exception.Message) } })
+    [void]$btnStack.Children.Add($btnMax)
+
+    $minBtn = New-RoundButton '−' '#1b2456' '#e6f7ff' 28 12
+    $minBtn.Width = 34; $minBtn.Height = 28
+    $minBtn.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0)
+    try { $minBtn.Child.FontSize = 14; $minBtn.Child.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe UI Symbol') } catch {}
+    $minBtn.add_MouseLeftButtonUp({ param($sender, $e) try { $e.Handled = $true; $script:PerfUI.win.WindowState = [System.Windows.WindowState]::Minimized } catch {} })
+    [void]$btnStack.Children.Add($minBtn)
+
+    $closeBtn = New-RoundButton '✕' '#1b2456' '#e6f7ff' 28 12
+    $closeBtn.Width = 34; $closeBtn.Height = 28
+    try { $closeBtn.Child.FontSize = 14; $closeBtn.Child.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe UI Symbol') } catch {}
+    $closeBtn.add_MouseLeftButtonUp({ param($sender, $e) try { $e.Handled = $true; $script:PerfUI.win.Close() } catch {} })
+    [void]$btnStack.Children.Add($closeBtn)
+
+    [void]$titleGrid.Children.Add($btnStack)
+    $titleBar.Child = $titleGrid
+    [System.Windows.Controls.Grid]::SetRow($titleBar, 0)
+    [void]$root.Children.Add($titleBar)
+
+    Perf-Log ('open: shell built ' + $t0.ElapsedMilliseconds)
+    $scroll = New-Object System.Windows.Controls.ScrollViewer
+    $scroll.VerticalScrollBarVisibility = [System.Windows.Controls.ScrollBarVisibility]::Auto
+    [System.Windows.Controls.Grid]::SetRow($scroll, 1)
+    [void]$root.Children.Add($scroll)
+    $cards = New-Object System.Windows.Controls.StackPanel
+    $scroll.Content = $cards
+
+    # ── 帧率卡 ──
+    $fpsCard = New-PerfCard '帧率'
+    $fpsText = Add-PerfLine $fpsCard '当前界面 — 帧' 26
+    try { $fpsText.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe UI Symbol'); $fpsText.Foreground = New-Brush '#6ff7ff' 1; $fpsText.TextWrapping = [System.Windows.TextWrapping]::NoWrap } catch {}
+    $fpsPlot = New-PerfPlot $fpsCard.stack 84 '#6ff7ff'
+    $miniLine = New-Object System.Windows.Controls.TextBlock
+    $miniLine.Text = 'CPU —   GPU —'
+    $miniLine.FontSize = 13
+    $miniLine.FontFamily = New-Object System.Windows.Media.FontFamily('Consolas, Microsoft YaHei')
+    $miniLine.Foreground = New-Brush '#6ff7ff' 1
+    $miniLine.TextWrapping = [System.Windows.TextWrapping]::Wrap
+    $miniLine.Margin = New-Object System.Windows.Thickness(0, 6, 0, 0)
+    $miniLine.Visibility = [System.Windows.Visibility]::Collapsed
+    [void]$fpsCard.stack.Children.Add($miniLine)
+    [void]$cards.Children.Add($fpsCard.border)
+
+    # ── CPU 卡 ──
+    $cpuCard = New-PerfMetricCard 'CPU'
+    $cpuName = Add-PerfLine $cpuCard.card '正在读取…' 15
+    $cpuDetail = Add-PerfLine $cpuCard.card '占用 —   温度 —' 12
+    [void]$cpuCard.card.stack.Children.Add($cpuCard.grid)
+    [void]$cards.Children.Add($cpuCard.card.border)
+
+    # ── GPU 卡（先建 1 张，硬件信息回来再补）──
+    $gpuHost = New-Object System.Windows.Controls.StackPanel
+    [void]$cards.Children.Add($gpuHost)
+    $metricCards = New-Object System.Collections.ArrayList
+    [void]$metricCards.Add($cpuCard)
+
+    $gpuCards = New-Object System.Collections.ArrayList
+    $gpu0 = New-PerfMetricCard 'GPU'
+    $gpu0Name = Add-PerfLine $gpu0.card '正在读取…' 15
+    $gpu0Detail = Add-PerfLine $gpu0.card '占用 —   温度 —' 12
+    [void]$gpu0.card.stack.Children.Add($gpu0.grid)
+    [void]$gpuHost.Children.Add($gpu0.card.border)
+    [void]$gpuCards.Add(@{ metric = $gpu0; name = $gpu0Name; detail = $gpu0Detail })
+    [void]$metricCards.Add($gpu0)
+
+    # ── 内存卡 ──
+    $memCard = New-PerfCard '内存'
+    $memText = Add-PerfLine $memCard '正在读取…' 15
+    $memPlot = New-PerfPlot $memCard.stack 52 '#6ff7ff'
+    [void]$cards.Children.Add($memCard.border)
+
+    # ── 显示器卡 ──
+    $dispCard = New-PerfCard '显示器'
+    $dispText = Add-PerfLine $dispCard '正在读取…' 13
+    [void]$cards.Children.Add($dispCard.border)
+
+    # ── 网络卡 ──
+    $netCard = New-PerfCard '网络'
+    $netText = Add-PerfLine $netCard '↑ 0 KB/s    ↓ 0 KB/s' 14
+    $netRx = New-PerfPlot $netCard.stack 40 '#6ff7ff'
+    $netTx = New-PerfPlot $netCard.stack 40 '#ff9f43'
+    [void]$cards.Children.Add($netCard.border)
+
+    # ── 功耗卡 ──
+    $powCard = New-PerfCard '功耗'
+    $powText = Add-PerfLine $powCard '当前 — W / 峰值 — W' 14
+    $powPlot = New-PerfPlot $powCard.stack 46 '#a0ffcf'
+    [void]$cards.Children.Add($powCard.border)
+
+    Perf-Log ('open: cards built ' + $t0.ElapsedMilliseconds)
+    $ui = @{
+      win = $win
+      st = $st
+      title = $titleText
+      fpsCard = $fpsCard
+      fpsText = $fpsText
+      fpsPlot = $fpsPlot
+      miniLine = $miniLine
+      cpuCard = $cpuCard
+      cpuName = $cpuName
+      cpuDetail = $cpuDetail
+      gpuHost = $gpuHost
+      gpuCards = $gpuCards
+      memCard = $memCard
+      memText = $memText
+      memPlot = $memPlot
+      dispCard = $dispCard
+      dispText = $dispText
+      netCard = $netCard
+      netText = $netText
+      netRx = $netRx
+      netTx = $netTx
+      powCard = $powCard
+      powText = $powText
+      powPlot = $powPlot
+      metricCards = $metricCards
+      mainCards = @($cpuCard.card.border, $gpuHost, $memCard.border, $dispCard.border, $netCard.border, $powCard.border)
+      btnMini = $btnMini
+      btnMax = $btnMax
+      mini = $false
+      ticks = 0
+      gameFps = 0
+      cpuTemp = -1
+      cpuPct = -1
+      memPct = -1
+      memTotalMB = 0
+      memFreq = ''
+      fpsAll = New-Object System.Collections.ArrayList
+      low1 = 0
+      fpsFile = ''
+      lastRx = -1
+      lastTx = -1
+      lastTick = [DateTime]::Now
+      powPeak = 0
+      glMode = $false
+      bgBusy = $false
+    }
+    $script:PerfUI = $ui
+    $script:PerfMode = 'normal'
+    # 初始就是普通态：温度列收起（UniformGrid 只留 1 列）
+    foreach ($m in $metricCards) { try { $m.grid.Columns = 1; $m.right.Visibility = [System.Windows.Visibility]::Collapsed } catch {} }
+
+    # 拖动
+    $drag = @{ on = $false; sx = 0; sy = 0; wx = 0.0; wy = 0.0 }
+    $titleBar.Tag = @{ win = $win; drag = $drag }
+    $titleBar.Add_MouseLeftButtonDown({
+      param($sender, $e)
+      try {
+        $tg = $sender.Tag; $w = $tg.win; $d = $tg.drag
+        if ([string]$script:PerfMode -eq 'max') { Perf-Log 'drag: 最大化状态下不拖'; return }
+        $p = $sender.PointToScreen($e.GetPosition($sender))
+        $d.on = $true; $d.sx = $p.X; $d.sy = $p.Y; $d.wx = $w.Left; $d.wy = $w.Top
+        [void]$sender.CaptureMouse(); $e.Handled = $true
+      } catch {}
+    })
+    $titleBar.Add_MouseMove({
+      param($sender, $e)
+      try {
+        $tg = $sender.Tag; $w = $tg.win; $d = $tg.drag
+        if (-not $d.on) { return }
+        $p = $sender.PointToScreen($e.GetPosition($sender))
+        $dpi = [System.Windows.Media.VisualTreeHelper]::GetDpi($w)
+        $dx = ($p.X - $d.sx) / $dpi.DpiScaleX; $dy = ($p.Y - $d.sy) / $dpi.DpiScaleY
+        $wa = [System.Windows.SystemParameters]::WorkArea
+        $nl = $d.wx + $dx; $nt = $d.wy + $dy
+        if ($nl -lt $wa.Left) { $nl = $wa.Left }
+        if ($nt -lt $wa.Top) { $nt = $wa.Top }
+        if ($nl -gt ($wa.Right - $w.Width)) { $nl = $wa.Right - $w.Width }
+        if ($nt -gt ($wa.Bottom - $w.Height)) { $nt = $wa.Bottom - $w.Height }
+        $w.Left = $nl; $w.Top = $nt
+      } catch {}
+    })
+    $titleBar.Add_MouseLeftButtonUp({
+      param($sender, $e)
+      try { [void]$sender.ReleaseMouseCapture(); $sender.Tag.drag.on = $false; $e.Handled = $true } catch {}
+    })
+
+    # 定位：默认贴在宠物窗口左边
+    $wa = [System.Windows.SystemParameters]::WorkArea
+    $left = [double]($st.Win.Left - 580)
+    if ($left -lt $wa.Left) { $left = [double]($st.Win.Left + $st.Win.Width + 8) }
+    if (($left + $win.Width) -gt $wa.Right) { $left = [double]($wa.Right - $win.Width) }
+    $top = [double]($st.Win.Top + $st.Win.Height - $win.Height)
+    if ($top -lt $wa.Top) { $top = [double]$wa.Top }
+    if (($top + $win.Height) -gt $wa.Bottom) { $top = [double]($wa.Bottom - $win.Height) }
+    $win.Left = $left; $win.Top = $top
+
+    # 关闭清理
+    $win.Add_Closed({
+      param($sender, $e)
+      try {
+        $u = $script:PerfUI
+        if ($u -and $u.timer) { $u.timer.Stop() }
+        if ($u -and $u.poll) { $u.poll.Stop() }
+        if ($u -and $u.dbg) { $u.dbg.Stop() }
+        if ($u -and $u.render) { [System.Windows.Media.CompositionTarget]::remove_Rendering($u.render) }
+        try { $u = $script:PerfUI; if ($u -and $u.lhmTimer) { $u.lhmTimer.Stop() } } catch {}
+        try { if ($u -and $u.bg) { $u.bg.Dispose() } } catch {}
+        try { Set-Content -LiteralPath (Join-Path $env:TEMP 'dsh-ai-hub-fps.stop') -Value 'stop' -Encoding ASCII } catch {}
+        $script:PerfUI = $null
+        $script:PerfMode = 'normal'
+        Perf-Log 'closed'
+      } catch {}
+    })
+
+    # 每秒采样
+    $ui.render = [System.EventHandler]{ param($s, $e) try { $script:PerfFrames += 1 } catch {} }
+    $script:PerfFrames = 0
+    try { [System.Windows.Media.CompositionTarget]::add_Rendering($ui.render) } catch {}
+    # 计数器类型在后台编译（见 Perf-Bootstrap）；这里只预热一次调用
+    try { if ('PerfNative' -as [type]) { [void][PerfNative]::CpuPercent() } } catch {}
+
+    $timer = New-Object System.Windows.Threading.DispatcherTimer
+    $timer.Interval = [TimeSpan]::FromSeconds(1)
+    $timer.Tag = $ui
+    $timer.add_Tick({ param($sender, $e) try { Perf-Tick $sender.Tag } catch { Perf-Log ('tick: ' + $_.Exception.Message) } })
+    $ui.timer = $timer
+
+    Perf-Log ('open: before show ' + $t0.ElapsedMilliseconds)
+    $win.Show()
+    Perf-Log ('open: shown in ' + $t0.ElapsedMilliseconds + ' ms')
+
+    # 窗口先画出来，再做重活（WMI / LHM / fps 监视器都扔到后台）
+    $boot = New-Object System.Windows.Threading.DispatcherTimer
+    $boot.Interval = [TimeSpan]::FromMilliseconds(70)
+    $boot.Tag = $ui
+    $boot.add_Tick({ param($sender, $e) try { $sender.Stop(); Perf-Bootstrap $sender.Tag } catch { Perf-Log ('bootstrap: ' + $_.Exception.Message) } })
+    $boot.Start()
+    $ui.boot = $boot
+    $timer.Start()
+
+    # 验收用：AIHUB_PERF_MODES=mini,max,normal 时每 2.5 秒按顺序切模式
+    try {
+      $seq = [string]$env:AIHUB_PERF_MODES
+      if ($seq) {
+        $steps = @($seq.Split(','))
+        $dbg = New-Object System.Windows.Threading.DispatcherTimer
+        $ms = 2500
+        try { if ($env:AIHUB_PERF_MODES_MS) { $ms = [int]$env:AIHUB_PERF_MODES_MS } } catch {}
+        $dbg.Interval = [TimeSpan]::FromMilliseconds($ms)
+        $dbg.Tag = @{ steps = $steps; i = 0; st = $st; u = $ui }
+        $dbg.add_Tick({
+          param($sender, $e)
+          try {
+            $t = $sender.Tag
+            Perf-Log ('debug: tick i=' + [string]$t.i + '/' + [string]$t.steps.Count)
+            if ($t.i -ge $t.steps.Count) { $sender.Stop(); return }
+            $m = [string]$t.steps[$t.i]
+            $t.i = $t.i + 1
+            Perf-Log ('debug: 执行 ' + $m)
+            if ($m -eq 'close') { try { $script:PerfUI.win.Close() } catch { Perf-Log ('debug close: ' + $_.Exception.Message) } }
+            elseif ($m -eq 'open') { try { Open-Performance $t.st } catch { Perf-Log ('debug open: ' + $_.Exception.Message) } }
+            else { Perf-Set-Mode $m }
+          } catch { Perf-Log ('debug: ' + $_.Exception.Message) }
+        })
+        $dbg.Start()
+        $ui.dbg = $dbg
+      }
+    } catch { Perf-Log ('debug hook: ' + $_.Exception.Message) }
+  } catch {
+    Perf-Log ('open: 失败 ' + $_.Exception.Message + ' @ ' + $_.ScriptStackTrace)
+  }
+}
+
+# ── 6. 后台初始化（WMI + LHM + fps 监视器）──────────────────────────────────
+function Perf-Bootstrap($u) {
+  try {
+    if (-not $u -or -not $u.win) { return }
+    $u.ticks = 0
+    Perf-Log 'bootstrap: begin'
+    [void](Perf-InitNative)
+    $lhmDir = Join-Path $env:LOCALAPPDATA 'DSH-AI-Widget-Hub\lhm'
+    $assetRoot = [string]$script:AssetRoot
+
+    $sb = {
+      param($d, $asset)
+      $out = @{ ok = $true; cpu = $null; memTotalMB = 0; memSpeed = 0; gpus = @(); mons = @(); lhm = $null; lhmErr = '' }
+      try {
+        $c = Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($c) { $out.cpu = @{ name = ([string]$c.Name).Trim(); cores = [int]$c.NumberOfCores; threads = [int]$c.NumberOfLogicalProcessors; mhz = [int]$c.MaxClockSpeed; load = [int]$c.LoadPercentage } }
+      } catch {}
+      try {
+        $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+        $out.memTotalMB = [math]::Round([double]$os.TotalVisibleMemorySize / 1KB, 0)
+        $out.memFreeMB = [math]::Round([double]$os.FreePhysicalMemory / 1KB, 0)
+      } catch {}
       try {
         $rams = @(Get-CimInstance Win32_PhysicalMemory -ErrorAction SilentlyContinue)
-        if ($rams.Count -gt 0) { $sp = ($rams | ForEach-Object { [int]$_.Speed } | Measure-Object -Maximum).Maximum; if ($sp -gt 0) { $freq = [string]$sp + 'MHz' } }
+        if ($rams.Count -gt 0) { $out.memSpeed = [int](($rams | ForEach-Object { [int]$_.Speed } | Measure-Object -Maximum).Maximum) }
       } catch {}
-      if ($freq) { $ui.memFreq = $freq }
-      if ($ui.mem) { $ui.mem.Text = '内存使用率 ' + [string]$pct + '%   ' + [string]$usedMB + 'MB / ' + [string]$totMB + 'MB   ' + [string]$ui.memFreq + '   CAS/时序 N/A' }
+      try {
+        $out.gpus = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -and $_.Name -notlike '*Microsoft Basic*' } | ForEach-Object {
+          @{ name = ([string]$_.Name).Trim(); vram = [double]$_.AdapterRAM; driver = [string]$_.DriverVersion; w = [int]$_.CurrentHorizontalResolution; h = [int]$_.CurrentVerticalResolution; rate = [int]$_.CurrentRefreshRate }
+        })
+      } catch {}
+      try {
+        $out.mons = @(Get-CimInstance Win32_DesktopMonitor -ErrorAction SilentlyContinue | ForEach-Object { @{ w = [int]$_.ScreenWidth; h = [int]$_.ScreenHeight } })
+      } catch {}
+      # LHM：先加载依赖，再加载主库（不用 AssemblyResolve，避免后台线程没有 runspace）
+      try {
+        if (-not (Test-Path (Join-Path $d 'LibreHardwareMonitorLib.dll'))) {
+          New-Item -ItemType Directory -Force -Path $d | Out-Null
+          Copy-Item (Join-Path $asset 'lhm\*') $d -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        $dll = Join-Path $d 'LibreHardwareMonitorLib.dll'
+        if (Test-Path $dll) {
+          Get-ChildItem $d -Filter *.dll | Unblock-File -ErrorAction SilentlyContinue
+          $hid = Join-Path $d 'HidSharp.dll'
+          if (Test-Path $hid) { [System.Reflection.Assembly]::LoadFrom($hid) | Out-Null }
+          [System.Reflection.Assembly]::LoadFrom($dll) | Out-Null
+          $comp = New-Object LibreHardwareMonitor.Hardware.Computer
+          $comp.IsCpuEnabled = $true
+          $comp.IsGpuEnabled = $true
+          $comp.IsMotherboardEnabled = $false
+          $comp.Open()
+          $out.lhm = $comp
+        } else { $out.lhmErr = 'dll missing' }
+      } catch { $out.lhmErr = $_.Exception.Message }
+      return $out
     }
-  } catch {}
+
+    $psRun = [powershell]::Create()
+    [void]$psRun.AddScript($sb.ToString()).AddArgument($lhmDir).AddArgument($assetRoot)
+    $u.bg = $psRun
+    $u.bgAsync = $psRun.BeginInvoke()
+    $u.bgBusy = $true
+
+    $poll = New-Object System.Windows.Threading.DispatcherTimer
+    $poll.Interval = [TimeSpan]::FromMilliseconds(120)
+    $poll.Tag = $u
+    $poll.add_Tick({
+      param($sender, $e)
+      $u2 = $sender.Tag
+      try {
+        if (-not $u2 -or -not $u2.bgAsync) { $sender.Stop(); return }
+        if (-not $u2.bgAsync.IsCompleted) { return }
+        $sender.Stop()
+        $u2.bgBusy = $false
+        $res = @($u2.bg.EndInvoke($u2.bgAsync))
+        if ($res.Count -gt 0 -and $res[0]) { Perf-Apply-Facts $u2 $res[0] }
+        Perf-Log 'bootstrap: done'
+      } catch { Perf-Log ('bootstrap poll: ' + $_.Exception.Message) }
+    })
+    $u.poll = $poll
+    $poll.Start()
+
+    # fps 监视器（要 UAC 提权，必须异步，不然会话窗口卡住）
+    Perf-Start-FpsMonitor $u
+  } catch { Perf-Log ('bootstrap: 失败 ' + $_.Exception.Message) }
+}
+
+function Perf-Start-FpsMonitor($u) {
   try {
-    $cpu = Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1
-    if ($cpu -and $ui.cpuName) {
-      $clock = if ([double]$cpu.MaxClockSpeed -gt 0) { [math]::Round([double]$cpu.MaxClockSpeed / 1000, 2) } else { 0 }
-      $ui.cpuName.Text = ([string]$cpu.Name).Trim()
-      $ui.cpuDetail.Text = [string]$cpu.NumberOfCores + 'C / ' + [string]$cpu.NumberOfLogicalProcessors + 'T   ' + [string]$clock + 'GHz   使用率 ' + [string]$cpu.LoadPercentage + '%   ·   温度 —'
+    $fpsFile = Join-Path $env:TEMP 'dsh-ai-hub-fps.txt'
+    $fpsStop = Join-Path $env:TEMP 'dsh-ai-hub-fps.stop'
+    $u.fpsFile = $fpsFile
+    $fresh = $false
+    try { if (Test-Path -LiteralPath $fpsFile) { if (((Get-Date) - (Get-Item -LiteralPath $fpsFile).LastWriteTime).TotalSeconds -lt 20) { $fresh = $true } } } catch {}
+    if ($fresh) { Perf-Log 'fps: 监视器还活着'; return }
+    try { Remove-Item -LiteralPath $fpsStop -Force -ErrorAction SilentlyContinue } catch {}
+    $monScript = Join-Path $script:AssetRoot 'fps-monitor.ps1'
+    if (-not (Test-Path -LiteralPath $monScript)) { Perf-Log ('fps: 找不到 ' + $monScript); return }
+    $argList = @('-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', $monScript, '-OutFile', $fpsFile, '-StopFile', $fpsStop, '-InitialPid', '0', '-ParentPid', "$PID")
+    $argJson = $argList | ConvertTo-Json -Compress
+    $sb = {
+      param($json, $admin)
+      try {
+        $a = @($json | ConvertFrom-Json)
+        if ($admin -eq '1') {
+          # 已经提权：直接隐藏启动，不会弹 UAC、也不会闪控制台
+          Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList $a -ErrorAction Stop
+        } else {
+          # 普通权限：PresentMon 需要管理员，只能 RunAs（会弹 UAC）
+          Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Hidden -ArgumentList $a -ErrorAction Stop
+        }
+        return 'ok'
+      } catch { return ('fail: ' + $_.Exception.Message) }
     }
-  } catch {}
+    $admin = '0'
+    try { if (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { $admin = '1' } } catch {}
+    Perf-Log ('fps: admin=' + $admin)
+    $ps2 = [powershell]::Create()
+    [void]$ps2.AddScript($sb.ToString()).AddArgument($argJson).AddArgument($admin)
+    $u.fpsPs = $ps2
+    $u.fpsAsync = $ps2.BeginInvoke()
+    Perf-Log 'fps: 监视器已异步拉起'
+  } catch { Perf-Log ('fps: 启动失败 ' + $_.Exception.Message) }
+}
+
+# ── 7. 后台结果落到界面 ─────────────────────────────────────────────────────
+function Perf-Apply-Facts($u, $facts) {
   try {
-    $gpuUtil = '—'
-    try {
-      $eng = Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -ErrorAction Stop
-      $sum = ($eng | Measure-Object -Property UtilizationPercentage -Sum).Sum
-      if ($null -ne $sum) { $gpuUtil = [string]([math]::Round([math]::Min(100, $sum), 1)) + '%' }
-    } catch {}
-    $gpus = @(Get-CimInstance Win32_VideoController -ErrorAction Stop | Where-Object { $_.Name -and $_.Name -notlike '*Microsoft Basic*' })
-    for ($i = 0; $i -lt $ui.gpus.Count; $i++) {
+    if (-not $u -or -not $facts) { return }
+    $st = $u.st
+    # LHM
+    if ($facts.lhm) {
+      $st.Lhm = $facts.lhm
+      $st.LhmTried = $true
+      Perf-Log 'facts: LHM 就绪（后台）'
+    } else {
+      Perf-Log ('facts: LHM 未就绪 ' + [string]$facts.lhmErr + ' → 主线程兜底')
+      Initialize-Lhm $st
+    }
+    # CPU
+    if ($facts.cpu) {
+      $c = $facts.cpu
+      $clk = if ($c.mhz -gt 0) { [math]::Round([double]$c.mhz / 1000, 2) } else { 0 }
+      $u.cpuName.Text = [string]$c.name
+      $u.cpuDetail.Text = [string]$c.cores + 'C/' + [string]$c.threads + 'T  ' + [string]$clk + 'GHz  占用 —   温度 —'
+    }
+    # 内存
+    if ($facts.memTotalMB -gt 0) { $u.memTotalMB = [double]$facts.memTotalMB }
+    if ($facts.memSpeed -gt 0) { $u.memFreq = [string]$facts.memSpeed + 'MHz' }
+    # GPU：按硬件数量补齐卡片
+    $gpus = @($facts.gpus)
+    $have = $u.gpuCards.Count
+    $need = [math]::Max(1, [math]::Min(2, $gpus.Count))
+    while ($u.gpuCards.Count -lt $need) {
+      $idx = $u.gpuCards.Count
+      $m = New-PerfMetricCard ('GPU' + [string]$idx)
+      $nm = Add-PerfLine $m.card '正在读取…' 15
+      $dt = Add-PerfLine $m.card '占用 —   温度 —' 12
+      [void]$m.card.stack.Children.Add($m.grid)
+      [void]$u.gpuHost.Children.Add($m.card.border)
+      [void]$u.gpuCards.Add(@{ metric = $m; name = $nm; detail = $dt })
+      [void]$u.metricCards.Add($m)
+    }
+    for ($i = 0; $i -lt $u.gpuCards.Count; $i++) {
       if ($i -ge $gpus.Count) { continue }
       $g = $gpus[$i]
       $vram = 0
-      try {
-        if ($i -lt $temps.mems.Count -and $temps.mems[$i] -gt 0) { $vram = [math]::Round([double]$temps.mems[$i] / 1024, 1) }
-        else { $vram = [math]::Round([double]$g.AdapterRAM / 1GB, 1) }
-      } catch { $vram = 0 }
-      $ui.gpus[$i].name.Text = ([string]$g.Name).Trim()
-      $ui.gpus[$i].info = '显存 ' + [string]$vram + 'GB   驱动 ' + [string]$g.DriverVersion + '   ' + [string]$g.CurrentHorizontalResolution + '×' + [string]$g.CurrentVerticalResolution
-      $ui.gpus[$i].detail.Text = [string]$ui.gpus[$i].info + ' · 温度 ' + $(if ($i -lt $temps.gpus.Count) { [string]$temps.gpus[$i] + '°C' } else { '—' }) + '   占用 ' + $(if ($i -lt $temps.loads.Count) { [string][math]::Round([double]$temps.loads[$i]) + '%' } else { $gpuUtil }) + '   电压 ' + $(if ($i -lt $temps.volts.Count) { [string][math]::Round([double]$temps.volts[$i], 2) + 'V' } else { '—' }) + '   功耗 ' + $(if ($i -lt $temps.powers.Count) { [string][math]::Round([double]$temps.powers[$i]) + 'W' } else { '—' })
-    try { $ui.gpuUtilValue = [double]([string]$gpuUtil -replace '%','') } catch { $ui.gpuUtilValue = 0 }
+      try { $vram = [math]::Round([double]$g.vram / 1GB, 1) } catch { $vram = 0 }
+      $u.gpuCards[$i].name.Text = [string]$g.name
+      $u.gpuCards[$i].info = '显存 ' + [string]$vram + 'GB   ' + [string]$g.w + '×' + [string]$g.h + '  ' + [string]$g.rate + 'Hz  驱动 ' + [string]$g.driver
+      $u.gpuCards[$i].detail.Text = '占用 —   温度 —   ' + [string]$vram + 'GB  ' + [string]$g.rate + 'Hz'
     }
-  } catch {}
-  try {
-    $mons = @(Get-CimInstance Win32_DesktopMonitor -ErrorAction SilentlyContinue | Sort-Object PNPDeviceID)
-    $adapters = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -and $_.Name -notlike '*Microsoft Basic*' })
-    $lines = @()
-    for ($si = 0; $si -lt $mons.Count; $si++) {
-      $w = [int]$mons[$si].ScreenWidth
-      $h = [int]$mons[$si].ScreenHeight
-      $rate = 60
-      $isPrimary = $false
-      for ($ai = 0; $ai -lt $adapters.Count; $ai++) {
-        if ([int]$adapters[$ai].CurrentHorizontalResolution -eq $w -and [int]$adapters[$ai].CurrentVerticalResolution -eq $h) {
-          if ([int]$adapters[$ai].CurrentRefreshRate -gt 0) { $rate = [int]$adapters[$ai].CurrentRefreshRate }
-          if ($ai -eq 0) { $isPrimary = $true }
-          break
-        }
+    # 显示器
+    $mons = @($facts.mons)
+    if ($mons.Count -gt 0) {
+      $lines = @()
+      for ($i = 0; $i -lt $mons.Count; $i++) {
+        $lines += ([string]($i + 1) + ': ' + [string]$mons[$i].w + '×' + [string]$mons[$i].h)
       }
-      $primary = if ($isPrimary) { ' [主]' } else { '' }
-      $lines += ([string]($si + 1) + ': ' + [string]$w + '×' + [string]$h + $primary + '   ' + [string]$rate + 'Hz')
-      if ($ui.dispAvgList -and $ui.dispAvgList.Count -gt $si) { try { $ui.dispAvgList[$si].Text = '显示器' + [string]($si + 1) + ' 刷新率 ' + [string]$rate + 'Hz' } catch {} }
+      $u.dispText.Text = ('共 ' + [string]$mons.Count + ' 台 · ' + ($lines -join '   '))
     }
-    if ($ui.disp) { $ui.disp.Text = '共 ' + [string]$mons.Count + ' 台' + [char]10 + ($lines -join [char]10) }
-      if ($ui.gameFps -gt 0 -and $ui.dispAvgList) { for ($dj = 0; $dj -lt $ui.dispAvgList.Count; $dj++) { try { $ui.dispAvgList[$dj].Text = '显示器' + [string]($dj + 1) + ' 游戏 ' + [string]$ui.gameFps + ' FPS' } catch {} } }
+    Perf-Log ('facts: applied (' + [string]$gpus.Count + ' gpu)')
+  } catch { Perf-Log ('facts: 应用失败 ' + $_.Exception.Message) }
+}
+
+# ── 8. 每秒采样 ─────────────────────────────────────────────────────────────
+function Perf-Tick($u) {
+  try {
+    if (-not $u -or -not $u.win) { return }
+    $u.ticks = [int]$u.ticks + 1
+
+    # 1) 帧率：读 fps-monitor 落盘的文件
+    if ($u.fpsFile) {
+      try {
+        if (Test-Path -LiteralPath $u.fpsFile) {
+          $raw = [string](Get-Content -LiteralPath $u.fpsFile -Raw -ErrorAction SilentlyContinue)
+          if ($raw) {
+            $parts = $raw.Trim().Split('|')
+            $tmp = 0
+            if ($parts.Count -ge 1 -and [int]::TryParse([string]$parts[0], [ref]$tmp)) {
+              if ($tmp -gt 0) { $u.gameFps = $tmp }
+              elseif ($u.gameFps -gt 0) { $u.gameFps = 0 }
+            }
+          }
+        }
+      } catch {}
+    }
+    $frames = [int]$script:PerfFrames
+    $script:PerfFrames = 0
+    $plotFps = if ($u.gameFps -gt 0) { [int]$u.gameFps } else { [math]::Min($frames, 60) }
+
+    # 2) CPU / 内存（PerformanceCounter 很便宜）
+    $cpuPct = -1
+    try { $cpuPct = [int][math]::Round([double][PerfNative]::CpuPercent(), 0) } catch {}
+    $u.cpuPct = $cpuPct
+    $memPct = -1
+    try {
+      $ms = [PerfNative]::MemStatus()
+      if ($ms) {
+        $memPct = [double]$ms[0]
+        if ($ms[1] -gt 0) { $u.memTotalMB = [double]$ms[1] }
+      }
+    } catch {}
+    $u.memPct = $memPct
+
+    # 3) 温度（LHM；没初始化好就跳过）
+    $temps = $null
+    if ($u.st.Lhm) { $temps = Update-LhmTemps $u.st }
+    $cpuTemp = -1
+    $gpuTemps = @()
+    $gpuLoads = @()
+    $gpuPowers = @()
+    if ($temps) {
+      $cpuTemp = [double]$temps.cpu
+      $gpuTemps = @($temps.gpus)
+      $gpuLoads = @($temps.loads)
+      $gpuPowers = @($temps.powers)
+    }
+    $u.cpuTemp = $cpuTemp
+
+    # 4) OpenGL 场景（java 进程）——每 5 秒查一次就够
+    if (($u.ticks % 5) -eq 1) {
+      try { $u.glMode = (@(Get-Process -Name java, javaw -ErrorAction SilentlyContinue).Count -gt 0) } catch { $u.glMode = $false }
+    }
+
+    # 5) 帧率曲线 + 1% Low
+    Perf-Push $u.fpsPlot ([double]$plotFps) 40
+    try {
+      [void]$u.fpsAll.Add($plotFps)
+      while ($u.fpsAll.Count -gt 300) { $u.fpsAll.RemoveAt(0) }
+      if (($u.ticks % 3) -eq 1 -and $u.fpsAll.Count -ge 10) {
+        $sorted = @($u.fpsAll | Sort-Object)
+        $li = [int][math]::Floor($sorted.Count * 0.01)
+        if ($li -ge $sorted.Count) { $li = $sorted.Count - 1 }
+        if ($li -lt 0) { $li = 0 }
+        $u.low1 = [int]$sorted[$li]
+      }
+    } catch {}
+    $fpsLabel = if ($u.gameFps -gt 0) { '游戏 ' + [string]$plotFps + ' 帧' } else { '当前界面 ' + [string]$plotFps + ' 帧' }
+    $lowTxt = if ($u.low1 -gt 0) { '   ·   1% Low ' + [string]$u.low1 } else { '' }
+    if ($u.fpsText) { $u.fpsText.Text = $fpsLabel + $lowTxt }
+    $mn = 1000.0; $mx = 0.0
+    foreach ($v in $u.fpsPlot.hist) { $x = [double]$v; if ($x -lt $mn) { $mn = $x }; if ($x -gt $mx) { $mx = $x } }
+    if ($mn -gt $mx) { $mn = 0; $mx = 60 }
+    if (($mx - $mn) -lt 8) { $mx = $mn + 8 }
+    Perf-Draw $u.fpsPlot ($mx + 2) ([math]::Max(0, $mn - 2))
+
+    # 6) CPU 卡片
+    Perf-Push $u.cpuCard.load ([double]([math]::Max(0, $cpuPct))) 40
+    Perf-Push $u.cpuCard.temp ([double]([math]::Max(0, $cpuTemp))) 40
+    Perf-Draw $u.cpuCard.load 100 0
+    Perf-Draw $u.cpuCard.temp 100 0
+    $cpuT = if ($cpuTemp -gt 0) { [string][math]::Round($cpuTemp) + '°C' } else { '—' }
+    $cpuP = if ($cpuPct -ge 0) { [string]$cpuPct + '%' } else { '—' }
+    if ($u.cpuDetail) { $u.cpuDetail.Text = '占用 ' + $cpuP + '   温度 ' + $cpuT }
+
+    # 7) GPU 卡片
+    for ($i = 0; $i -lt $u.gpuCards.Count; $i++) {
+      $m = $u.gpuCards[$i].metric
+      $gl = if ($i -lt $gpuLoads.Count) { [double]$gpuLoads[$i] } else { 0 }
+      $gt = if ($i -lt $gpuTemps.Count) { [double]$gpuTemps[$i] } else { 0 }
+      Perf-Push $m.load $gl 40
+      Perf-Push $m.temp $gt 40
+      Perf-Draw $m.load 100 0
+      Perf-Draw $m.temp 100 0
+      $glT = if ($gl -gt 0) { [string][math]::Round($gl) + '%' } else { '—' }
+      $gtT = if ($gt -gt 0) { [string][math]::Round($gt) + '°C' } else { '—' }
+      $pw = if ($i -lt $gpuPowers.Count) { [string][math]::Round([double]$gpuPowers[$i]) + 'W' } else { '' }
+      if ($u.gpuCards[$i].detail) { $u.gpuCards[$i].detail.Text = '占用 ' + $glT + '   温度 ' + $gtT + $(if ($pw) { '   功耗 ' + $pw } else { '' }) }
+    }
+
+    # 8) 内存
+    if ($memPct -ge 0) {
+      Perf-Push $u.memPlot $memPct 40
+      $mmn = 100.0; $mmx = 0.0
+      foreach ($v in $u.memPlot.hist) { $x = [double]$v; if ($x -lt $mmn) { $mmn = $x }; if ($x -gt $mmx) { $mmx = $x } }
+      if ($mmn -gt $mmx) { $mmn = 0; $mmx = 100 }
+      Perf-Draw $u.memPlot ($mmx + 1) ([math]::Max(0, $mmn - 1))
+      $usedGB = 0
+      if ($u.memTotalMB -gt 0) { $usedGB = [math]::Round(($memPct / 100.0) * ($u.memTotalMB / 1024.0), 1) }
+      $totGB = [math]::Round($u.memTotalMB / 1024.0, 1)
+      if ($u.memText) { $u.memText.Text = '使用率 ' + [string]$memPct + '%   ' + [string]$usedGB + 'GB / ' + [string]$totGB + 'GB   ' + [string]$u.memFreq }
+    }
+
+    # 9) 网络
+    try {
+      $rx = 0.0; $tx = 0.0
+      foreach ($ni in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+        try { $s = $ni.GetIPStatistics(); $rx += [double]$s.BytesReceived; $tx += [double]$s.BytesSent } catch {}
+      }
+      $now = [DateTime]::Now
+      if ($u.lastRx -ge 0) {
+        $sec = [math]::Max(0.2, ($now - $u.lastTick).TotalSeconds)
+        $rxRate = [math]::Max(0, ($rx - $u.lastRx) / $sec)
+        $txRate = [math]::Max(0, ($tx - $u.lastTx) / $sec)
+        if ($u.netText) { $u.netText.Text = '↑ ' + [string]([math]::Round($txRate / 1KB, 1)) + ' KB/s    ↓ ' + [string]([math]::Round($rxRate / 1KB, 1)) + ' KB/s' }
+        Perf-Push $u.netRx $rxRate 40
+        Perf-Push $u.netTx $txRate 40
+        Perf-Draw $u.netRx 4194304 0
+        Perf-Draw $u.netTx 4194304 0
+      }
+      $u.lastRx = $rx; $u.lastTx = $tx; $u.lastTick = $now
+    } catch {}
+
+    # 10) 功耗
+    if ($gpuPowers.Count -gt 0) {
+      $tot = 0.0
+      foreach ($p in $gpuPowers) { $tot += [double]$p }
+      if ($tot -gt $u.powPeak) { $u.powPeak = $tot }
+      if ($u.powText) { $u.powText.Text = '当前 ' + [string][math]::Round($tot) + ' W   峰值 ' + [string][math]::Round($u.powPeak) + ' W' }
+      Perf-Push $u.powPlot $tot 40
+      Perf-Draw $u.powPlot ([math]::Max(100, $u.powPeak + 40)) 0
+    }
+
+    # 调试：几何尺寸（只有 AIHUB_PERF_DEBUG_COLORS=1 才记）
+    if ($env:AIHUB_PERF_DEBUG_COLORS -eq '1') {
+      try {
+        $c0 = $u.cpuCard
+        Perf-Log ('geom mode=' + [string]$script:PerfMode + ' card=' + [int]$c0.card.border.ActualWidth + ' grid=' + [int]$c0.grid.ActualWidth + ' L=' + [int]$c0.load.canvas.ActualWidth + ' R=' + [int]$c0.temp.canvas.ActualWidth + ' cols=' + [string]$c0.grid.Columns)
+      } catch { Perf-Log ('geom err: ' + $_.Exception.Message) }
+    }
+
+    # 11) 小窗里的参数行
+    if ($script:PerfMode -eq 'mini' -and $u.miniLine) {
+      $g0p = if ($gpuLoads.Count -gt 0 -and $gpuLoads[0] -ge 0) { [string][math]::Round([double]$gpuLoads[0]) + '%' } else { '—' }
+      $g0t = if ($gpuTemps.Count -gt 0 -and $gpuTemps[0] -gt 0) { [string][math]::Round([double]$gpuTemps[0]) + '°C' } else { '—' }
+      $cpuPt = if ($cpuPct -ge 0) { [string]$cpuPct + '%' } else { '—' }
+      $cpuTt = if ($cpuTemp -gt 0) { [string][math]::Round($cpuTemp) + '°C' } else { '—' }
+      $memTt = if ($memPct -ge 0) { [string]$memPct + '%' } else { '—' }
+      $u.miniLine.Text = 'CPU ' + $cpuPt + '  ' + $cpuTt + '     GPU ' + $g0p + '  ' + $g0t + '     MEM ' + $memTt
+    }
+  } catch { Perf-Log ('tick 失败: ' + $_.Exception.Message) }
+}
+
+# ── 9. 兼容旧接口：全量刷新（首帧 / 调试用）────────────────────────────────
+function Update-PerfCards($ui, $st) {
+  try {
+    if (-not $ui) { return }
+    Perf-Tick $ui
   } catch {}
 }
 

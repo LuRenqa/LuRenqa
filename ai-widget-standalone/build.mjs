@@ -245,9 +245,6 @@ replaceAll("$txt + ' · 剩余 ' + $remain + ' 秒'", "$txt + (T 'remaining') + 
 replaceAll("'余额 ' + (Format-Money", "(T 'balance') + (Format-Money", 'i18n balance', 1)
 replaceAll("$st.TxtBalance.Text = '余额 —'", "$st.TxtBalance.Text = (T 'balance') + (T 'dash')", 'i18n balance dash', 1)
 replaceAll("'峰谷 ' + (Peak-Text $st)", "(T 'peakPrefix') + (Peak-Text $st)", 'i18n peak prefix', 1)
-replaceAll("+ ' 性能监控'", "+ (T 'perfTitle')", 'i18n perf title', 1)
-replaceAll("New-RoundButton '刷新参数'", "New-RoundButton (T 'refresh')", 'i18n refresh', 1)
-replaceAll("New-RoundButton '关闭窗口'", "New-RoundButton (T 'closeWin')", 'i18n close window', 1)
 replaceAll("+ ' · 菜单'", "+ (T 'menu')", 'i18n menu title', 2)
 replaceAll("+ ' · ⚡ 电竞菜单'", "+ (T 'esportsMenu')", 'i18n esports menu title', 1)
 replaceAll("$lbl2.Text = '文本框大小'", "$lbl2.Text = (T 'textScale')", 'i18n text scale', 1)
@@ -271,62 +268,6 @@ replaceAll("'等待时间 ' + [string]([int]$sender.Value) + ' 秒'", "(T 'wait'
 replaceAll("$formText = '状态1'", "$formText = (T 'form1')", 'i18n form1', 1)
 replaceAll("$formText = '状态2'", "$formText = (T 'form2')", 'i18n form2', 1)
 
-
-// ── 11.95 帧率改回曲线（桌面版不需要省性能的火花柱） ──────────────────────
-replaceOnce(
-  '            $tag.st.PerfFpsCanvas.Children.Clear()\n' +
-  '            $n = $tag.st.PerfFpsHist.Count\n' +
-  '            for ($fi = 0; $fi -lt $n; $fi++) {\n' +
-  '              $fx = 4 + 492 * $fi / [math]::Max(1, ($n - 1))\n' +
-  '              $fv = [double]$tag.st.PerfFpsHist[$fi]\n' +
-  '              $fy = 80 - (($fv - $lo) / ($hi - $lo)) * 68\n' +
-  '              $ln = New-Object System.Windows.Shapes.Line\n' +
-  '              $ln.X1 = $fx; $ln.X2 = $fx; $ln.Y1 = 80; $ln.Y2 = $fy\n' +
-  "              $ln.Stroke = New-Brush '#6ff7ff' 1\n" +
-  '              $ln.StrokeThickness = 2\n' +
-  '              [void]$tag.st.PerfFpsCanvas.Children.Add($ln)\n' +
-  '            }',
-  [
-    '            $tag.st.PerfFpsCanvas.Children.Clear()',
-    '            $n = $tag.st.PerfFpsHist.Count',
-    '            $pts = New-Object System.Windows.Media.PointCollection',
-    '            for ($fi = 0; $fi -lt $n; $fi++) {',
-    '              $fx = 4 + 492 * $fi / [math]::Max(1, ($n - 1))',
-    '              $fv = [double]$tag.st.PerfFpsHist[$fi]',
-    '              $fy = 78 - (($fv - $lo) / ($hi - $lo)) * 64',
-    '              [void]$pts.Add((New-Object System.Windows.Point(($fx), ($fy))))',
-    '            }',
-    '            if ($n -gt 0) {',
-    '              $area = New-Object System.Windows.Media.PointCollection',
-    '              [void]$area.Add((New-Object System.Windows.Point(4, 82)))',
-    '              foreach ($pp2 in $pts) { [void]$area.Add($pp2) }',
-    '              [void]$area.Add((New-Object System.Windows.Point(496, 82)))',
-    '              $fill = New-Object System.Windows.Shapes.Polygon',
-    '              $fill.Points = $area',
-    "              $fill.Fill = New-Brush '#6ff7ff' 0.16",
-    "              $fill.Stroke = New-Brush '#6ff7ff' 0.05",
-    '              [void]$tag.st.PerfFpsCanvas.Children.Add($fill)',
-    '              $curve = New-Object System.Windows.Shapes.Polyline',
-    '              $curve.Points = $pts',
-    "              $curve.Stroke = New-Brush '#6ff7ff' 1",
-    '              $curve.StrokeThickness = 2',
-    '              $curve.StrokeLineJoin = [System.Windows.Media.PenLineJoin]::Round',
-    '              [void]$tag.st.PerfFpsCanvas.Children.Add($curve)',
-    '            }',
-  ].join('\n'),
-  'fps curve',
-)
-
-// 帧率曲线画布改成可见（原来被折叠，只显示火花字符）
-replaceOnce(
-  '    try { $fpsCanvas.Visibility = [System.Windows.Visibility]::Collapsed } catch {}\n' +
-  '    [void]$fpsCard.stack.Children.Add($fpsCanvas)\n' +
-  '    try { $fpsCanvas.Visibility = [System.Windows.Visibility]::Collapsed } catch {}',
-  '    try { $fpsCanvas.Visibility = [System.Windows.Visibility]::Visible } catch {}\n' +
-  '    [void]$fpsCard.stack.Children.Add($fpsCanvas)\n' +
-  '    try { $fpsCanvas.Visibility = [System.Windows.Visibility]::Visible } catch {}',
-  'fps canvas visible',
-)
 
 // ── 11.96 信息卡片背景：每只 AI娘可用自己的专属背景（由主程序下发 cfg.bg 绝对路径）──
 replaceOnce(
@@ -364,64 +305,6 @@ replaceOnce(
   'pet bg call',
 )
 
-// ── 11.97 帧率曲线：彻底去掉火花字符，曲线每帧重画（含面积填充） ──────────
-replaceOnce(
-  "    $fpsSpark = Add-PerfLine $fpsCard '' 28 '#6ff7ff'\n" +
-  "    try { $fpsSpark.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe UI Symbol'); $fpsSpark.FontWeight = [System.Windows.FontWeights]::Bold; $fpsSpark.Visibility = [System.Windows.Visibility]::Visible } catch {}\n" +
-  "    try { $fpsSpark.Visibility = [System.Windows.Visibility]::Collapsed } catch {}\n" +
-  "    try { $fpsSpark.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe UI Symbol'); $fpsSpark.FontWeight = [System.Windows.FontWeights]::Bold } catch {}",
-  "# 帧率卡片只留数值与曲线画布（火花字符已移除）",
-  'drop spark element',
-)
-
-replaceOnce(
-  "            $tag.st.PerfFpsCanvas.Children.Clear()\n            $n = $tag.st.PerfFpsHist.Count\n            $pts = New-Object System.Windows.Media.PointCollection\n            for ($fi = 0; $fi -lt $n; $fi++) {\n              $fx = 4 + 492 * $fi / [math]::Max(1, ($n - 1))\n              $fv = [double]$tag.st.PerfFpsHist[$fi]\n              $fy = 78 - (($fv - $lo) / ($hi - $lo)) * 64\n              [void]$pts.Add((New-Object System.Windows.Point(($fx), ($fy))))\n            }\n            if ($n -gt 0) {\n              $area = New-Object System.Windows.Media.PointCollection\n              [void]$area.Add((New-Object System.Windows.Point(4, 82)))\n              foreach ($pp2 in $pts) { [void]$area.Add($pp2) }\n              [void]$area.Add((New-Object System.Windows.Point(496, 82)))\n              $fill = New-Object System.Windows.Shapes.Polygon\n              $fill.Points = $area\n              $fill.Fill = New-Brush '#6ff7ff' 0.16\n              $fill.Stroke = New-Brush '#6ff7ff' 0.05\n              [void]$tag.st.PerfFpsCanvas.Children.Add($fill)\n              $curve = New-Object System.Windows.Shapes.Polyline\n              $curve.Points = $pts\n              $curve.Stroke = New-Brush '#6ff7ff' 1\n              $curve.StrokeThickness = 2\n              $curve.StrokeLineJoin = [System.Windows.Media.PenLineJoin]::Round\n              [void]$tag.st.PerfFpsCanvas.Children.Add($curve)\n            }",
-  [
-    '            $fhist = $tag.st.PerfFpsHist',
-    '            if (-not $fhist) { $fhist = New-Object System.Collections.ArrayList; $tag.st.PerfFpsHist = $fhist }',
-    '            [void]$fhist.Add($plotFps)',
-    '            while ($fhist.Count -gt 40) { $fhist.RemoveAt(0) }',
-    '            $cv = $tag.st.PerfFpsCanvas',
-    '            if ($cv) {',
-    '              $fmn = 1000.0; $fmx = 0.0',
-    '              foreach ($vv in $fhist) { $x2 = [double]$vv; if ($x2 -lt $fmn) { $fmn = $x2 }; if ($x2 -gt $fmx) { $fmx = $x2 } }',
-    '              $lo = [math]::Floor($fmn) - 2',
-    '              $hi = [math]::Ceiling($fmx) + 2',
-    '              if (($hi - $lo) -lt 12) { $lo = [math]::Max(0, $lo - 6); $hi = $lo + 18 }',
-    '              $cv.Children.Clear()',
-    '              $n = $fhist.Count',
-    '              $pts = New-Object System.Windows.Media.PointCollection',
-    '              for ($fi = 0; $fi -lt $n; $fi++) {',
-    '                $fx = 4 + 492 * $fi / [math]::Max(1, ($n - 1))',
-    '                $fv = [double]$fhist[$fi]',
-    '                $fy = 78 - (($fv - $lo) / ($hi - $lo)) * 64',
-    '                if ($fy -lt 6) { $fy = 6 }',
-    '                if ($fy -gt 82) { $fy = 82 }',
-    '                [void]$pts.Add((New-Object System.Windows.Point(($fx), ($fy))))',
-    '              }',
-    '              if ($n -ge 1) {',
-    '                $area = New-Object System.Windows.Media.PointCollection',
-    '                [void]$area.Add((New-Object System.Windows.Point(4, 82)))',
-    '                foreach ($pp2 in $pts) { [void]$area.Add($pp2) }',
-    '                [void]$area.Add((New-Object System.Windows.Point(496, 82)))',
-    '                $fill = New-Object System.Windows.Shapes.Polygon',
-    '                $fill.Points = $area',
-    "                $fill.Fill = New-Brush '#6ff7ff' 0.16",
-    "                $fill.Stroke = New-Brush '#6ff7ff' 0.05",
-    '                [void]$cv.Children.Add($fill)',
-    '                $curve = New-Object System.Windows.Shapes.Polyline',
-    '                $curve.Points = $pts',
-    "                $curve.Stroke = New-Brush '#6ff7ff' 1",
-    '                $curve.StrokeThickness = 2',
-    '                $curve.StrokeLineJoin = [System.Windows.Media.PenLineJoin]::Round',
-    '                [void]$cv.Children.Add($curve)',
-    '              }',
-    '              try { $cv.Visibility = [System.Windows.Visibility]::Visible } catch {}',
-    '            }',
-  ].join('\n'),
-  'fps curve v2',
-)
-
 // ── 11.98 调试用：设置 AIHUB_PERF_AUTO=1 时启动后自动打开性能监控窗口 ─────
 const PERF_HOOK = [
   '  Update-PetInfo $st',
@@ -442,32 +325,6 @@ replaceOnce(
   '  Update-PetInfo $st\n  Reset-MutterTimer $st\n  return $st',
   PERF_HOOK,
   'perf auto open hook',
-)
-
-// ── 11.99 帧率数值行不再拼接火花字符（火花是拼在同一个 TextBlock 里的第二行）──
-replaceOnce(
-  "$ui.fpsText.Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' + [char]10 + [string]$ui.spark }",
-  "$ui.fpsText.Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' }",
-  'fps text without spark',
-)
-
-// ── 11.991 帧率曲线自动缩放（原来固定 12 帧跨度，60 帧附近几乎是一条直线）──
-replaceOnce(
-  "              $lo = [math]::Floor($fmn) - 2\n" +
-  "              $hi = [math]::Ceiling($fmx) + 2\n" +
-  "              if (($hi - $lo) -lt 12) { $lo = [math]::Max(0, $lo - 6); $hi = $lo + 18 }",
-  "              $lo = [math]::Floor($fmn) - 1\n" +
-  "              $hi = [math]::Ceiling($fmx) + 1\n" +
-  "              if (($hi - $lo) -lt 2) { $hi = $lo + 2 }\n" +
-  "              if (($hi - $lo) -lt 4) { $hi = $lo + 4 }",
-  'fps autoscale',
-)
-
-// 读到的游戏帧率不要再被清零
-replaceOnce(
-  '        $ui.gameFps = 0\n        $fpsNow = [int]$script:PerfFrames',
-  '        $fpsNow = [int]$script:PerfFrames',
-  'keep game fps',
 )
 
 // ── 11.992 音效设置里加「音效片段」选择（D1/D2/Ya1/Ya2/其它 wav） ─────────
@@ -594,118 +451,6 @@ replaceOnce(
   'menu button list',
 )
 
-// ── 11.996 帧率曲线：直接改卡片里那条折线的 Points（保证是画面上那条）──
-replaceOnce(
-  '    $st.PerfFpsCanvas = $fpsCanvas\n    $st.PerfFpsHist = New-Object System.Collections.ArrayList',
-  '    $st.PerfFpsCanvas = $fpsCanvas\n    $st.PerfFpsPoly = $fpsPoly\n    $st.PerfFpsHist = New-Object System.Collections.ArrayList',
-  'store fps polyline',
-)
-
-replaceOnce(
-  '        $plotFps = if ($ui.gameFps -gt 0) { [int]$ui.gameFps } else { [math]::Min($fpsNow, 60) }',
-  [
-    '        $plotFps = if ($ui.gameFps -gt 0) { [int]$ui.gameFps } else { [math]::Min($fpsNow, 60) }',
-    '        try {',
-    '          if (-not $tag.st.PerfFpsHist) { $tag.st.PerfFpsHist = New-Object System.Collections.ArrayList }',
-    '          [void]$tag.st.PerfFpsHist.Add($plotFps)',
-    '          while ($tag.st.PerfFpsHist.Count -gt 40) { $tag.st.PerfFpsHist.RemoveAt(0) }',
-    '          $fh2 = $tag.st.PerfFpsHist',
-    '          $mn2 = 1000.0; $mx2 = 0.0',
-    '          foreach ($vv2 in $fh2) { $x3 = [double]$vv2; if ($x3 -lt $mn2) { $mn2 = $x3 }; if ($x3 -gt $mx2) { $mx2 = $x3 } }',
-    '          $lo2 = [math]::Floor($mn2) - 1',
-    '          $hi2 = [math]::Ceiling($mx2) + 1',
-    '          if (($hi2 - $lo2) -lt 4) { $hi2 = $lo2 + 4 }',
-    '          $n2 = $fh2.Count',
-    '          $pts2 = New-Object System.Windows.Media.PointCollection',
-    '          for ($fi2 = 0; $fi2 -lt $n2; $fi2++) {',
-    '            $fx2 = 4 + 492 * $fi2 / [math]::Max(1, ($n2 - 1))',
-    '            $fy2 = 78 - (([double]$fh2[$fi2] - $lo2) / ($hi2 - $lo2)) * 64',
-    '            if ($fy2 -lt 6) { $fy2 = 6 }',
-    '            if ($fy2 -gt 82) { $fy2 = 82 }',
-    '            [void]$pts2.Add((New-Object System.Windows.Point(($fx2), ($fy2))))',
-    '          }',
-    '          if ($tag.st.PerfFpsPoly) { $tag.st.PerfFpsPoly.Points = $pts2 }',
-    '          try { $tag.st.PerfFpsCanvas.Visibility = [System.Windows.Visibility]::Visible } catch {}',
-    '        } catch {}',
-  ].join('\n'),
-  'fps points update',
-)
-
-// ── 11.997 小窗/最大化按钮放到标题栏右上角（小窗模式下也看得见）──────────
-replaceOnce(
-  '    [void]$btnStack.Children.Add($minBtn)',
-  [
-    "    $btnMiniMode = New-RoundButton (T 'miniMode') '#1b2456' '#e6f7ff' 26 10",
-    '    $btnMiniMode.Width = 56; $btnMiniMode.Height = 28',
-    '    $btnMiniMode.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0)',
-    "    $btnMiniMode.add_MouseLeftButtonUp({ param($sender, $e) try { Perf-Mini-Mode; $e.Handled = $true } catch {} })",
-    '    [void]$btnStack.Children.Add($btnMiniMode)',
-    "    $btnMaxMode = New-RoundButton (T 'maxMode') '#1b2456' '#e6f7ff' 26 10",
-    '    $btnMaxMode.Width = 62; $btnMaxMode.Height = 28',
-    '    $btnMaxMode.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0)',
-    "    $btnMaxMode.add_MouseLeftButtonUp({ param($sender, $e) try { Perf-Max-Mode; $e.Handled = $true } catch {} })",
-    '    [void]$btnStack.Children.Add($btnMaxMode)',
-    '    [void]$btnStack.Children.Add($minBtn)',
-  ].join('\n'),
-  'perf buttons in title bar',
-)
-
-// 记录卡片栈与帧率卡片，供两个模式按钮使用（按钮处理函数在别的作用域里跑）
-replaceOnce(
-  '    $st.PerfFpsCanvas = $fpsCanvas\n    $st.PerfFpsPoly = $fpsPoly',
-  '    $st.PerfFpsCanvas = $fpsCanvas\n    $st.PerfFpsPoly = $fpsPoly\n    $script:PerfCards = $cards\n    $script:PerfFpsCard = $fpsCard\n    $script:PerfWin = $win',
-  'store perf refs',
-)
-
-// 小窗 / 最大化 的具体实现
-replaceOnce(
-  'function Open-Performance($st) {',
-  [
-    '# 性能监控：小窗模式（只留帧率卡片）',
-    'function Perf-Mini-Mode {',
-    '  try {',
-    '    if (-not $script:PerfWin) { return }',
-    '    $script:PerfWin.WindowState = [System.Windows.WindowState]::Normal',
-    '    $script:PerfWin.Width = 460',
-    '    $script:PerfWin.Height = 250',
-    '    foreach ($c in $script:PerfCards.Children) {',
-    '      if ($script:PerfFpsCard -and ($c -ne $script:PerfFpsCard.border)) { $c.Visibility = [System.Windows.Visibility]::Collapsed }',
-    '    }',
-    '    if ($script:PerfFpsCard) { $script:PerfFpsCard.border.Visibility = [System.Windows.Visibility]::Visible }',
-    '  } catch {}',
-    '}',
-    '',
-    '# 性能监控：最大化（还原全部卡片）',
-    'function Perf-Max-Mode {',
-    '  try {',
-    '    if (-not $script:PerfWin) { return }',
-    '    foreach ($c in $script:PerfCards.Children) { $c.Visibility = [System.Windows.Visibility]::Visible }',
-    '    $script:PerfWin.WindowState = [System.Windows.WindowState]::Maximized',
-    '  } catch {}',
-    '}',
-    '',
-    'function Open-Performance($st) {',
-  ].join('\n'),
-  'perf mode functions',
-)
-
-// ── 11.998 帧率行加 1% Low（最近 300 采样 1% 分位）────────────────────────
-replaceOnce(
-  "            $ui.fpsText.Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' }",
-  [
-    '            if (-not $tag.st.PerfFpsAll) { $tag.st.PerfFpsAll = New-Object System.Collections.ArrayList }',
-    '            [void]$tag.st.PerfFpsAll.Add($plotFps)',
-    '            while ($tag.st.PerfFpsAll.Count -gt 300) { $tag.st.PerfFpsAll.RemoveAt(0) }',
-    '            $sortedAll = @($tag.st.PerfFpsAll | Sort-Object)',
-    '            $li = [int][math]::Floor($sortedAll.Count * 0.01)',
-    '            if ($li -ge $sortedAll.Count) { $li = $sortedAll.Count - 1 }',
-    '            if ($li -lt 0) { $li = 0 }',
-    '            $low1 = if ($sortedAll.Count -gt 0) { [int]$sortedAll[$li] } else { 0 }',
-    "            $ui.fpsText.Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧 · 1% Low ' + [string]$low1 }",
-  ].join('\n'),
-  'fps 1% low',
-)
-
 // ── 12. 注释行与残留的 DSH 会话函数 ─────────────────────────────────────────
 replaceOnce(
   '# v0.4.0: 统一透明桌面显示 + 常驻信息框（名字/余额/峰谷/今日消耗）+ 桌面菜单（大小/文本框/形态/记账/音效）',
@@ -727,6 +472,21 @@ replaceOnce(
       applied.push('drop Ensure-Session (DSH auth)')
     }
   }
+}
+
+// ── 14. 性能监控窗：整段由模板注入（唯一真源 templates/perf-window.ps1）──────
+{
+  const tplPath = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), 'templates', 'perf-window.ps1')
+  let tpl = fs.readFileSync(tplPath, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
+  tpl = tpl.replace(/\s+$/, '') + '\n'
+  const startMarker = 'function Load-HardwareInfo($st) {'
+  const endMarker = 'function Open-Menu($st) {'
+  const i = s.indexOf(startMarker)
+  must(i >= 0, 'perf window (start)')
+  const j = s.indexOf(endMarker, i)
+  must(j > i, 'perf window (end)')
+  s = s.slice(0, i) + tpl + '\n' + s.slice(j)
+  applied.push('perf window template')
 }
 
 // ── 13. 兜底：不允许残留 DSH 字样（除注释里的说明） ────────────────────────
