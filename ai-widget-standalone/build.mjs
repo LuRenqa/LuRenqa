@@ -360,6 +360,93 @@ replaceOnce(
   'pet bg call',
 )
 
+// ── 11.97 帧率曲线：彻底去掉火花字符，曲线每帧重画（含面积填充） ──────────
+replaceOnce(
+  "    $fpsSpark = Add-PerfLine $fpsCard '' 28 '#6ff7ff'\n" +
+  "    try { $fpsSpark.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe UI Symbol'); $fpsSpark.FontWeight = [System.Windows.FontWeights]::Bold; $fpsSpark.Visibility = [System.Windows.Visibility]::Visible } catch {}\n" +
+  "    try { $fpsSpark.Visibility = [System.Windows.Visibility]::Collapsed } catch {}\n" +
+  "    try { $fpsSpark.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe UI Symbol'); $fpsSpark.FontWeight = [System.Windows.FontWeights]::Bold } catch {}",
+  "# 帧率卡片只留数值与曲线画布（火花字符已移除）",
+  'drop spark element',
+)
+
+replaceOnce(
+  "            $tag.st.PerfFpsCanvas.Children.Clear()\n            $n = $tag.st.PerfFpsHist.Count\n            $pts = New-Object System.Windows.Media.PointCollection\n            for ($fi = 0; $fi -lt $n; $fi++) {\n              $fx = 4 + 492 * $fi / [math]::Max(1, ($n - 1))\n              $fv = [double]$tag.st.PerfFpsHist[$fi]\n              $fy = 78 - (($fv - $lo) / ($hi - $lo)) * 64\n              [void]$pts.Add((New-Object System.Windows.Point(($fx), ($fy))))\n            }\n            if ($n -gt 0) {\n              $area = New-Object System.Windows.Media.PointCollection\n              [void]$area.Add((New-Object System.Windows.Point(4, 82)))\n              foreach ($pp2 in $pts) { [void]$area.Add($pp2) }\n              [void]$area.Add((New-Object System.Windows.Point(496, 82)))\n              $fill = New-Object System.Windows.Shapes.Polygon\n              $fill.Points = $area\n              $fill.Fill = New-Brush '#6ff7ff' 0.16\n              $fill.Stroke = New-Brush '#6ff7ff' 0.05\n              [void]$tag.st.PerfFpsCanvas.Children.Add($fill)\n              $curve = New-Object System.Windows.Shapes.Polyline\n              $curve.Points = $pts\n              $curve.Stroke = New-Brush '#6ff7ff' 1\n              $curve.StrokeThickness = 2\n              $curve.StrokeLineJoin = [System.Windows.Media.PenLineJoin]::Round\n              [void]$tag.st.PerfFpsCanvas.Children.Add($curve)\n            }",
+  [
+    '            $fhist = $tag.st.PerfFpsHist',
+    '            if (-not $fhist) { $fhist = New-Object System.Collections.ArrayList; $tag.st.PerfFpsHist = $fhist }',
+    '            [void]$fhist.Add($plotFps)',
+    '            while ($fhist.Count -gt 40) { $fhist.RemoveAt(0) }',
+    '            $cv = $tag.st.PerfFpsCanvas',
+    '            if ($cv) {',
+    '              $fmn = 1000.0; $fmx = 0.0',
+    '              foreach ($vv in $fhist) { $x2 = [double]$vv; if ($x2 -lt $fmn) { $fmn = $x2 }; if ($x2 -gt $fmx) { $fmx = $x2 } }',
+    '              $lo = [math]::Floor($fmn) - 2',
+    '              $hi = [math]::Ceiling($fmx) + 2',
+    '              if (($hi - $lo) -lt 12) { $lo = [math]::Max(0, $lo - 6); $hi = $lo + 18 }',
+    '              $cv.Children.Clear()',
+    '              $n = $fhist.Count',
+    '              $pts = New-Object System.Windows.Media.PointCollection',
+    '              for ($fi = 0; $fi -lt $n; $fi++) {',
+    '                $fx = 4 + 492 * $fi / [math]::Max(1, ($n - 1))',
+    '                $fv = [double]$fhist[$fi]',
+    '                $fy = 78 - (($fv - $lo) / ($hi - $lo)) * 64',
+    '                if ($fy -lt 6) { $fy = 6 }',
+    '                if ($fy -gt 82) { $fy = 82 }',
+    '                [void]$pts.Add((New-Object System.Windows.Point(($fx), ($fy))))',
+    '              }',
+    '              if ($n -ge 1) {',
+    '                $area = New-Object System.Windows.Media.PointCollection',
+    '                [void]$area.Add((New-Object System.Windows.Point(4, 82)))',
+    '                foreach ($pp2 in $pts) { [void]$area.Add($pp2) }',
+    '                [void]$area.Add((New-Object System.Windows.Point(496, 82)))',
+    '                $fill = New-Object System.Windows.Shapes.Polygon',
+    '                $fill.Points = $area',
+    "                $fill.Fill = New-Brush '#6ff7ff' 0.16",
+    "                $fill.Stroke = New-Brush '#6ff7ff' 0.05",
+    '                [void]$cv.Children.Add($fill)',
+    '                $curve = New-Object System.Windows.Shapes.Polyline',
+    '                $curve.Points = $pts',
+    "                $curve.Stroke = New-Brush '#6ff7ff' 1",
+    '                $curve.StrokeThickness = 2',
+    '                $curve.StrokeLineJoin = [System.Windows.Media.PenLineJoin]::Round',
+    '                [void]$cv.Children.Add($curve)',
+    '              }',
+    '              try { $cv.Visibility = [System.Windows.Visibility]::Visible } catch {}',
+    '            }',
+  ].join('\n'),
+  'fps curve v2',
+)
+
+// ── 11.98 调试用：设置 AIHUB_PERF_AUTO=1 时启动后自动打开性能监控窗口 ─────
+const PERF_HOOK = [
+  '  Update-PetInfo $st',
+  '  Reset-MutterTimer $st',
+  '  try {',
+  "    if ($env:AIHUB_PERF_AUTO -eq '1') {",
+  '      $perfTimer = New-Object System.Windows.Threading.DispatcherTimer',
+  '      $perfTimer.Interval = [TimeSpan]::FromSeconds(3)',
+  '      $perfTimer.Tag = $st',
+  '      $perfTimer.add_Tick({ param($t1, $t2) try { $t1.Stop(); Open-Performance $t1.Tag } catch { Add-Content -LiteralPath ($env:TEMP + \'\\aihub-perf-error.log\') -Value ($_.Exception.Message + " | " + $_.ScriptStackTrace) -Encoding UTF8 } })',
+  '      $perfTimer.Start()',
+  '      $st.PerfAutoTimer = $perfTimer',
+  '    }',
+  '  } catch {}',
+  '  return $st',
+].join('\n')
+replaceOnce(
+  '  Update-PetInfo $st\n  Reset-MutterTimer $st\n  return $st',
+  PERF_HOOK,
+  'perf auto open hook',
+)
+
+// ── 11.99 帧率数值行不再拼接火花字符（火花是拼在同一个 TextBlock 里的第二行）──
+replaceOnce(
+  "$ui.fpsText.Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' + [char]10 + [string]$ui.spark }",
+  "$ui.fpsText.Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' }",
+  'fps text without spark',
+)
+
 // ── 12. 注释行与残留的 DSH 会话函数 ─────────────────────────────────────────
 replaceOnce(
   '# v0.4.0: 统一透明桌面显示 + 常驻信息框（名字/余额/峰谷/今日消耗）+ 桌面菜单（大小/文本框/形态/记账/音效）',

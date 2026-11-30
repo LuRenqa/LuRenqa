@@ -158,6 +158,7 @@ $script:Str = @{
   uiBgNone     = @{ 'zh-CN' = '无'; 'zh-TW' = '無'; en = 'None' }
   cardBg       = @{ 'zh-CN' = '背景'; 'zh-TW' = '背景'; en = 'BG' }
   setAsBg      = @{ 'zh-CN' = '设为背景'; 'zh-TW' = '設為背景'; en = 'Set as BG' }
+  groupBg      = @{ 'zh-CN' = '大合照（普通风格）'; 'zh-TW' = '大合照（普通風格）'; en = 'Group photo (normal)' }
   bgNone       = @{ 'zh-CN' = '无'; 'zh-TW' = '無'; en = 'None' }
   bgAuto       = @{ 'zh-CN' = '专属'; 'zh-TW' = '專屬'; en = 'Own' }
   bgUi         = @{ 'zh-CN' = '跟随界面'; 'zh-TW' = '跟隨介面'; en = 'With UI' }
@@ -689,6 +690,51 @@ function New-PillButton([string]$text, [string]$fg = '#2a2140', [double]$bgA = 0
   return $b
 }
 
+# 液态玻璃面板登记表：背景切换时统一刷新
+$script:GlassPanels = New-Object System.Collections.ArrayList
+
+# 用当前背景的模糊版做玻璃面板底：真的半透明磨砂（不是白色实心）
+function New-GlassBrush([double]$alpha = 0.92) {
+  try {
+    $ui = [string]$script:Settings.uiBackground
+    if (-not $ui -or $ui -eq 'none') { return $null }
+    $path = Wallpaper-File $ui 'ui'
+    if (-not $path) { return $null }
+    $bmp = New-Object System.Windows.Media.Imaging.BitmapImage
+    $bmp.BeginInit()
+    $bmp.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+    $bmp.UriSource = (New-Object System.Uri($path))
+    $bmp.EndInit()
+    $br = New-Object System.Windows.Media.ImageBrush
+    $br.ImageSource = $bmp
+    $br.Stretch = [System.Windows.Media.Stretch]::UniformToFill
+    $br.Opacity = $alpha
+    return $br
+  } catch { return $null }
+}
+
+# 给一个 Border 穿上液态玻璃（磨砂底 + 高光描边）
+function Use-Glass($border, [double]$alpha = 0.92) {
+  try {
+    $br = New-GlassBrush $alpha
+    if ($br) { $border.Background = $br } else { $border.Background = New-Brush '#ffffff' 0.55 }
+    $border.BorderBrush = New-Brush '#ffffff' 0.95
+    $border.BorderThickness = New-Object System.Windows.Thickness(1)
+    if (-not $script:GlassPanels.Contains($border)) { [void]$script:GlassPanels.Add($border) }
+  } catch {}
+}
+
+# 背景变化时，把所有玻璃面板换成新背景的模糊版
+function Refresh-GlassPanels {
+  try {
+    foreach ($p in $script:GlassPanels) {
+      if ($null -eq $p) { continue }
+      $br = New-GlassBrush 0.92
+      if ($br) { $p.Background = $br }
+    }
+  } catch {}
+}
+
 function Build-Card($w) {
   $border = New-Object System.Windows.Controls.Border
   $border.Width = 320
@@ -697,6 +743,7 @@ function Build-Card($w) {
   $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
   # 液态玻璃：半透明白 + 高光描边 + 柔和投影
   $border.Background = New-Brush '#ffffff' 0.70
+  Use-Glass $border 0.93
   $border.BorderThickness = New-Object System.Windows.Thickness(1)
   $border.BorderBrush = New-Brush '#ffffff' 0.9
   $border.Padding = New-Object System.Windows.Thickness(10)
@@ -818,6 +865,7 @@ function Update-UiBackground {
     $bmp.UriSource = (New-Object System.Uri($path))
     $bmp.EndInit()
     $script:BgImage.Source = $bmp
+    Refresh-GlassPanels
   } catch {}
 }
 
@@ -944,6 +992,8 @@ function Build-SettingsWindow {
   [void]$uiBox.Items.Add((T 'uiBgNone'))
   $uiCodes = @('none')
   foreach ($w in $script:Widgets) { [void]$uiBox.Items.Add($w.name); $uiCodes += $w.id }
+  [void]$uiBox.Items.Add((T 'groupBg'))
+  $uiCodes += 'group'
   $uiIdx = 0
   $curUi = [string]$script:Settings.uiBackground
   for ($qi = 0; $qi -lt $uiCodes.Count; $qi++) { if ($uiCodes[$qi] -eq $curUi) { $uiIdx = $qi; break } }
@@ -1013,6 +1063,7 @@ function Build-SettingsWindow {
   $headPanel = New-Object System.Windows.Controls.Border
   $headPanel.CornerRadius = New-Object System.Windows.CornerRadius(18)
   $headPanel.Background = New-Brush '#ffffff' 0.84
+  Use-Glass $headPanel 0.9
   $headPanel.BorderThickness = New-Object System.Windows.Thickness(1)
   $headPanel.BorderBrush = New-Brush '#ffffff' 0.9
   $headPanel.Padding = New-Object System.Windows.Thickness(6, 10, 6, 10)
@@ -1042,6 +1093,7 @@ function Build-SettingsWindow {
   $footPanel = New-Object System.Windows.Controls.Border
   $footPanel.CornerRadius = New-Object System.Windows.CornerRadius(16)
   $footPanel.Background = New-Brush '#ffffff' 0.86
+  Use-Glass $footPanel 0.92
   $footPanel.BorderThickness = New-Object System.Windows.Thickness(1)
   $footPanel.BorderBrush = New-Brush '#ffffff' 0.9
   $footPanel.Padding = New-Object System.Windows.Thickness(12, 8, 12, 10)
