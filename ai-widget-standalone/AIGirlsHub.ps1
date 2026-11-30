@@ -158,6 +158,7 @@ $script:Str = @{
   uiBgNone     = @{ 'zh-CN' = '无'; 'zh-TW' = '無'; en = 'None' }
   cardBg       = @{ 'zh-CN' = '背景'; 'zh-TW' = '背景'; en = 'BG' }
   setAsBg      = @{ 'zh-CN' = '设为背景'; 'zh-TW' = '設為背景'; en = 'Set as BG' }
+  soundPick    = @{ 'zh-CN' = '音效片段'; 'zh-TW' = '音效片段'; en = 'Sound clip' }
   groupBg      = @{ 'zh-CN' = '大合照（普通风格）'; 'zh-TW' = '大合照（普通風格）'; en = 'Group photo (normal)' }
   bgNone       = @{ 'zh-CN' = '无'; 'zh-TW' = '無'; en = 'None' }
   bgAuto       = @{ 'zh-CN' = '专属'; 'zh-TW' = '專屬'; en = 'Own' }
@@ -252,7 +253,7 @@ function Default-Settings() {
     enabled = $enabled
     autoStartPet = $true
     lang = (Detect-DefaultLang)
-    uiBackground = 'mimo'
+    uiBackground = 'none'
     bg = (New-BgMap 'auto')
   }
 }
@@ -275,6 +276,8 @@ function Load-Settings() {
       $script:Lang = [string]$s.lang
     }
     if ($s.uiBackground) { $def.uiBackground = [string]$s.uiBackground }
+    # v2：默认改用亚克力实时模糊，老配置一次性迁到“无”
+    try { if ([int]$s.version -lt 2) { $def.uiBackground = 'none' } } catch {}
     if ($s.bg) {
       foreach ($w in $script:Widgets) {
         try {
@@ -299,7 +302,7 @@ function Save-Settings() {
     if (@('none', 'auto', 'ui') -notcontains $v) { $v = 'auto' }
     $bg[$w.id] = $v
   }
-  $obj = [pscustomobject]@{ version = 1; apiKey = [string]$script:Settings.apiKey; enabled = $enabled; autoStartPet = [bool]$script:Settings.autoStartPet; lang = [string]$script:Lang; uiBackground = [string]$script:Settings.uiBackground; bg = $bg }
+  $obj = [pscustomobject]@{ version = 2; apiKey = [string]$script:Settings.apiKey; enabled = $enabled; autoStartPet = [bool]$script:Settings.autoStartPet; lang = [string]$script:Lang; uiBackground = [string]$script:Settings.uiBackground; bg = $bg }
   Write-Json $script:SettingsFile $obj | Out-Null
 }
 
@@ -675,6 +678,71 @@ function Update-BalanceText {
 }
 
 # 圆角药丸按钮（插件版那种）：玻璃质感、圆角、悬停变亮
+# ── 真·实时模糊（DWM 亚克力）：窗口客户区透明，系统把背后的桌面/窗口实时模糊 ──
+if (-not ('AiGirlsAcrylic' -as [type])) {
+  Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+public class AiGirlsAcrylic
+{
+    [StructLayout(LayoutKind.Sequential)]
+    public struct AccentPolicy
+    {
+        public int AccentState;
+        public int AccentFlags;
+        public int GradientColor;
+        public int AnimationId;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct WindowCompositionAttributeData
+    {
+        public int Attribute;
+        public IntPtr Data;
+        public int SizeOfData;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern int SetWindowCompositionAttribute(IntPtr hwnd, ref WindowCompositionAttributeData data);
+
+    public static bool SetAccent(IntPtr hwnd, int state, int gradientColor)
+    {
+        var policy = new AccentPolicy();
+        policy.AccentState = state;
+        policy.AccentFlags = 2;
+        policy.GradientColor = gradientColor;
+        int size = Marshal.SizeOf(policy);
+        IntPtr ptr = Marshal.AllocHGlobal(size);
+        try
+        {
+            Marshal.StructureToPtr(policy, ptr, false);
+            var data = new WindowCompositionAttributeData();
+            data.Attribute = 19; // WCA_ACCENT_POLICY
+            data.Data = ptr;
+            data.SizeOfData = size;
+            return SetWindowCompositionAttribute(hwnd, ref data) != 0;
+        }
+        finally { Marshal.FreeHGlobal(ptr); }
+    }
+}
+'@
+}
+
+# 开启/关闭窗口背后的实时模糊（gradientColor = 0xAABBGGRR）
+function Set-WindowBlur([IntPtr]$hwnd, [bool]$on) {
+  try {
+    if ($hwnd -eq [IntPtr]::Zero) { return }
+    if ($on) {
+      # 3 = ACCENT_ENABLE_BLURBEHIND, 4 = ACRYLICBLURBEHIND（Win10 1803+ / Win11 均可）
+      $ok = [AiGirlsAcrylic]::SetAccent($hwnd, 4, [int]0x66FFFFFF)
+      if (-not $ok) { [void][AiGirlsAcrylic]::SetAccent($hwnd, 3, [int]0x66FFFFFF) }
+    } else {
+      [void][AiGirlsAcrylic]::SetAccent($hwnd, 0, 0)
+    }
+  } catch {}
+}
+
 function New-PillButton([string]$text, [string]$fg = '#2a2140', [double]$bgA = 0.74) {
   $b = New-Object System.Windows.Controls.Button
   $b.Content = $text
@@ -715,6 +783,19 @@ function New-GlassBrush([double]$alpha = 0.92) {
 
 # 给一个 Border 穿上液态玻璃（磨砂底 + 高光描边）
 function Use-Glass($border, [double]$alpha = 0.92) {
+  # 亚克力模式（无壁纸）用半透明白，壁纸模式用「模糊壁纸」刷子
+  try {
+    $ui = [string]$script:Settings.uiBackground
+    if (-not $ui -or $ui -eq 'none') {
+      $border.Background = New-Brush '#ffffff' 0.56
+      $border.BorderBrush = New-Brush '#ffffff' 0.72
+      $border.BorderThickness = New-Object System.Windows.Thickness(1)
+      if (-not $script:GlassPanels.Contains($border)) { [void]$script:GlassPanels.Add($border) }
+      $border.Tag = 'acrylic'
+      return
+    }
+  } catch {}
+  $border.Tag = 'wall'
   try {
     $br = New-GlassBrush $alpha
     if ($br) { $border.Background = $br } else { $border.Background = New-Brush '#ffffff' 0.55 }
@@ -729,6 +810,11 @@ function Refresh-GlassPanels {
   try {
     foreach ($p in $script:GlassPanels) {
       if ($null -eq $p) { continue }
+      $ui2 = [string]$script:Settings.uiBackground
+      if (-not $ui2 -or $ui2 -eq 'none') {
+        $p.Background = New-Brush '#ffffff' 0.56
+        continue
+      }
       $br = New-GlassBrush 0.92
       if ($br) { $p.Background = $br }
     }
@@ -858,7 +944,12 @@ function Update-UiBackground {
     $ui = [string]$script:Settings.uiBackground
     $path = ''
     if ($ui -and $ui -ne 'none') { $path = Wallpaper-File $ui 'raw' }
-    if (-not $path) { $script:BgImage.Source = $null; return }
+    if (-not $path) {
+      $script:BgImage.Source = $null
+      if ($script:WinHwnd) { Set-WindowBlur $script:WinHwnd $true }
+      return
+    }
+    if ($script:WinHwnd) { Set-WindowBlur $script:WinHwnd $false }
     $bmp = New-Object System.Windows.Media.Imaging.BitmapImage
     $bmp.BeginInit()
     $bmp.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
@@ -875,7 +966,10 @@ function Build-SettingsWindow {
   $win.Width = 840
   $win.Height = 920
   $win.WindowStartupLocation = [System.Windows.WindowStartupLocation]::CenterScreen
-  $win.Background = New-Brush '#f4f6fb' 1
+  $win.WindowStyle = [System.Windows.WindowStyle]::None
+  $win.ResizeMode = [System.Windows.ResizeMode]::NoResize
+  $win.Background = [System.Windows.Media.Brushes]::Transparent
+  $win.AllowsTransparency = $false
   $win.ShowInTaskbar = $true
 
   $rootGrid = New-Object System.Windows.Controls.Grid
@@ -1126,17 +1220,68 @@ function Build-SettingsWindow {
   [System.Windows.Controls.Grid]::SetRow($footPanel, 2)
   [void]$rootGrid.Children.Add($footPanel)
 
-  # 液态玻璃：壁纸背景层 + 白色薄雾 + 玻璃卡片
+  # 液态玻璃：亚克力实时模糊（默认）或壁纸背景层 + 玻璃卡片
   $hostGrid = New-Object System.Windows.Controls.Grid
   $bgImage = New-Object System.Windows.Controls.Image
   $bgImage.Stretch = [System.Windows.Media.Stretch]::UniformToFill
   [void]$hostGrid.Children.Add($bgImage)
-  $veil = New-Object System.Windows.Controls.Border
-  $veil.Background = New-Brush '#f7f9fd' 0.10
-  [void]$hostGrid.Children.Add($veil)
   [void]$hostGrid.Children.Add($rootGrid)
   $script:BgImage = $bgImage
-  $win.Content = $hostGrid
+
+  # 自绘标题栏（无边框窗口要自己提供拖动/最小化/关闭）
+  $titleBar = New-Object System.Windows.Controls.Grid
+  $titleBar.Height = 38
+  $titleBar.Background = New-Brush '#ffffff' 0.34
+  $tbTitle = New-Text ('AI娘集中营 · 独立版') 12 '#2a2140' $true
+  $tbTitle.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+  $tbTitle.Margin = New-Object System.Windows.Thickness(14, 0, 0, 0)
+  [void]$titleBar.Children.Add($tbTitle)
+  $tbBtns = New-Object System.Windows.Controls.StackPanel
+  $tbBtns.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+  $tbBtns.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
+  $tbBtns.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+  $tbBtns.Margin = New-Object System.Windows.Thickness(0, 0, 8, 0)
+  $btnMin = New-PillButton '－' '#2a2140' 0.55
+  $btnMin.Width = 44; $btnMin.Height = 26; $btnMin.FontSize = 13
+  $btnMin.Padding = New-Object System.Windows.Thickness(0)
+  $btnMin.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0)
+  $btnMin.add_Click({ param($s, $e) try { $s.Tag.WindowState = [System.Windows.WindowState]::Minimized; $e.Handled = $true } catch {} })
+  $btnMin.Tag = $win
+  $btnClose = New-PillButton '✕' '#2a2140' 0.55
+  $btnClose.Width = 44; $btnClose.Height = 26; $btnClose.FontSize = 12
+  $btnClose.Padding = New-Object System.Windows.Thickness(0)
+  $btnClose.add_Click({ param($s, $e) try { $s.Tag.Hide(); $e.Handled = $true } catch {} })
+  $btnClose.Tag = $win
+  [void]$tbBtns.Children.Add($btnMin)
+  [void]$tbBtns.Children.Add($btnClose)
+  [void]$titleBar.Children.Add($tbBtns)
+  $titleBar.Cursor = [System.Windows.Input.Cursors]::SizeAll
+  $titleBar.add_MouseLeftButtonDown({ param($s, $e) try { $s.Tag.DragMove(); $e.Handled = $true } catch {} })
+  $titleBar.Tag = $win
+
+  $outer = New-Object System.Windows.Controls.Grid
+  $r0x = New-Object System.Windows.Controls.RowDefinition
+  $r0x.Height = [System.Windows.GridLength]::Auto
+  $r1x = New-Object System.Windows.Controls.RowDefinition
+  $r1x.Height = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star)
+  [void]$outer.RowDefinitions.Add($r0x)
+  [void]$outer.RowDefinitions.Add($r1x)
+  [System.Windows.Controls.Grid]::SetRow($titleBar, 0)
+  [void]$outer.Children.Add($titleBar)
+  [System.Windows.Controls.Grid]::SetRow($hostGrid, 1)
+  [void]$outer.Children.Add($hostGrid)
+  $win.Content = $outer
+
+  # 窗口句柄就绪后开启亚克力（无壁纸时）
+  $win.Add_SourceInitialized({
+    param($s, $e)
+    try {
+      $helper = New-Object System.Windows.Interop.WindowInteropHelper($s)
+      $script:WinHwnd = $helper.Handle
+      $ui3 = [string]$script:Settings.uiBackground
+      if (-not $ui3 -or $ui3 -eq 'none') { Set-WindowBlur $script:WinHwnd $true }
+    } catch {}
+  })
   Update-UiBackground
   $win.Add_Closing({
     param($sender, $e)

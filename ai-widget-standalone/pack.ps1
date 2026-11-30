@@ -42,7 +42,13 @@ foreach ($id in $widgets) {
   if ($altFirst.ContainsKey($id)) { $first = $altFirst[$id] }
   Copy-IfExists (Join-Path $srcDir $first) (Join-Path $dstDir $first) | Out-Null
   Copy-IfExists (Join-Path $srcDir ($id + '2.png')) (Join-Path $dstDir ($id + '2.png')) | Out-Null
-  Copy-IfExists (Join-Path $srcDir 'D1.mp3') (Join-Path $dstDir 'D1.mp3') | Out-Null
+  # 音效片段：D1/D2/Ya1/Ya2 以及其它 wav，全部带上（音效设置里可切换）
+  if (-not (Test-Path -LiteralPath $dstDir)) { New-Item -ItemType Directory -Path $dstDir -Force | Out-Null }
+  foreach ($sndPat in @('*.mp3', '*.wav')) {
+    Get-ChildItem -LiteralPath $srcDir -Filter $sndPat -File -ErrorAction SilentlyContinue | ForEach-Object {
+      Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $dstDir $_.Name) -Force
+    }
+  }
 }
 
 # 3) 电竞立绘 + 卡片头像

@@ -39,6 +39,7 @@ $script:Strings = @{
   wait        = @{ 'zh-CN' = '等待时间 ';    'zh-TW' = '等待時間 ';      en = 'Wait ' }
   form1       = @{ 'zh-CN' = '状态1';        'zh-TW' = '狀態1';          en = 'Form 1' }
   form2       = @{ 'zh-CN' = '状态2';        'zh-TW' = '狀態2';          en = 'Form 2' }
+  soundPick   = @{ 'zh-CN' = '音效片段';     'zh-TW' = '音效片段';       en = 'Sound clip' }
 }
 function T([string]$key) {
   try {
@@ -183,6 +184,11 @@ function Format-Money($value, [string]$currency) {
 }
 
 function Play-Sound($st, [string]$path, [double]$volOverride = -1) {
+  try {
+    $pick = ""
+    if ($st -and $st.Prefs) { $pick = [string]$st.Prefs.soundPick }
+    if ($pick -and (Test-Path -LiteralPath $pick)) { $path = $pick }
+  } catch {}
   try {
     if (-not $st.Prefs.soundOn) {
       try { Add-Content -LiteralPath ($PosFile + '.snd.log') -Value ((Get-Date -Format 'HH:mm:ss') + ' skip soundOn=false ' + (Split-Path -Leaf $path)) -Encoding UTF8 } catch {}
@@ -882,7 +888,6 @@ function Open-Performance($st) {
             } catch {}
           }
         } catch {}
-        $ui.gameFps = 0
         $fpsNow = [int]$script:PerfFrames
         $script:PerfFrames = 0
         $plotFps = if ($ui.gameFps -gt 0) { [int]$ui.gameFps } else { [math]::Min($fpsNow, 60) }
@@ -903,9 +908,10 @@ function Open-Performance($st) {
             if ($cv) {
               $fmn = 1000.0; $fmx = 0.0
               foreach ($vv in $fhist) { $x2 = [double]$vv; if ($x2 -lt $fmn) { $fmn = $x2 }; if ($x2 -gt $fmx) { $fmx = $x2 } }
-              $lo = [math]::Floor($fmn) - 2
-              $hi = [math]::Ceiling($fmx) + 2
-              if (($hi - $lo) -lt 12) { $lo = [math]::Max(0, $lo - 6); $hi = $lo + 18 }
+              $lo = [math]::Floor($fmn) - 1
+              $hi = [math]::Ceiling($fmx) + 1
+              if (($hi - $lo) -lt 2) { $hi = $lo + 2 }
+              if (($hi - $lo) -lt 4) { $hi = $lo + 4 }
               $cv.Children.Clear()
               $n = $fhist.Count
               $pts = New-Object System.Windows.Media.PointCollection
@@ -1798,6 +1804,42 @@ function Open-SoundMenu($st) {
       [void]$presetRow.Children.Add($pb)
     }
     [void]$stack.Children.Add($presetRow)
+
+    # 音效片段：列出该 AI娘 assets 里的所有 mp3 / wav，点一下试听并保存
+    $sndLabel = New-Object System.Windows.Controls.TextBlock
+    $sndLabel.Text = (T 'soundPick')
+    $sndLabel.FontSize = 12
+    $sndLabel.Foreground = New-Brush '#4b4660' 1
+    $sndLabel.Margin = New-Object System.Windows.Thickness(0, 12, 0, 4)
+    [void]$stack.Children.Add($sndLabel)
+    $sndRow = New-Object System.Windows.Controls.WrapPanel
+    $sndDir = ""
+    try { $sndDir = [System.IO.Path]::GetDirectoryName([string]$st.Cfg.sound1) } catch {}
+    $sndFiles = @()
+    if ($sndDir -and (Test-Path -LiteralPath $sndDir)) {
+      $sndFiles = @(Get-ChildItem -LiteralPath $sndDir -File | Where-Object { $_.Extension -match "^\.(mp3|wav)$" } | Sort-Object Name)
+    }
+    $curPick = [string]$st.Prefs.soundPick
+    foreach ($sf in $sndFiles) {
+      $label = [System.IO.Path]::GetFileNameWithoutExtension($sf.Name)
+      $pb2 = New-RoundButton $label "#eef0f7" "#2a2140" 24 8
+      $pb2.Width = 74
+      $pb2.Margin = New-Object System.Windows.Thickness(0, 0, 6, 6)
+      $pb2.Tag = @{ st = $st; path = $sf.FullName }
+      if ($curPick -eq $sf.FullName) { $pb2.Background = New-Brush "#dfe8ff" 1 }
+      $pb2.add_MouseLeftButtonUp({
+        param($sender, $e)
+        try {
+          $tg2 = $sender.Tag
+          $tg2.st.Prefs.soundPick = [string]$tg2.path
+          Save-Prefs
+          Play-Sound $tg2.st ([string]$tg2.path)
+          $e.Handled = $true
+        } catch {}
+      })
+      [void]$sndRow.Children.Add($pb2)
+    }
+    [void]$stack.Children.Add($sndRow)
 
     $btnTest = New-RoundButton '试听按压音效' '#eef0f7' '#2a2140' 28 10
     $btnTest.Tag = $st

@@ -202,6 +202,7 @@ const I18N_SNIPPET = [
   "  wait        = @{ 'zh-CN' = '等待时间 ';    'zh-TW' = '等待時間 ';      en = 'Wait ' }",
   "  form1       = @{ 'zh-CN' = '状态1';        'zh-TW' = '狀態1';          en = 'Form 1' }",
   "  form2       = @{ 'zh-CN' = '状态2';        'zh-TW' = '狀態2';          en = 'Form 2' }",
+  "  soundPick   = @{ 'zh-CN' = '音效片段';     'zh-TW' = '音效片段';       en = 'Sound clip' }",
   '}',
   'function T([string]$key) {',
   '  try {',
@@ -445,6 +446,82 @@ replaceOnce(
   "$ui.fpsText.Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' + [char]10 + [string]$ui.spark }",
   "$ui.fpsText.Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' }",
   'fps text without spark',
+)
+
+// ── 11.991 帧率曲线自动缩放（原来固定 12 帧跨度，60 帧附近几乎是一条直线）──
+replaceOnce(
+  "              $lo = [math]::Floor($fmn) - 2\n" +
+  "              $hi = [math]::Ceiling($fmx) + 2\n" +
+  "              if (($hi - $lo) -lt 12) { $lo = [math]::Max(0, $lo - 6); $hi = $lo + 18 }",
+  "              $lo = [math]::Floor($fmn) - 1\n" +
+  "              $hi = [math]::Ceiling($fmx) + 1\n" +
+  "              if (($hi - $lo) -lt 2) { $hi = $lo + 2 }\n" +
+  "              if (($hi - $lo) -lt 4) { $hi = $lo + 4 }",
+  'fps autoscale',
+)
+
+// 读到的游戏帧率不要再被清零
+replaceOnce(
+  '        $ui.gameFps = 0\n        $fpsNow = [int]$script:PerfFrames',
+  '        $fpsNow = [int]$script:PerfFrames',
+  'keep game fps',
+)
+
+// ── 11.992 音效设置里加「音效片段」选择（D1/D2/Ya1/Ya2/其它 wav） ─────────
+replaceOnce(
+  '    [void]$stack.Children.Add($presetRow)',
+  [
+    '    [void]$stack.Children.Add($presetRow)',
+    '',
+    '    # 音效片段：列出该 AI娘 assets 里的所有 mp3 / wav，点一下试听并保存',
+    '    $sndLabel = New-Object System.Windows.Controls.TextBlock',
+    "    $sndLabel.Text = (T 'soundPick')",
+    '    $sndLabel.FontSize = 12',
+    "    $sndLabel.Foreground = New-Brush '#4b4660' 1",
+    '    $sndLabel.Margin = New-Object System.Windows.Thickness(0, 12, 0, 4)',
+    '    [void]$stack.Children.Add($sndLabel)',
+    '    $sndRow = New-Object System.Windows.Controls.WrapPanel',
+    '    $sndDir = ""',
+    '    try { $sndDir = [System.IO.Path]::GetDirectoryName([string]$st.Cfg.sound1) } catch {}',
+    '    $sndFiles = @()',
+    '    if ($sndDir -and (Test-Path -LiteralPath $sndDir)) {',
+    '      $sndFiles = @(Get-ChildItem -LiteralPath $sndDir -File | Where-Object { $_.Extension -match "^\\.(mp3|wav)$" } | Sort-Object Name)',
+    '    }',
+    '    $curPick = [string]$st.Prefs.soundPick',
+    '    foreach ($sf in $sndFiles) {',
+    '      $label = [System.IO.Path]::GetFileNameWithoutExtension($sf.Name)',
+    '      $pb2 = New-RoundButton $label "#eef0f7" "#2a2140" 24 8',
+    '      $pb2.Width = 74',
+    '      $pb2.Margin = New-Object System.Windows.Thickness(0, 0, 6, 6)',
+    '      $pb2.Tag = @{ st = $st; path = $sf.FullName }',
+    '      if ($curPick -eq $sf.FullName) { $pb2.Background = New-Brush "#dfe8ff" 1 }',
+    '      $pb2.add_MouseLeftButtonUp({',
+    '        param($sender, $e)',
+    '        try {',
+    '          $tg2 = $sender.Tag',
+    '          $tg2.st.Prefs.soundPick = [string]$tg2.path',
+    '          Save-Prefs',
+    '          Play-Sound $tg2.st ([string]$tg2.path)',
+    '          $e.Handled = $true',
+    '        } catch {}',
+    '      })',
+    '      [void]$sndRow.Children.Add($pb2)',
+    '    }',
+    '    [void]$stack.Children.Add($sndRow)',
+  ].join('\n'),
+  'sound picker',
+)
+
+// Play-Sound：优先用用户选的片段
+replaceOnce(
+  'function Play-Sound($st, [string]$path, [double]$volOverride = -1) {',
+  'function Play-Sound($st, [string]$path, [double]$volOverride = -1) {\n' +
+  '  try {\n' +
+  '    $pick = ""\n' +
+  '    if ($st -and $st.Prefs) { $pick = [string]$st.Prefs.soundPick }\n' +
+  '    if ($pick -and (Test-Path -LiteralPath $pick)) { $path = $pick }\n' +
+  '  } catch {}',
+  'play-sound pick',
 )
 
 // ── 12. 注释行与残留的 DSH 会话函数 ─────────────────────────────────────────
