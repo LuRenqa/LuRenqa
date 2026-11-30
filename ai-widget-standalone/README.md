@@ -145,12 +145,36 @@ powershell -ExecutionPolicy Bypass -File .\pack.ps1
 桌宠脚本是**生成物**，不要手改：
 
 - 源文件：`../dsh-ai-widget-hub/assets/desktop-pet.ps1`（DSH 版）
-- 生成：`node build.mjs`（19 个补丁点，见脚本内注释）
+- 生成：`node build.mjs`（补丁点见脚本内注释）
 - 校验：`node build.mjs --check`（CI/提交前用）
 
 补丁点覆盖：删「本次消耗 / 今日消耗」两行、删「记账」「切换专属背景」菜单项与记账窗口、
 删 DSH 的 authUrl 会话预取、资源根回退（仓库里开发时借用 `../dsh-ai-widget-hub/assets`）、
 单实例互斥量改名（独立版与 DSH 版桌宠可以同时运行）。
+
+### 性能监控窗：改 `templates/perf-window.ps1`
+
+性能监控窗（`function Load-HardwareInfo` → `Update-PerfCards` 一整段）**不在 build.mjs 的补丁链里**：
+
+- 唯一真源：`templates/perf-window.ps1`
+- `build.mjs` 只做一件事：把 DSH 版那一段整段切掉、把模板注入回去
+- 所以改监控窗的布局/曲线/三态（normal / mini / max），只动这一个文件，不用碰补丁锚点
+
+三态由 `Perf-Set-Mode` 统一管理（按钮是 toggle）：小窗 430×264 只留帧率+曲线+一行
+CPU/GPU/内存参数；最大化按工作区铺开，CPU/GPU 卡片左边占用曲线、右边温度曲线。
+`Perf-Tick` 每秒采样一次，隐藏的曲线直接跳过重画；WMI 与 LHM 初始化都在后台 runspace，
+窗口 200ms 内出来，数据随后补上。
+
+验收钩子（都靠环境变量，正常启动不生效）：
+
+| 变量 | 作用 |
+|---|---|
+| `AIHUB_PERF_AUTO=1` | 启动 3 秒后自动打开性能监控窗 |
+| `AIHUB_PERF_MODES=max,mini,normal` | 按顺序自动切模式（`close`/`open` 可测关闭重开） |
+| `AIHUB_PERF_MODES_MS=4000` | 上面每步的间隔（默认 2500ms） |
+| `AIHUB_PERF_DEBUG_COLORS=1` | 记录几何尺寸到 `%TEMP%\aihub-perf.log` |
+
+日志：`%TEMP%\aihub-perf.log`（开机 → 显示耗时、模式切换、LHM 就绪、fps 提权路径）。
 
 ## 已知限制
 
