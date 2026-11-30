@@ -602,6 +602,29 @@ function New-PerfChartFor($parent) {
       gpuLoadCurrent = @(); gpuVolt = @(); gpuPower = @(); netText = $netText; netRx = $netRxChart; netTx = $netTxChart; netLastRx = -1; netLastTx = -1; netLastTick = [DateTime]::Now; powText = $powText; powChart = $powChart; powPeak = 0; memChart = $memChart; gameFps = 0; memTotalMB = 0; memFreq = ''
 }
 
+# 性能监控：小窗模式（只留帧率卡片）
+function Perf-Mini-Mode {
+  try {
+    if (-not $script:PerfWin) { return }
+    $script:PerfWin.WindowState = [System.Windows.WindowState]::Normal
+    $script:PerfWin.Width = 460
+    $script:PerfWin.Height = 250
+    foreach ($c in $script:PerfCards.Children) {
+      if ($script:PerfFpsCard -and ($c -ne $script:PerfFpsCard.border)) { $c.Visibility = [System.Windows.Visibility]::Collapsed }
+    }
+    if ($script:PerfFpsCard) { $script:PerfFpsCard.border.Visibility = [System.Windows.Visibility]::Visible }
+  } catch {}
+}
+
+# 性能监控：最大化（还原全部卡片）
+function Perf-Max-Mode {
+  try {
+    if (-not $script:PerfWin) { return }
+    foreach ($c in $script:PerfCards.Children) { $c.Visibility = [System.Windows.Visibility]::Visible }
+    $script:PerfWin.WindowState = [System.Windows.WindowState]::Maximized
+  } catch {}
+}
+
 function Open-Performance($st) {
   try {
     $win = New-Object System.Windows.Window
@@ -670,6 +693,16 @@ function Open-Performance($st) {
       param($sender, $e)
       try { $sender.Tag.win.WindowState = [System.Windows.WindowState]::Minimized; $e.Handled = $true } catch {}
     })
+    $btnMiniMode = New-RoundButton (T 'miniMode') '#1b2456' '#e6f7ff' 26 10
+    $btnMiniMode.Width = 56; $btnMiniMode.Height = 28
+    $btnMiniMode.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0)
+    $btnMiniMode.add_MouseLeftButtonUp({ param($sender, $e) try { Perf-Mini-Mode; $e.Handled = $true } catch {} })
+    [void]$btnStack.Children.Add($btnMiniMode)
+    $btnMaxMode = New-RoundButton (T 'maxMode') '#1b2456' '#e6f7ff' 26 10
+    $btnMaxMode.Width = 62; $btnMaxMode.Height = 28
+    $btnMaxMode.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0)
+    $btnMaxMode.add_MouseLeftButtonUp({ param($sender, $e) try { Perf-Max-Mode; $e.Handled = $true } catch {} })
+    [void]$btnStack.Children.Add($btnMaxMode)
     [void]$btnStack.Children.Add($minBtn)
     [void]$btnStack.Children.Add($closeBtn)
     [void]$titleGrid.Children.Add($btnStack)
@@ -785,6 +818,9 @@ function Open-Performance($st) {
 
     $st.PerfFpsCanvas = $fpsCanvas
     $st.PerfFpsPoly = $fpsPoly
+    $script:PerfCards = $cards
+    $script:PerfFpsCard = $fpsCard
+    $script:PerfWin = $win
     $st.PerfFpsHist = New-Object System.Collections.ArrayList
     [void]$cards.Children.Add($fpsCard.border)
 
@@ -815,37 +851,6 @@ function Open-Performance($st) {
     $footer = New-Object System.Windows.Controls.StackPanel
     [System.Windows.Controls.Grid]::SetRow($footer, 2)
     [void]$root.Children.Add($footer)
-    $btnMiniMode = New-RoundButton (T 'miniMode') '#eef0f7' '#2a2140' 34 13
-    $btnMiniMode.Margin = New-Object System.Windows.Thickness(0, 6, 0, 4)
-    $btnMiniMode.Tag = @{ win = $win; cards = $cards; fps = $fpsCard }
-    $btnMiniMode.add_MouseLeftButtonUp({
-      param($sender, $e)
-      try {
-        $tg = $sender.Tag
-        $tg.win.WindowState = [System.Windows.WindowState]::Normal
-        $tg.win.Width = 460
-        $tg.win.Height = 260
-        foreach ($c in $tg.cards.Children) {
-          if ($c -ne $tg.fps.border) { $c.Visibility = [System.Windows.Visibility]::Collapsed }
-        }
-        $tg.fps.border.Visibility = [System.Windows.Visibility]::Visible
-        $e.Handled = $true
-      } catch {}
-    })
-    [void]$footer.Children.Add($btnMiniMode)
-    $btnMaxMode = New-RoundButton (T 'maxMode') '#eef0f7' '#2a2140' 34 13
-    $btnMaxMode.Margin = New-Object System.Windows.Thickness(0, 0, 0, 4)
-    $btnMaxMode.Tag = @{ win = $win; cards = $cards }
-    $btnMaxMode.add_MouseLeftButtonUp({
-      param($sender, $e)
-      try {
-        $tg = $sender.Tag
-        foreach ($c in $tg.cards.Children) { $c.Visibility = [System.Windows.Visibility]::Visible }
-        $tg.win.WindowState = [System.Windows.WindowState]::Maximized
-        $e.Handled = $true
-      } catch {}
-    })
-    [void]$footer.Children.Add($btnMaxMode)
     $refresh = New-RoundButton (T 'refresh') '#1b2456' '#e6f7ff' 34 13
     $refresh.Margin = New-Object System.Windows.Thickness(0, 6, 0, 4)
     [void]$footer.Children.Add($refresh)

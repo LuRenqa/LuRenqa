@@ -631,7 +631,65 @@ replaceOnce(
   'fps points update',
 )
 
-// ── 11.997 性能监控：1% Low + 小窗/最大化按钮 ───────────────────────────────
+// ── 11.997 小窗/最大化按钮放到标题栏右上角（小窗模式下也看得见）──────────
+replaceOnce(
+  '    [void]$btnStack.Children.Add($minBtn)',
+  [
+    "    $btnMiniMode = New-RoundButton (T 'miniMode') '#1b2456' '#e6f7ff' 26 10",
+    '    $btnMiniMode.Width = 56; $btnMiniMode.Height = 28',
+    '    $btnMiniMode.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0)',
+    "    $btnMiniMode.add_MouseLeftButtonUp({ param($sender, $e) try { Perf-Mini-Mode; $e.Handled = $true } catch {} })",
+    '    [void]$btnStack.Children.Add($btnMiniMode)',
+    "    $btnMaxMode = New-RoundButton (T 'maxMode') '#1b2456' '#e6f7ff' 26 10",
+    '    $btnMaxMode.Width = 62; $btnMaxMode.Height = 28',
+    '    $btnMaxMode.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0)',
+    "    $btnMaxMode.add_MouseLeftButtonUp({ param($sender, $e) try { Perf-Max-Mode; $e.Handled = $true } catch {} })",
+    '    [void]$btnStack.Children.Add($btnMaxMode)',
+    '    [void]$btnStack.Children.Add($minBtn)',
+  ].join('\n'),
+  'perf buttons in title bar',
+)
+
+// 记录卡片栈与帧率卡片，供两个模式按钮使用（按钮处理函数在别的作用域里跑）
+replaceOnce(
+  '    $st.PerfFpsCanvas = $fpsCanvas\n    $st.PerfFpsPoly = $fpsPoly',
+  '    $st.PerfFpsCanvas = $fpsCanvas\n    $st.PerfFpsPoly = $fpsPoly\n    $script:PerfCards = $cards\n    $script:PerfFpsCard = $fpsCard\n    $script:PerfWin = $win',
+  'store perf refs',
+)
+
+// 小窗 / 最大化 的具体实现
+replaceOnce(
+  'function Open-Performance($st) {',
+  [
+    '# 性能监控：小窗模式（只留帧率卡片）',
+    'function Perf-Mini-Mode {',
+    '  try {',
+    '    if (-not $script:PerfWin) { return }',
+    '    $script:PerfWin.WindowState = [System.Windows.WindowState]::Normal',
+    '    $script:PerfWin.Width = 460',
+    '    $script:PerfWin.Height = 250',
+    '    foreach ($c in $script:PerfCards.Children) {',
+    '      if ($script:PerfFpsCard -and ($c -ne $script:PerfFpsCard.border)) { $c.Visibility = [System.Windows.Visibility]::Collapsed }',
+    '    }',
+    '    if ($script:PerfFpsCard) { $script:PerfFpsCard.border.Visibility = [System.Windows.Visibility]::Visible }',
+    '  } catch {}',
+    '}',
+    '',
+    '# 性能监控：最大化（还原全部卡片）',
+    'function Perf-Max-Mode {',
+    '  try {',
+    '    if (-not $script:PerfWin) { return }',
+    '    foreach ($c in $script:PerfCards.Children) { $c.Visibility = [System.Windows.Visibility]::Visible }',
+    '    $script:PerfWin.WindowState = [System.Windows.WindowState]::Maximized',
+    '  } catch {}',
+    '}',
+    '',
+    'function Open-Performance($st) {',
+  ].join('\n'),
+  'perf mode functions',
+)
+
+// ── 11.998 帧率行加 1% Low（最近 300 采样 1% 分位）────────────────────────
 replaceOnce(
   "            $ui.fpsText.Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' }",
   [
@@ -646,45 +704,6 @@ replaceOnce(
     "            $ui.fpsText.Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧 · 1% Low ' + [string]$low1 }",
   ].join('\n'),
   'fps 1% low',
-)
-
-replaceOnce(
-  "    $refresh = New-RoundButton (T 'refresh') '#1b2456' '#e6f7ff' 34 13",
-  [
-    "    $btnMiniMode = New-RoundButton (T 'miniMode') '#eef0f7' '#2a2140' 34 13",
-    '    $btnMiniMode.Margin = New-Object System.Windows.Thickness(0, 6, 0, 4)',
-    '    $btnMiniMode.Tag = @{ win = $win; cards = $cards; fps = $fpsCard }',
-    '    $btnMiniMode.add_MouseLeftButtonUp({',
-    '      param($sender, $e)',
-    '      try {',
-    '        $tg = $sender.Tag',
-    '        $tg.win.WindowState = [System.Windows.WindowState]::Normal',
-    '        $tg.win.Width = 460',
-    '        $tg.win.Height = 260',
-    '        foreach ($c in $tg.cards.Children) {',
-    '          if ($c -ne $tg.fps.border) { $c.Visibility = [System.Windows.Visibility]::Collapsed }',
-    '        }',
-    '        $tg.fps.border.Visibility = [System.Windows.Visibility]::Visible',
-    '        $e.Handled = $true',
-    '      } catch {}',
-    '    })',
-    '    [void]$footer.Children.Add($btnMiniMode)',
-    "    $btnMaxMode = New-RoundButton (T 'maxMode') '#eef0f7' '#2a2140' 34 13",
-    '    $btnMaxMode.Margin = New-Object System.Windows.Thickness(0, 0, 0, 4)',
-    '    $btnMaxMode.Tag = @{ win = $win; cards = $cards }',
-    '    $btnMaxMode.add_MouseLeftButtonUp({',
-    '      param($sender, $e)',
-    '      try {',
-    '        $tg = $sender.Tag',
-    '        foreach ($c in $tg.cards.Children) { $c.Visibility = [System.Windows.Visibility]::Visible }',
-    '        $tg.win.WindowState = [System.Windows.WindowState]::Maximized',
-    '        $e.Handled = $true',
-    '      } catch {}',
-    '    })',
-    '    [void]$footer.Children.Add($btnMaxMode)',
-    "    $refresh = New-RoundButton (T 'refresh') '#1b2456' '#e6f7ff' 34 13",
-  ].join('\n'),
-  'perf mode buttons',
 )
 
 // ── 12. 注释行与残留的 DSH 会话函数 ─────────────────────────────────────────
