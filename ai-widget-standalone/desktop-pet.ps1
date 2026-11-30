@@ -40,6 +40,8 @@ $script:Strings = @{
   form1       = @{ 'zh-CN' = '状态1';        'zh-TW' = '狀態1';          en = 'Form 1' }
   form2       = @{ 'zh-CN' = '状态2';        'zh-TW' = '狀態2';          en = 'Form 2' }
   soundPick   = @{ 'zh-CN' = '音效片段';     'zh-TW' = '音效片段';       en = 'Sound clip' }
+  miniMode    = @{ 'zh-CN' = '小窗';        'zh-TW' = '小窗';           en = 'Mini' }
+  maxMode     = @{ 'zh-CN' = '最大化';      'zh-TW' = '最大化';         en = 'Maximize' }
   minTray     = @{ 'zh-CN' = '╰ 最小化到状态栏'; 'zh-TW' = '╰ 最小化到狀態列'; en = '╰ Minimize to tray' }
 }
 function T([string]$key) {
@@ -813,6 +815,37 @@ function Open-Performance($st) {
     $footer = New-Object System.Windows.Controls.StackPanel
     [System.Windows.Controls.Grid]::SetRow($footer, 2)
     [void]$root.Children.Add($footer)
+    $btnMiniMode = New-RoundButton (T 'miniMode') '#eef0f7' '#2a2140' 34 13
+    $btnMiniMode.Margin = New-Object System.Windows.Thickness(0, 6, 0, 4)
+    $btnMiniMode.Tag = @{ win = $win; cards = $cards; fps = $fpsCard }
+    $btnMiniMode.add_MouseLeftButtonUp({
+      param($sender, $e)
+      try {
+        $tg = $sender.Tag
+        $tg.win.WindowState = [System.Windows.WindowState]::Normal
+        $tg.win.Width = 460
+        $tg.win.Height = 260
+        foreach ($c in $tg.cards.Children) {
+          if ($c -ne $tg.fps.border) { $c.Visibility = [System.Windows.Visibility]::Collapsed }
+        }
+        $tg.fps.border.Visibility = [System.Windows.Visibility]::Visible
+        $e.Handled = $true
+      } catch {}
+    })
+    [void]$footer.Children.Add($btnMiniMode)
+    $btnMaxMode = New-RoundButton (T 'maxMode') '#eef0f7' '#2a2140' 34 13
+    $btnMaxMode.Margin = New-Object System.Windows.Thickness(0, 0, 0, 4)
+    $btnMaxMode.Tag = @{ win = $win; cards = $cards }
+    $btnMaxMode.add_MouseLeftButtonUp({
+      param($sender, $e)
+      try {
+        $tg = $sender.Tag
+        foreach ($c in $tg.cards.Children) { $c.Visibility = [System.Windows.Visibility]::Visible }
+        $tg.win.WindowState = [System.Windows.WindowState]::Maximized
+        $e.Handled = $true
+      } catch {}
+    })
+    [void]$footer.Children.Add($btnMaxMode)
     $refresh = New-RoundButton (T 'refresh') '#1b2456' '#e6f7ff' 34 13
     $refresh.Margin = New-Object System.Windows.Thickness(0, 6, 0, 4)
     [void]$footer.Children.Add($refresh)
@@ -1025,7 +1058,15 @@ function Open-Performance($st) {
           }
             if ($ui.spark.Length -gt 40) { $ui.spark = $ui.spark.Substring($ui.spark.Length - 40) }
             try { $ui.fpsSpark.Text = [string]$ui.spark } catch {}
-            $ui.fpsText.Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧' }
+            if (-not $tag.st.PerfFpsAll) { $tag.st.PerfFpsAll = New-Object System.Collections.ArrayList }
+            [void]$tag.st.PerfFpsAll.Add($plotFps)
+            while ($tag.st.PerfFpsAll.Count -gt 300) { $tag.st.PerfFpsAll.RemoveAt(0) }
+            $sortedAll = @($tag.st.PerfFpsAll | Sort-Object)
+            $li = [int][math]::Floor($sortedAll.Count * 0.01)
+            if ($li -ge $sortedAll.Count) { $li = $sortedAll.Count - 1 }
+            if ($li -lt 0) { $li = 0 }
+            $low1 = if ($sortedAll.Count -gt 0) { [int]$sortedAll[$li] } else { 0 }
+            $ui.fpsText.Text = if ($glNote) { 'OpenGL 软件帧率无法读取' } else { '当前界面：' + [string]$plotFps + ' 帧 · 1% Low ' + [string]$low1 }
           }
         } catch {}
         if ($ui.gameFps -le 0 -and $ui.dispAvgList) {

@@ -743,6 +743,13 @@ function Set-WindowBlur([IntPtr]$hwnd, [bool]$on) {
   } catch {}
 }
 
+# API Key 遮罩：sk-••••••••1234（聚焦时显示原文，失焦自动遮回去）
+function Mask-Key([string]$k) {
+  if ([string]::IsNullOrEmpty($k)) { return '' }
+  if ($k.Length -le 10) { return ('•' * $k.Length) }
+  return $k.Substring(0, 3) + ('•' * 10) + $k.Substring($k.Length - 4)
+}
+
 function New-PillButton([string]$text, [string]$fg = '#2a2140', [double]$bgA = 0.74) {
   $b = New-Object System.Windows.Controls.Button
   $b.Content = $text
@@ -785,7 +792,7 @@ function New-GlassBrush([double]$alpha = 0.92) {
 function Use-Glass($border, [double]$alpha = 0.92) {
   # 只给模块加液态玻璃：半透明白 + 高光描边（背景图保持清晰）
   try {
-    $border.Background = New-Brush '#ffffff' 0.72
+    $border.Background = New-Brush '#ffffff' 0.34
     $border.BorderBrush = New-Brush '#ffffff' 0.95
     $border.BorderThickness = New-Object System.Windows.Thickness(1)
     if (-not $script:GlassPanels.Contains($border)) { [void]$script:GlassPanels.Add($border) }
@@ -798,7 +805,7 @@ function Refresh-GlassPanels {
   try {
     foreach ($p in $script:GlassPanels) {
       if ($null -eq $p) { continue }
-      $p.Background = New-Brush '#ffffff' 0.72
+      $p.Background = New-Brush '#ffffff' 0.34
     }
   } catch {}
 }
@@ -982,6 +989,22 @@ function Build-SettingsWindow {
   $box.VerticalContentAlignment = [System.Windows.VerticalAlignment]::Center
   $box.Text = [string]$script:Settings.apiKey
   $box.ToolTip = (T 'keyTip')
+  if ($script:Settings.apiKey) { $box.Text = (Mask-Key ([string]$script:Settings.apiKey)) }
+  $box.GotFocus += {
+    param($s, $e)
+    try {
+      if ($s.Text -match '•') { $s.Text = [string]$script:Settings.apiKey }
+    } catch {}
+  }
+  $box.LostFocus += {
+    param($s, $e)
+    try {
+      $val = [string]$s.Text
+      if ($val -match '•') { return }
+      if ($val) { $script:Settings.apiKey = $val }
+      $s.Text = (Mask-Key ([string]$script:Settings.apiKey))
+    } catch {}
+  }
   [void]$keyRow.Children.Add($box)
   $btnSaveKey = New-PillButton ''
   $btnSaveKey.Content = (T 'saveTest')
@@ -1133,7 +1156,7 @@ function Build-SettingsWindow {
   # 头部信息放进一块玻璃面板（壁纸直接透出来，面板本身是液态玻璃）
   $headPanel = New-Object System.Windows.Controls.Border
   $headPanel.CornerRadius = New-Object System.Windows.CornerRadius(18)
-  $headPanel.Background = New-Brush '#ffffff' 0.84
+  $headPanel.Background = New-Brush '#ffffff' 0.38
   Use-Glass $headPanel 0.9
   $headPanel.BorderThickness = New-Object System.Windows.Thickness(1)
   $headPanel.BorderBrush = New-Brush '#ffffff' 0.9
@@ -1163,7 +1186,7 @@ function Build-SettingsWindow {
   # 底部
   $footPanel = New-Object System.Windows.Controls.Border
   $footPanel.CornerRadius = New-Object System.Windows.CornerRadius(16)
-  $footPanel.Background = New-Brush '#ffffff' 0.86
+  $footPanel.Background = New-Brush '#ffffff' 0.38
   Use-Glass $footPanel 0.92
   $footPanel.BorderThickness = New-Object System.Windows.Thickness(1)
   $footPanel.BorderBrush = New-Brush '#ffffff' 0.9
