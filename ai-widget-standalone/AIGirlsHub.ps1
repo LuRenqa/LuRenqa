@@ -990,13 +990,13 @@ function Build-SettingsWindow {
   $box.Text = [string]$script:Settings.apiKey
   $box.ToolTip = (T 'keyTip')
   if ($script:Settings.apiKey) { $box.Text = (Mask-Key ([string]$script:Settings.apiKey)) }
-  $box.GotFocus += {
+  $box.add_GotFocus({
     param($s, $e)
     try {
       if ($s.Text -match '•') { $s.Text = [string]$script:Settings.apiKey }
     } catch {}
-  }
-  $box.LostFocus += {
+  })
+  $box.add_LostFocus({
     param($s, $e)
     try {
       $val = [string]$s.Text
@@ -1004,7 +1004,7 @@ function Build-SettingsWindow {
       if ($val) { $script:Settings.apiKey = $val }
       $s.Text = (Mask-Key ([string]$script:Settings.apiKey))
     } catch {}
-  }
+  })
   [void]$keyRow.Children.Add($box)
   $btnSaveKey = New-PillButton ''
   $btnSaveKey.Content = (T 'saveTest')
