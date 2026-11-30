@@ -271,6 +271,7 @@ function Peak-Text($st) {
 function Update-PetInfo($st) {
   try {
     if ($null -eq $st.TxtBalance) { return }
+    Apply-PetBg $st
     $data = Fetch-PetData $st
     $st.Data = $data
     $st.TxtName.Text = [string]$st.Cfg.name
@@ -284,6 +285,28 @@ function Update-PetInfo($st) {
       $st.TxtPeak.Foreground = New-Brush '#e04545' 1
     } else {
       $st.TxtPeak.Foreground = New-Brush '#2fa36b' 1
+    }
+  } catch {}
+}
+
+function Apply-PetBg($st) {
+  try {
+    if ($null -eq $st.InfoBorder) { return }
+    $path = [string]$st.Cfg.bg
+    if ($st.BgApplied -eq $path) { return }
+    $st.BgApplied = $path
+    if ($path -and (Test-Path -LiteralPath $path)) {
+      $bmp = New-Object System.Windows.Media.Imaging.BitmapImage
+      $bmp.BeginInit()
+      $bmp.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+      $bmp.UriSource = (New-Object System.Uri($path))
+      $bmp.EndInit()
+      $br = New-Object System.Windows.Media.ImageBrush
+      $br.ImageSource = $bmp
+      $br.Stretch = [System.Windows.Media.Stretch]::UniformToFill
+      $st.InfoBorder.Background = $br
+    } else {
+      $st.InfoBorder.Background = (New-Brush '#fffdf7' 0.97)
     }
   } catch {}
 }
@@ -750,9 +773,9 @@ function Open-Performance($st) {
     $fpc.Add((New-Object System.Windows.Point(4, 45)))
     $fpc.Add((New-Object System.Windows.Point(496, 45)))
     $fpsPoly.Points = $fpc
-    try { $fpsCanvas.Visibility = [System.Windows.Visibility]::Collapsed } catch {}
+    try { $fpsCanvas.Visibility = [System.Windows.Visibility]::Visible } catch {}
     [void]$fpsCard.stack.Children.Add($fpsCanvas)
-    try { $fpsCanvas.Visibility = [System.Windows.Visibility]::Collapsed } catch {}
+    try { $fpsCanvas.Visibility = [System.Windows.Visibility]::Visible } catch {}
 
     $st.PerfFpsCanvas = $fpsCanvas
     $st.PerfFpsHist = New-Object System.Collections.ArrayList
@@ -877,15 +900,29 @@ function Open-Performance($st) {
             if (($hi - $lo) -lt 2) { $hi = $lo + 2 }
             $tag.st.PerfFpsCanvas.Children.Clear()
             $n = $tag.st.PerfFpsHist.Count
+            $pts = New-Object System.Windows.Media.PointCollection
             for ($fi = 0; $fi -lt $n; $fi++) {
               $fx = 4 + 492 * $fi / [math]::Max(1, ($n - 1))
               $fv = [double]$tag.st.PerfFpsHist[$fi]
-              $fy = 80 - (($fv - $lo) / ($hi - $lo)) * 68
-              $ln = New-Object System.Windows.Shapes.Line
-              $ln.X1 = $fx; $ln.X2 = $fx; $ln.Y1 = 80; $ln.Y2 = $fy
-              $ln.Stroke = New-Brush '#6ff7ff' 1
-              $ln.StrokeThickness = 2
-              [void]$tag.st.PerfFpsCanvas.Children.Add($ln)
+              $fy = 78 - (($fv - $lo) / ($hi - $lo)) * 64
+              [void]$pts.Add((New-Object System.Windows.Point(($fx), ($fy))))
+            }
+            if ($n -gt 0) {
+              $area = New-Object System.Windows.Media.PointCollection
+              [void]$area.Add((New-Object System.Windows.Point(4, 82)))
+              foreach ($pp2 in $pts) { [void]$area.Add($pp2) }
+              [void]$area.Add((New-Object System.Windows.Point(496, 82)))
+              $fill = New-Object System.Windows.Shapes.Polygon
+              $fill.Points = $area
+              $fill.Fill = New-Brush '#6ff7ff' 0.16
+              $fill.Stroke = New-Brush '#6ff7ff' 0.05
+              [void]$tag.st.PerfFpsCanvas.Children.Add($fill)
+              $curve = New-Object System.Windows.Shapes.Polyline
+              $curve.Points = $pts
+              $curve.Stroke = New-Brush '#6ff7ff' 1
+              $curve.StrokeThickness = 2
+              $curve.StrokeLineJoin = [System.Windows.Media.PenLineJoin]::Round
+              [void]$tag.st.PerfFpsCanvas.Children.Add($curve)
             }
           }
         } catch {}

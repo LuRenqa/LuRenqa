@@ -26,6 +26,9 @@ foreach ($f in @('AIGirlsHub.ps1', 'desktop-pet.ps1', 'mutter-lines.txt', '启�
   Copy-IfExists (Join-Path $here $f) (Join-Path $OutDir $f) | Out-Null
 }
 
+# 1.4) 壁纸（设置界面背景 + 桌宠信息卡片背景）
+Copy-Item -LiteralPath (Join-Path $here 'wallpapers') -Destination (Join-Path $OutDir 'wallpapers') -Recurse -Force
+
 # 1.5) 成品图标（安装包 / 桌面快捷方式都用它）
 Copy-IfExists (Join-Path $here 'installer\app.ico') (Join-Path $OutDir 'app.ico') | Out-Null
 

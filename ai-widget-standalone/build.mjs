@@ -268,6 +268,98 @@ replaceAll("$formText = '状态1'", "$formText = (T 'form1')", 'i18n form1', 1)
 replaceAll("$formText = '状态2'", "$formText = (T 'form2')", 'i18n form2', 1)
 
 
+// ── 11.95 帧率改回曲线（桌面版不需要省性能的火花柱） ──────────────────────
+replaceOnce(
+  '            $tag.st.PerfFpsCanvas.Children.Clear()\n' +
+  '            $n = $tag.st.PerfFpsHist.Count\n' +
+  '            for ($fi = 0; $fi -lt $n; $fi++) {\n' +
+  '              $fx = 4 + 492 * $fi / [math]::Max(1, ($n - 1))\n' +
+  '              $fv = [double]$tag.st.PerfFpsHist[$fi]\n' +
+  '              $fy = 80 - (($fv - $lo) / ($hi - $lo)) * 68\n' +
+  '              $ln = New-Object System.Windows.Shapes.Line\n' +
+  '              $ln.X1 = $fx; $ln.X2 = $fx; $ln.Y1 = 80; $ln.Y2 = $fy\n' +
+  "              $ln.Stroke = New-Brush '#6ff7ff' 1\n" +
+  '              $ln.StrokeThickness = 2\n' +
+  '              [void]$tag.st.PerfFpsCanvas.Children.Add($ln)\n' +
+  '            }',
+  [
+    '            $tag.st.PerfFpsCanvas.Children.Clear()',
+    '            $n = $tag.st.PerfFpsHist.Count',
+    '            $pts = New-Object System.Windows.Media.PointCollection',
+    '            for ($fi = 0; $fi -lt $n; $fi++) {',
+    '              $fx = 4 + 492 * $fi / [math]::Max(1, ($n - 1))',
+    '              $fv = [double]$tag.st.PerfFpsHist[$fi]',
+    '              $fy = 78 - (($fv - $lo) / ($hi - $lo)) * 64',
+    '              [void]$pts.Add((New-Object System.Windows.Point(($fx), ($fy))))',
+    '            }',
+    '            if ($n -gt 0) {',
+    '              $area = New-Object System.Windows.Media.PointCollection',
+    '              [void]$area.Add((New-Object System.Windows.Point(4, 82)))',
+    '              foreach ($pp2 in $pts) { [void]$area.Add($pp2) }',
+    '              [void]$area.Add((New-Object System.Windows.Point(496, 82)))',
+    '              $fill = New-Object System.Windows.Shapes.Polygon',
+    '              $fill.Points = $area',
+    "              $fill.Fill = New-Brush '#6ff7ff' 0.16",
+    "              $fill.Stroke = New-Brush '#6ff7ff' 0.05",
+    '              [void]$tag.st.PerfFpsCanvas.Children.Add($fill)',
+    '              $curve = New-Object System.Windows.Shapes.Polyline',
+    '              $curve.Points = $pts',
+    "              $curve.Stroke = New-Brush '#6ff7ff' 1",
+    '              $curve.StrokeThickness = 2',
+    '              $curve.StrokeLineJoin = [System.Windows.Media.PenLineJoin]::Round',
+    '              [void]$tag.st.PerfFpsCanvas.Children.Add($curve)',
+    '            }',
+  ].join('\n'),
+  'fps curve',
+)
+
+// 帧率曲线画布改成可见（原来被折叠，只显示火花字符）
+replaceOnce(
+  '    try { $fpsCanvas.Visibility = [System.Windows.Visibility]::Collapsed } catch {}\n' +
+  '    [void]$fpsCard.stack.Children.Add($fpsCanvas)\n' +
+  '    try { $fpsCanvas.Visibility = [System.Windows.Visibility]::Collapsed } catch {}',
+  '    try { $fpsCanvas.Visibility = [System.Windows.Visibility]::Visible } catch {}\n' +
+  '    [void]$fpsCard.stack.Children.Add($fpsCanvas)\n' +
+  '    try { $fpsCanvas.Visibility = [System.Windows.Visibility]::Visible } catch {}',
+  'fps canvas visible',
+)
+
+// ── 11.96 信息卡片背景：每只 AI娘可用自己的专属背景（由主程序下发 cfg.bg 绝对路径）──
+replaceOnce(
+  'function Apply-PetLayout($st) {',
+  [
+    'function Apply-PetBg($st) {',
+    '  try {',
+    '    if ($null -eq $st.InfoBorder) { return }',
+    '    $path = [string]$st.Cfg.bg',
+    '    if ($st.BgApplied -eq $path) { return }',
+    '    $st.BgApplied = $path',
+    '    if ($path -and (Test-Path -LiteralPath $path)) {',
+    '      $bmp = New-Object System.Windows.Media.Imaging.BitmapImage',
+    '      $bmp.BeginInit()',
+    "      $bmp.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad",
+    '      $bmp.UriSource = (New-Object System.Uri($path))',
+    '      $bmp.EndInit()',
+    '      $br = New-Object System.Windows.Media.ImageBrush',
+    '      $br.ImageSource = $bmp',
+    '      $br.Stretch = [System.Windows.Media.Stretch]::UniformToFill',
+    '      $st.InfoBorder.Background = $br',
+    '    } else {',
+    "      $st.InfoBorder.Background = (New-Brush '#fffdf7' 0.97)",
+    '    }',
+    '  } catch {}',
+    '}',
+    '',
+    'function Apply-PetLayout($st) {',
+  ].join('\n'),
+  'pet bg helper',
+)
+replaceOnce(
+  '    if ($null -eq $st.TxtBalance) { return }\n    $data = Fetch-PetData $st',
+  '    if ($null -eq $st.TxtBalance) { return }\n    Apply-PetBg $st\n    $data = Fetch-PetData $st',
+  'pet bg call',
+)
+
 // ── 12. 注释行与残留的 DSH 会话函数 ─────────────────────────────────────────
 replaceOnce(
   '# v0.4.0: 统一透明桌面显示 + 常驻信息框（名字/余额/峰谷/今日消耗）+ 桌面菜单（大小/文本框/形态/记账/音效）',

@@ -44,6 +44,31 @@ $script:IconRoot = First-Existing @(
   (Join-Path $script:Root 'icons'),
   (Join-Path $script:Root '..\dsh-ai-widget-hub\assets\icons')
 )
+$script:WallpaperRoot = First-Existing @(
+  (Join-Path $script:Root 'wallpapers'),
+  (Join-Path $script:Root '..\dsh-ai-widget-hub\assets\wallpapers')
+)
+
+# 壁纸文件：kind = 'ui'（设置界面背景，模糊+薄雾）或 'card'（桌宠信息卡片，磨砂）
+function Wallpaper-File([string]$id, [string]$kind) {
+  if (-not $script:WallpaperRoot -or -not $id) { return '' }
+  if ($kind -eq 'card') {
+    foreach ($ext in @('.jpg', '.png')) {
+      $p = Join-Path $script:WallpaperRoot (Join-Path 'card' ($id + $ext))
+      if (Test-Path -LiteralPath $p) { return $p }
+    }
+  } elseif ($kind -eq 'ui') {
+    foreach ($ext in @('.jpg', '.png')) {
+      $p = Join-Path $script:WallpaperRoot (Join-Path 'ui' ($id + $ext))
+      if (Test-Path -LiteralPath $p) { return $p }
+    }
+    foreach ($ext in @('.jpg', '.png')) {
+      $p = Join-Path $script:WallpaperRoot ($id + $ext)
+      if (Test-Path -LiteralPath $p) { return $p }
+    }
+  }
+  return ''
+}
 
 $script:DataDir = $DataDir
 if ([string]::IsNullOrWhiteSpace($script:DataDir)) {
@@ -120,6 +145,12 @@ $script:Str = @{
                      en = 'DeepSeek platform API key (sk-…); stored only in the local settings.json' }
   langHint      = @{ 'zh-CN' = '切换语言后桌宠会重启一次'; 'zh-TW' = '切換語言後桌寵會重新啟動一次'; en = 'Changing language restarts the pets once' }
   err          = @{ 'zh-CN' = '错误'; 'zh-TW' = '錯誤'; en = 'Error' }
+  uiBg         = @{ 'zh-CN' = '界面背景'; 'zh-TW' = '介面背景'; en = 'Wallpaper' }
+  uiBgNone     = @{ 'zh-CN' = '无'; 'zh-TW' = '無'; en = 'None' }
+  cardBg       = @{ 'zh-CN' = '背景'; 'zh-TW' = '背景'; en = 'BG' }
+  bgNone       = @{ 'zh-CN' = '无'; 'zh-TW' = '無'; en = 'None' }
+  bgAuto       = @{ 'zh-CN' = '专属'; 'zh-TW' = '專屬'; en = 'Own' }
+  bgUi         = @{ 'zh-CN' = '跟随界面'; 'zh-TW' = '跟隨介面'; en = 'With UI' }
   lparen        = @{ 'zh-CN' = '（'; 'zh-TW' = '（'; en = ' (' }
   rparen        = @{ 'zh-CN' = '）'; 'zh-TW' = '）'; en = ')' }
 }
@@ -180,6 +211,13 @@ function Read-Json([string]$path) {
   } catch { return $null }
 }
 
+# 每只 AI娘的信息卡片背景：none / auto（自己的专属）/ ui（跟随界面背景）
+function New-BgMap([string]$mode) {
+  $m = [ordered]@{}
+  foreach ($w in $script:Widgets) { $m[$w.id] = $mode }
+  return $m
+}
+
 function Write-Json([string]$path, $value) {
   try {
     $dir = Split-Path -Parent $path
@@ -203,6 +241,8 @@ function Default-Settings() {
     enabled = $enabled
     autoStartPet = $true
     lang = (Detect-DefaultLang)
+    uiBackground = 'mimo'
+    bg = (New-BgMap 'auto')
   }
 }
 
@@ -223,6 +263,15 @@ function Load-Settings() {
       $def.lang = [string]$s.lang
       $script:Lang = [string]$s.lang
     }
+    if ($s.uiBackground) { $def.uiBackground = [string]$s.uiBackground }
+    if ($s.bg) {
+      foreach ($w in $script:Widgets) {
+        try {
+          $v = [string]$s.bg.($w.id)
+          if ($v -and @('none', 'auto', 'ui') -contains $v) { $def.bg[$w.id] = $v }
+        } catch {}
+      }
+    }
   } catch {}
   return $def
 }
@@ -232,7 +281,14 @@ $script:Settings = Load-Settings
 function Save-Settings() {
   $enabled = @{}
   foreach ($w in $script:Widgets) { $enabled[$w.id] = [bool]$script:Settings.enabled[$w.id] }
-  $obj = [pscustomobject]@{ version = 1; apiKey = [string]$script:Settings.apiKey; enabled = $enabled; autoStartPet = [bool]$script:Settings.autoStartPet; lang = [string]$script:Lang }
+  $bg = [ordered]@{}
+  foreach ($w in $script:Widgets) {
+    $v = 'auto'
+    try { $v = [string]$script:Settings.bg[$w.id] } catch {}
+    if (@('none', 'auto', 'ui') -notcontains $v) { $v = 'auto' }
+    $bg[$w.id] = $v
+  }
+  $obj = [pscustomobject]@{ version = 1; apiKey = [string]$script:Settings.apiKey; enabled = $enabled; autoStartPet = [bool]$script:Settings.autoStartPet; lang = [string]$script:Lang; uiBackground = [string]$script:Settings.uiBackground; bg = $bg }
   Write-Json $script:SettingsFile $obj | Out-Null
 }
 
@@ -453,6 +509,21 @@ function Build-PetData() {
   }
 }
 
+# 该 AI娘信息卡片使用的背景图路径（'' = 用默认奶白卡片）
+function Get-PetBgPath([string]$id) {
+  try {
+    $mode = 'auto'
+    try { $mode = [string]$script:Settings.bg[$id] } catch {}
+    if ($mode -eq 'none') { return '' }
+    if ($mode -eq 'ui') {
+      $ui = [string]$script:Settings.uiBackground
+      if ($ui -and $ui -ne 'none') { return (Wallpaper-File $ui 'card') }
+      return ''
+    }
+    return (Wallpaper-File $id 'card')
+  } catch { return '' }
+}
+
 function Write-PetConfig {
   try {
     $data = Build-PetData
@@ -470,6 +541,7 @@ function Write-PetConfig {
         img2 = $img2
         img3 = $img3
         sound1 = $sound
+        bg = (Get-PetBgPath $w.id)
         data = $data
       }
       [void]$pets.Add($pet)
@@ -596,11 +668,17 @@ function Build-Card($w) {
   $border.Width = 320
   $border.Height = 84
   $border.Margin = New-Object System.Windows.Thickness(0, 0, 12, 12)
-  $border.CornerRadius = New-Object System.Windows.CornerRadius(12)
-  $border.Background = New-Brush '#ffffff' 1
+  $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
+  # 液态玻璃：半透明白 + 高光描边 + 柔和投影
+  $border.Background = New-Brush '#ffffff' 0.55
   $border.BorderThickness = New-Object System.Windows.Thickness(1)
-  $border.BorderBrush = New-Brush '#e3e6ef' 1
+  $border.BorderBrush = New-Brush '#ffffff' 0.9
   $border.Padding = New-Object System.Windows.Thickness(10)
+  try {
+    $shadow = New-Object System.Windows.Media.Effects.DropShadowEffect
+    $shadow.BlurRadius = 16; $shadow.ShadowDepth = 2; $shadow.Opacity = 0.12; $shadow.Color = [System.Windows.Media.Color]::FromArgb(255, 70, 90, 140)
+    $border.Effect = $shadow
+  } catch {}
 
   $grid = New-Object System.Windows.Controls.Grid
   $col1 = New-Object System.Windows.Controls.ColumnDefinition
@@ -661,11 +739,63 @@ function Build-Card($w) {
   })
   $tg.Tag = $id
   $script:CardToggles[$id] = $tg
-  [System.Windows.Controls.Grid]::SetColumn($tg, 2)
-  [void]$grid.Children.Add($tg)
+  # 右侧：背景选择 + 开关
+  $rightCol = New-Object System.Windows.Controls.StackPanel
+  $rightCol.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+  $rightCol.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
+  $bgBox = New-Object System.Windows.Controls.ComboBox
+  $bgBox.Width = 84
+  $bgBox.Height = 24
+  $bgBox.FontSize = 11
+  [void]$bgBox.Items.Add((T 'bgNone'))
+  [void]$bgBox.Items.Add((T 'bgAuto'))
+  [void]$bgBox.Items.Add((T 'bgUi'))
+  $mode = 'auto'
+  try { $mode = [string]$script:Settings.bg[$id] } catch {}
+  $bgIdx = 1
+  if ($mode -eq 'none') { $bgIdx = 0 } elseif ($mode -eq 'ui') { $bgIdx = 2 }
+  $script:BgBusy = $true
+  $bgBox.SelectedIndex = $bgIdx
+  $bgBox.Margin = New-Object System.Windows.Thickness(0, 0, 0, 6)
+  $bgBox.Tag = $id
+  $bgBox.add_SelectionChanged({
+    param($sender, $e)
+    try {
+      if ($script:BgBusy) { return }
+      $wid2 = [string]$sender.Tag
+      $codes = @('none', 'auto', 'ui')
+      $ix = [int]$sender.SelectedIndex
+      if ($ix -lt 0 -or $ix -gt 2) { return }
+      $script:Settings.bg[$wid2] = $codes[$ix]
+      Save-And-Apply
+      $e.Handled = $true
+    } catch {}
+  })
+  [void]$rightCol.Children.Add($bgBox)
+  [void]$rightCol.Children.Add($tg)
+  [System.Windows.Controls.Grid]::SetColumn($rightCol, 2)
+  [void]$grid.Children.Add($rightCol)
+  $tg.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Center
 
   $border.Child = $grid
   return $border
+}
+
+# 设置窗口背景：壁纸（模糊 + 薄雾）+ 玻璃面板；none 时不显示图片
+function Update-UiBackground {
+  try {
+    if (-not $script:BgImage) { return }
+    $ui = [string]$script:Settings.uiBackground
+    $path = ''
+    if ($ui -and $ui -ne 'none') { $path = Wallpaper-File $ui 'ui' }
+    if (-not $path) { $script:BgImage.Source = $null; return }
+    $bmp = New-Object System.Windows.Media.Imaging.BitmapImage
+    $bmp.BeginInit()
+    $bmp.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+    $bmp.UriSource = (New-Object System.Uri($path))
+    $bmp.EndInit()
+    $script:BgImage.Source = $bmp
+  } catch {}
 }
 
 function Build-SettingsWindow {
@@ -776,6 +906,45 @@ function Build-SettingsWindow {
   $script:LangUpdating = $false
   [void]$head.Children.Add($langRow)
 
+  # 界面背景
+  $uiRow = New-Object System.Windows.Controls.StackPanel
+  $uiRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+  $uiRow.Margin = New-Object System.Windows.Thickness(0, 8, 0, 0)
+  $uiLabel = New-Text (T 'uiBg') 13 '#2a2140' $true
+  $uiLabel.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+  $uiLabel.Width = 64
+  [void]$uiRow.Children.Add($uiLabel)
+  $uiBox = New-Object System.Windows.Controls.ComboBox
+  $uiBox.Width = 180
+  $uiBox.Height = 26
+  $uiBox.FontSize = 12
+  [void]$uiBox.Items.Add((T 'uiBgNone'))
+  $uiCodes = @('none')
+  foreach ($w in $script:Widgets) { [void]$uiBox.Items.Add($w.name); $uiCodes += $w.id }
+  $uiIdx = 0
+  $curUi = [string]$script:Settings.uiBackground
+  for ($qi = 0; $qi -lt $uiCodes.Count; $qi++) { if ($uiCodes[$qi] -eq $curUi) { $uiIdx = $qi; break } }
+  $script:UiBgBusy = $true
+  $uiBox.SelectedIndex = $uiIdx
+  $uiBox.Tag = $uiCodes
+  $uiBox.add_SelectionChanged({
+    param($sender, $e)
+    try {
+      if ($script:UiBgBusy) { return }
+      $codes2 = @($sender.Tag)
+      $ix2 = [int]$sender.SelectedIndex
+      if ($ix2 -lt 0 -or $ix2 -ge $codes2.Count) { return }
+      $script:Settings.uiBackground = [string]$codes2[$ix2]
+      Save-And-Apply
+      Update-UiBackground
+      $e.Handled = $true
+    } catch {}
+  })
+  [void]$uiRow.Children.Add($uiBox)
+  $script:UiBgBox = $uiBox
+  $script:UiBgBusy = $false
+  [void]$head.Children.Add($uiRow)
+
   $balRow = New-Object System.Windows.Controls.StackPanel
   $balRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
   $balRow.Margin = New-Object System.Windows.Thickness(0, 8, 0, 0)
@@ -858,7 +1027,18 @@ function Build-SettingsWindow {
   [System.Windows.Controls.Grid]::SetRow($foot, 2)
   [void]$rootGrid.Children.Add($foot)
 
-  $win.Content = $rootGrid
+  # 液态玻璃：壁纸背景层 + 白色薄雾 + 玻璃卡片
+  $hostGrid = New-Object System.Windows.Controls.Grid
+  $bgImage = New-Object System.Windows.Controls.Image
+  $bgImage.Stretch = [System.Windows.Media.Stretch]::UniformToFill
+  [void]$hostGrid.Children.Add($bgImage)
+  $veil = New-Object System.Windows.Controls.Border
+  $veil.Background = New-Brush '#f7f9fd' 0.22
+  [void]$hostGrid.Children.Add($veil)
+  [void]$hostGrid.Children.Add($rootGrid)
+  $script:BgImage = $bgImage
+  $win.Content = $hostGrid
+  Update-UiBackground
   $win.Add_Closing({
     param($sender, $e)
     try {
@@ -880,7 +1060,7 @@ function Show-Settings {
     $script:Win.Activate()
     Log 'settings window shown'
     Update-BalanceText
-  } catch {}
+  } catch { Log ('settings window failed: ' + $_.Exception.Message + ' @line ' + $_.InvocationInfo.ScriptLineNumber) }
 }
 
 function Exit-App {
@@ -964,6 +1144,7 @@ Start-BalanceFetch
 Start-Pet
 Log ('pet started: ' + (Test-PetAlive))
 if (-not (Test-Path -LiteralPath $script:SettingsFile)) { Save-Settings; Log 'settings.json created (defaults)' }
+Save-Settings   # 把合并后的默认值（界面背景 / 每只的背景）持久化
 Init-Tray
 Log ('tray: ' + ($null -ne $script:Tray))
 
