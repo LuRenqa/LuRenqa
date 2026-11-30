@@ -253,7 +253,7 @@ function Default-Settings() {
     enabled = $enabled
     autoStartPet = $true
     lang = (Detect-DefaultLang)
-    uiBackground = 'none'
+    uiBackground = 'mimo'
     bg = (New-BgMap 'auto')
   }
 }
@@ -276,8 +276,8 @@ function Load-Settings() {
       $script:Lang = [string]$s.lang
     }
     if ($s.uiBackground) { $def.uiBackground = [string]$s.uiBackground }
-    # v2：默认改用亚克力实时模糊，老配置一次性迁到“无”
-    try { if ([int]$s.version -lt 2) { $def.uiBackground = 'none' } } catch {}
+    # v3：改回清晰壁纸 + 模块玻璃；老配置一次性迁到 MIMO
+    try { if ([int]$s.version -lt 3) { $def.uiBackground = 'mimo' } } catch {}
     if ($s.bg) {
       foreach ($w in $script:Widgets) {
         try {
@@ -302,7 +302,7 @@ function Save-Settings() {
     if (@('none', 'auto', 'ui') -notcontains $v) { $v = 'auto' }
     $bg[$w.id] = $v
   }
-  $obj = [pscustomobject]@{ version = 2; apiKey = [string]$script:Settings.apiKey; enabled = $enabled; autoStartPet = [bool]$script:Settings.autoStartPet; lang = [string]$script:Lang; uiBackground = [string]$script:Settings.uiBackground; bg = $bg }
+  $obj = [pscustomobject]@{ version = 3; apiKey = [string]$script:Settings.apiKey; enabled = $enabled; autoStartPet = [bool]$script:Settings.autoStartPet; lang = [string]$script:Lang; uiBackground = [string]$script:Settings.uiBackground; bg = $bg }
   Write-Json $script:SettingsFile $obj | Out-Null
 }
 
@@ -783,25 +783,13 @@ function New-GlassBrush([double]$alpha = 0.92) {
 
 # 给一个 Border 穿上液态玻璃（磨砂底 + 高光描边）
 function Use-Glass($border, [double]$alpha = 0.92) {
-  # 亚克力模式（无壁纸）用半透明白，壁纸模式用「模糊壁纸」刷子
+  # 只给模块加液态玻璃：半透明白 + 高光描边（背景图保持清晰）
   try {
-    $ui = [string]$script:Settings.uiBackground
-    if (-not $ui -or $ui -eq 'none') {
-      $border.Background = New-Brush '#ffffff' 0.56
-      $border.BorderBrush = New-Brush '#ffffff' 0.72
-      $border.BorderThickness = New-Object System.Windows.Thickness(1)
-      if (-not $script:GlassPanels.Contains($border)) { [void]$script:GlassPanels.Add($border) }
-      $border.Tag = 'acrylic'
-      return
-    }
-  } catch {}
-  $border.Tag = 'wall'
-  try {
-    $br = New-GlassBrush $alpha
-    if ($br) { $border.Background = $br } else { $border.Background = New-Brush '#ffffff' 0.55 }
+    $border.Background = New-Brush '#ffffff' 0.72
     $border.BorderBrush = New-Brush '#ffffff' 0.95
     $border.BorderThickness = New-Object System.Windows.Thickness(1)
     if (-not $script:GlassPanels.Contains($border)) { [void]$script:GlassPanels.Add($border) }
+    $border.Tag = 'glass'
   } catch {}
 }
 
@@ -810,13 +798,7 @@ function Refresh-GlassPanels {
   try {
     foreach ($p in $script:GlassPanels) {
       if ($null -eq $p) { continue }
-      $ui2 = [string]$script:Settings.uiBackground
-      if (-not $ui2 -or $ui2 -eq 'none') {
-        $p.Background = New-Brush '#ffffff' 0.56
-        continue
-      }
-      $br = New-GlassBrush 0.92
-      if ($br) { $p.Background = $br }
+      $p.Background = New-Brush '#ffffff' 0.72
     }
   } catch {}
 }
@@ -944,12 +926,7 @@ function Update-UiBackground {
     $ui = [string]$script:Settings.uiBackground
     $path = ''
     if ($ui -and $ui -ne 'none') { $path = Wallpaper-File $ui 'raw' }
-    if (-not $path) {
-      $script:BgImage.Source = $null
-      if ($script:WinHwnd) { Set-WindowBlur $script:WinHwnd $true }
-      return
-    }
-    if ($script:WinHwnd) { Set-WindowBlur $script:WinHwnd $false }
+    if (-not $path) { $script:BgImage.Source = $null; return }
     $bmp = New-Object System.Windows.Media.Imaging.BitmapImage
     $bmp.BeginInit()
     $bmp.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
@@ -966,9 +943,9 @@ function Build-SettingsWindow {
   $win.Width = 840
   $win.Height = 920
   $win.WindowStartupLocation = [System.Windows.WindowStartupLocation]::CenterScreen
-  $win.WindowStyle = [System.Windows.WindowStyle]::None
-  $win.ResizeMode = [System.Windows.ResizeMode]::NoResize
-  $win.Background = [System.Windows.Media.Brushes]::Transparent
+  $win.WindowStyle = [System.Windows.WindowStyle]::SingleBorderWindow
+  $win.ResizeMode = [System.Windows.ResizeMode]::CanResize
+  $win.Background = New-Brush '#f4f6fb' 1
   $win.AllowsTransparency = $false
   $win.ShowInTaskbar = $true
 
@@ -1228,49 +1205,7 @@ function Build-SettingsWindow {
   [void]$hostGrid.Children.Add($rootGrid)
   $script:BgImage = $bgImage
 
-  # 自绘标题栏（无边框窗口要自己提供拖动/最小化/关闭）
-  $titleBar = New-Object System.Windows.Controls.Grid
-  $titleBar.Height = 38
-  $titleBar.Background = New-Brush '#ffffff' 0.34
-  $tbTitle = New-Text ('AI娘集中营 · 独立版') 12 '#2a2140' $true
-  $tbTitle.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
-  $tbTitle.Margin = New-Object System.Windows.Thickness(14, 0, 0, 0)
-  [void]$titleBar.Children.Add($tbTitle)
-  $tbBtns = New-Object System.Windows.Controls.StackPanel
-  $tbBtns.Orientation = [System.Windows.Controls.Orientation]::Horizontal
-  $tbBtns.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
-  $tbBtns.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
-  $tbBtns.Margin = New-Object System.Windows.Thickness(0, 0, 8, 0)
-  $btnMin = New-PillButton '－' '#2a2140' 0.55
-  $btnMin.Width = 44; $btnMin.Height = 26; $btnMin.FontSize = 13
-  $btnMin.Padding = New-Object System.Windows.Thickness(0)
-  $btnMin.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0)
-  $btnMin.add_Click({ param($s, $e) try { $s.Tag.WindowState = [System.Windows.WindowState]::Minimized; $e.Handled = $true } catch {} })
-  $btnMin.Tag = $win
-  $btnClose = New-PillButton '✕' '#2a2140' 0.55
-  $btnClose.Width = 44; $btnClose.Height = 26; $btnClose.FontSize = 12
-  $btnClose.Padding = New-Object System.Windows.Thickness(0)
-  $btnClose.add_Click({ param($s, $e) try { $s.Tag.Hide(); $e.Handled = $true } catch {} })
-  $btnClose.Tag = $win
-  [void]$tbBtns.Children.Add($btnMin)
-  [void]$tbBtns.Children.Add($btnClose)
-  [void]$titleBar.Children.Add($tbBtns)
-  $titleBar.Cursor = [System.Windows.Input.Cursors]::SizeAll
-  $titleBar.add_MouseLeftButtonDown({ param($s, $e) try { $s.Tag.DragMove(); $e.Handled = $true } catch {} })
-  $titleBar.Tag = $win
-
-  $outer = New-Object System.Windows.Controls.Grid
-  $r0x = New-Object System.Windows.Controls.RowDefinition
-  $r0x.Height = [System.Windows.GridLength]::Auto
-  $r1x = New-Object System.Windows.Controls.RowDefinition
-  $r1x.Height = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star)
-  [void]$outer.RowDefinitions.Add($r0x)
-  [void]$outer.RowDefinitions.Add($r1x)
-  [System.Windows.Controls.Grid]::SetRow($titleBar, 0)
-  [void]$outer.Children.Add($titleBar)
-  [System.Windows.Controls.Grid]::SetRow($hostGrid, 1)
-  [void]$outer.Children.Add($hostGrid)
-  $win.Content = $outer
+  $win.Content = $hostGrid
 
   # 窗口句柄就绪后开启亚克力（无壁纸时）
   $win.Add_SourceInitialized({
@@ -1278,8 +1213,7 @@ function Build-SettingsWindow {
     try {
       $helper = New-Object System.Windows.Interop.WindowInteropHelper($s)
       $script:WinHwnd = $helper.Handle
-      $ui3 = [string]$script:Settings.uiBackground
-      if (-not $ui3 -or $ui3 -eq 'none') { Set-WindowBlur $script:WinHwnd $true }
+      Set-WindowBlur $script:WinHwnd $false
     } catch {}
   })
   Update-UiBackground

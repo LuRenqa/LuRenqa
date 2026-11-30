@@ -40,6 +40,7 @@ $script:Strings = @{
   form1       = @{ 'zh-CN' = '状态1';        'zh-TW' = '狀態1';          en = 'Form 1' }
   form2       = @{ 'zh-CN' = '状态2';        'zh-TW' = '狀態2';          en = 'Form 2' }
   soundPick   = @{ 'zh-CN' = '音效片段';     'zh-TW' = '音效片段';       en = 'Sound clip' }
+  minTray     = @{ 'zh-CN' = '╰ 最小化到状态栏'; 'zh-TW' = '╰ 最小化到狀態列'; en = '╰ Minimize to tray' }
 }
 function T([string]$key) {
   try {
@@ -781,6 +782,7 @@ function Open-Performance($st) {
     try { $fpsCanvas.Visibility = [System.Windows.Visibility]::Visible } catch {}
 
     $st.PerfFpsCanvas = $fpsCanvas
+    $st.PerfFpsPoly = $fpsPoly
     $st.PerfFpsHist = New-Object System.Collections.ArrayList
     [void]$cards.Children.Add($fpsCard.border)
 
@@ -891,6 +893,28 @@ function Open-Performance($st) {
         $fpsNow = [int]$script:PerfFrames
         $script:PerfFrames = 0
         $plotFps = if ($ui.gameFps -gt 0) { [int]$ui.gameFps } else { [math]::Min($fpsNow, 60) }
+        try {
+          if (-not $tag.st.PerfFpsHist) { $tag.st.PerfFpsHist = New-Object System.Collections.ArrayList }
+          [void]$tag.st.PerfFpsHist.Add($plotFps)
+          while ($tag.st.PerfFpsHist.Count -gt 40) { $tag.st.PerfFpsHist.RemoveAt(0) }
+          $fh2 = $tag.st.PerfFpsHist
+          $mn2 = 1000.0; $mx2 = 0.0
+          foreach ($vv2 in $fh2) { $x3 = [double]$vv2; if ($x3 -lt $mn2) { $mn2 = $x3 }; if ($x3 -gt $mx2) { $mx2 = $x3 } }
+          $lo2 = [math]::Floor($mn2) - 1
+          $hi2 = [math]::Ceiling($mx2) + 1
+          if (($hi2 - $lo2) -lt 4) { $hi2 = $lo2 + 4 }
+          $n2 = $fh2.Count
+          $pts2 = New-Object System.Windows.Media.PointCollection
+          for ($fi2 = 0; $fi2 -lt $n2; $fi2++) {
+            $fx2 = 4 + 492 * $fi2 / [math]::Max(1, ($n2 - 1))
+            $fy2 = 78 - (([double]$fh2[$fi2] - $lo2) / ($hi2 - $lo2)) * 64
+            if ($fy2 -lt 6) { $fy2 = 6 }
+            if ($fy2 -gt 82) { $fy2 = 82 }
+            [void]$pts2.Add((New-Object System.Windows.Point(($fx2), ($fy2))))
+          }
+          if ($tag.st.PerfFpsPoly) { $tag.st.PerfFpsPoly.Points = $pts2 }
+          try { $tag.st.PerfFpsCanvas.Visibility = [System.Windows.Visibility]::Visible } catch {}
+        } catch {}
         try {
           if ($tag.st.PerfFpsHist) {
             [void]$tag.st.PerfFpsHist.Add($plotFps)
@@ -1645,6 +1669,10 @@ function Open-Menu($st) {
     $btnMutter.Opacity = 0.75
     [void]$stack.Children.Add($btnMutter)
 
+    $btnTray = New-RoundButton (T 'minTray') '#eef0f7' '#2a2140' 28 10
+    $btnTray.Tag = $st
+    $btnTray.add_MouseLeftButtonUp({ param($sender, $e) try { Minimize-ToTray $sender.Tag; $e.Handled = $true } catch {} })
+    [void]$stack.Children.Add($btnTray)
     $btnClose = New-RoundButton (T 'closeMenu') '#eef0f7' '#2a2140' 28 10
     $btnClose.Tag = $st
     $btnClose.add_MouseLeftButtonUp({ param($sender, $e) try { $s2 = $sender.Tag; if ($s2.HwTimer) { $s2.HwTimer.Stop(); $s2.HwTimer = $null }; if ($s2.MenuWin) { $s2.MenuWin.Close() }; $s2.MenuWin = $null; $e.Handled = $true } catch {} })
@@ -1656,7 +1684,7 @@ function Open-Menu($st) {
     $st.ParticlesBtn = $btnParticles
     Layout-StateRow $st
     $st.MenuButtons = @()
-    foreach ($mb in @($btnForm, $btnEsports, $btnParticles, $btnSound, $btnMutterSet, $btnVoice, $btnMutter, $btnClose)) {
+    foreach ($mb in @($btnForm, $btnEsports, $btnParticles, $btnBook, $btnSound, $btnMutterSet, $btnBg, $btnVoice, $btnMutter, $btnTray, $btnClose)) {
       try {
         if ($mb) { [void]$st.MenuButtons.Add(@{ c = $mb; bg = $mb.Background; fg = $mb.Child.Foreground; border = $mb.BorderBrush; thick = $mb.BorderThickness }) }
       } catch {}
@@ -1670,6 +1698,30 @@ function Open-Menu($st) {
   } catch {}
 }
 
+
+function Minimize-ToTray($st) {
+  try {
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing -ErrorAction SilentlyContinue
+    if ($st.MenuWin) { $st.MenuWin.Close(); $st.MenuWin = $null }
+    $st.Win.Hide()
+    if (-not $st.TrayIcon) {
+      $ni = New-Object System.Windows.Forms.NotifyIcon
+      $ico = $null
+      try {
+        $img = [System.Drawing.Image]::FromFile([string]$st.Cfg.img1)
+        $ico = [System.Drawing.Icon]::FromHandle($img.GetHicon())
+      } catch {}
+      if ($ico) { $ni.Icon = $ico } else { $ni.Icon = [System.Drawing.SystemIcons]::Application }
+      $ni.Text = [string]$st.Cfg.name
+      $ni.Visible = $true
+      $ni.Tag = $st
+      $ni.add_MouseClick({ param($s, $e) try { $s2 = $s.Tag; $s.Visible = $false; $s2.Win.Show(); $s2.Win.Activate() } catch {} })
+      $st.TrayIcon = $ni
+    } else {
+      $st.TrayIcon.Visible = $true
+    }
+  } catch {}
+}
 
 function Open-SoundMenu($st) {
   try {
@@ -1840,6 +1892,12 @@ function Open-SoundMenu($st) {
       [void]$sndRow.Children.Add($pb2)
     }
     [void]$stack.Children.Add($sndRow)
+    $sndClose = New-RoundButton (T 'closeWin') '#eef0f7' '#2a2140' 28 10
+    $sndClose.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
+    $sndClose.Margin = New-Object System.Windows.Thickness(0, 8, 0, 0)
+    $sndClose.Tag = $win
+    $sndClose.add_MouseLeftButtonUp({ param($sender, $e) try { $sender.Tag.Close(); $e.Handled = $true } catch {} })
+    [void]$stack.Children.Add($sndClose)
 
     $btnTest = New-RoundButton '试听按压音效' '#eef0f7' '#2a2140' 28 10
     $btnTest.Tag = $st
