@@ -362,6 +362,10 @@ function Perf-Set-Mode([string]$mode) {
 
     # 记录按钮：最大化时出现；记录中一直出现（还要用它结束）
     try {
+      if ($u.targetBar) {
+        if ($mode -eq 'max') { $u.targetBar.Visibility = [System.Windows.Visibility]::Visible }
+        else { $u.targetBar.Visibility = [System.Windows.Visibility]::Collapsed }
+      }
       if ($u.btnRecord) {
         $showRec = (($mode -eq 'max') -or $script:PerfLock)
         if ($showRec) { $u.btnRecord.Visibility = [System.Windows.Visibility]::Visible }
@@ -454,9 +458,12 @@ function Open-Performance($st) {
     $r0 = New-Object System.Windows.Controls.RowDefinition
     $r0.Height = [System.Windows.GridLength]::Auto
     $r1 = New-Object System.Windows.Controls.RowDefinition
-    $r1.Height = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star)
+    $r1.Height = [System.Windows.GridLength]::Auto
+    $r2 = New-Object System.Windows.Controls.RowDefinition
+    $r2.Height = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star)
     [void]$root.RowDefinitions.Add($r0)
     [void]$root.RowDefinitions.Add($r1)
+    [void]$root.RowDefinitions.Add($r2)
 
     # 标题栏：标题 + [小窗][最大化][−][✕]
     $titleBar = New-Object System.Windows.Controls.Border
@@ -529,9 +536,41 @@ function Open-Performance($st) {
     [void]$root.Children.Add($titleBar)
 
     Perf-Log ('open: shell built ' + $t0.ElapsedMilliseconds)
+    # 监控软件栏（只有最大化时显示）：选一个正在运行的软件，就只记它的帧率
+    $targetBar = New-Object System.Windows.Controls.StackPanel
+    $targetBar.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+    $targetBar.Margin = New-Object System.Windows.Thickness(0, 0, 0, 8)
+    $targetBar.Visibility = [System.Windows.Visibility]::Collapsed
+    $tgtLabel = New-Object System.Windows.Controls.TextBlock
+    $tgtLabel.Text = (T 'recTarget') + '：'
+    $tgtLabel.FontSize = 12.5
+    $tgtLabel.Foreground = New-Brush '#9fc3e0' 1
+    $tgtLabel.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+    [void]$targetBar.Children.Add($tgtLabel)
+    $targetCombo = New-Object System.Windows.Controls.ComboBox
+    $targetCombo.Width = 330
+    $targetCombo.Height = 26
+    $targetCombo.FontSize = 12
+    $targetCombo.Margin = New-Object System.Windows.Thickness(0, 0, 8, 0)
+    [void]$targetBar.Children.Add($targetCombo)
+    $btnRefreshApps = New-RoundButton (T 'recRefresh') '#1b2456' '#e6f7ff' 26 10
+    $btnRefreshApps.Width = 62; $btnRefreshApps.Height = 26
+    $btnRefreshApps.Margin = New-Object System.Windows.Thickness(0, 0, 10, 0)
+    $btnRefreshApps.add_MouseLeftButtonDown({ param($sender, $e) try { $e.Handled = $true } catch {} })
+    $btnRefreshApps.add_MouseLeftButtonUp({ param($sender, $e) try { $e.Handled = $true; Perf-Fill-AppList $script:PerfUI } catch {} })
+    [void]$targetBar.Children.Add($btnRefreshApps)
+    $tgtHint = New-Object System.Windows.Controls.TextBlock
+    $tgtHint.Text = (T 'recTargetTxt')
+    $tgtHint.FontSize = 11
+    $tgtHint.Foreground = New-Brush '#7f97b3' 1
+    $tgtHint.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+    [void]$targetBar.Children.Add($tgtHint)
+    [System.Windows.Controls.Grid]::SetRow($targetBar, 1)
+    [void]$root.Children.Add($targetBar)
+
     $scroll = New-Object System.Windows.Controls.ScrollViewer
     $scroll.VerticalScrollBarVisibility = [System.Windows.Controls.ScrollBarVisibility]::Auto
-    [System.Windows.Controls.Grid]::SetRow($scroll, 1)
+    [System.Windows.Controls.Grid]::SetRow($scroll, 2)
     [void]$root.Children.Add($scroll)
     $cards = New-Object System.Windows.Controls.StackPanel
     $scroll.Content = $cards
@@ -629,6 +668,9 @@ function Open-Performance($st) {
       btnMini = $btnMini
       btnMax = $btnMax
       btnRecord = $btnRecord
+      targetBar = $targetBar
+      targetCombo = $targetCombo
+      targetList = @(@{ pid = 0; name = '' })
       btnMin = $minBtn
       btnClose = $closeBtn
       rec = $null
@@ -734,6 +776,7 @@ function Open-Performance($st) {
     $ui.timer = $timer
 
     Perf-Log ('open: before show ' + $t0.ElapsedMilliseconds)
+    Perf-Fill-AppList $ui
     $win.Show()
     Perf-Log ('open: shown in ' + $t0.ElapsedMilliseconds + ' ms')
 
@@ -866,18 +909,26 @@ function Perf-Bootstrap($u) {
   } catch { Perf-Log ('bootstrap: 失败 ' + $_.Exception.Message) }
 }
 
-function Perf-Start-FpsMonitor($u) {
+function Perf-Start-FpsMonitor($u, [int]$targetPid = 0, [bool]$force = $false) {
   try {
     $fpsFile = Join-Path $env:TEMP 'dsh-ai-hub-fps.txt'
     $fpsStop = Join-Path $env:TEMP 'dsh-ai-hub-fps.stop'
     $u.fpsFile = $fpsFile
     $fresh = $false
     try { if (Test-Path -LiteralPath $fpsFile) { if (((Get-Date) - (Get-Item -LiteralPath $fpsFile).LastWriteTime).TotalSeconds -lt 20) { $fresh = $true } } } catch {}
+    if ($force) {
+      # 换目标：先让旧监视器退出
+      try { Set-Content -LiteralPath $fpsStop -Value 'stop' -Encoding ASCII } catch {}
+      Start-Sleep -Milliseconds 450
+      try { Remove-Item -LiteralPath $fpsStop -Force -ErrorAction SilentlyContinue } catch {}
+      $fresh = $false
+    }
     if ($fresh) { Perf-Log 'fps: 监视器还活着'; return }
     try { Remove-Item -LiteralPath $fpsStop -Force -ErrorAction SilentlyContinue } catch {}
     $monScript = Join-Path $script:AssetRoot 'fps-monitor.ps1'
     if (-not (Test-Path -LiteralPath $monScript)) { Perf-Log ('fps: 找不到 ' + $monScript); return }
     $argList = @('-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', $monScript, '-OutFile', $fpsFile, '-StopFile', $fpsStop, '-InitialPid', '0', '-ParentPid', "$PID")
+    if ($targetPid -gt 0) { $argList += @('-TargetPid', [string]$targetPid) }
     $argJson = $argList | ConvertTo-Json -Compress
     $sb = {
       param($json, $admin)
@@ -1121,6 +1172,16 @@ function Perf-Tick($u) {
       Perf-Draw $u.powPlot ([math]::Max(100, $u.powPeak + 40)) 0
     }
 
+    # 指定的软件关了 → 自动收尾出报告
+    if ($u.rec -and [int]$u.rec.target -gt 0) {
+      try {
+        if (-not (Get-Process -Id ([int]$u.rec.target) -ErrorAction SilentlyContinue)) {
+          Perf-Log ('record: 目标软件 pid=' + [string]$u.rec.target + ' 已退出，自动结束')
+          Perf-Record-Stop $u
+        }
+      } catch {}
+    }
+
     # 记录采样（1 秒 1 点）
     if ($u.rec) {
       try { Perf-Record-Sample $u $cpuPct $cpuTemp $gpuLoads $gpuTemps $rxKB $txKB $memPct $powTotal $plotFps $cpuClkMHz $gpuClkMHz } catch { Perf-Log ('record hook: ' + $_.Exception.Message) }
@@ -1168,6 +1229,30 @@ function Perf-Tick($u) {
 
 $script:PerfLock = $false
 
+# 列出当前有窗口的软件，第一项是「无（监测所有帧率）」
+function Perf-Fill-AppList($u) {
+  try {
+    if (-not $u -or -not $u.targetCombo) { return }
+    $combo = $u.targetCombo
+    $sel = [int]$combo.SelectedIndex
+    $combo.Items.Clear()
+    [void]$combo.Items.Add((T 'recAllApps'))
+    $list = @(@{ pid = 0; name = '' })
+    $procs = @(Get-Process -ErrorAction SilentlyContinue |
+      Where-Object { $_.MainWindowTitle -and $_.ProcessName -notmatch 'powershell|pwsh|conhost' } |
+      Sort-Object -Property WorkingSet64 -Descending | Select-Object -First 14)
+    foreach ($p in $procs) {
+      $label = [string]$p.ProcessName + '.exe  (pid ' + [string]$p.Id + ')  ' + [string]$p.MainWindowTitle
+      if ($label.Length -gt 48) { $label = $label.Substring(0, 47) + '…' }
+      [void]$combo.Items.Add($label)
+      $list += @{ pid = [int]$p.Id; name = [string]$p.ProcessName }
+    }
+    $u.targetList = $list
+    if ($sel -ge 0 -and $sel -lt $combo.Items.Count) { $combo.SelectedIndex = $sel }
+    else { $combo.SelectedIndex = 0 }
+  } catch { Perf-Log ('appList: ' + $_.Exception.Message) }
+}
+
 function Perf-Record-Start($u) {
   try {
     if (-not $u) { return }
@@ -1196,8 +1281,27 @@ function Perf-Record-Start($u) {
       disp = ''
       gpuInfo = @()
     }
+    # 选中了哪个软件就只记它的帧率（0 = 无，跟之前一样跟随前台）
+    $targetPid = 0
+    $targetName = ''
+    try {
+      $idx = [int]$u.targetCombo.SelectedIndex
+      if ($idx -gt 0 -and $u.targetList -and $idx -lt $u.targetList.Count) {
+        $targetPid = [int]$u.targetList[$idx].pid
+        $targetName = [string]$u.targetList[$idx].name
+      }
+    } catch {}
+    $u.rec.target = $targetPid
+    $u.rec.targetName = $targetName
+    # 测试钩子：AIHUB_PERF_TARGET_PID 直接指定要盯的进程
+    try { if ($env:AIHUB_PERF_TARGET_PID) { $targetPid = [int]$env:AIHUB_PERF_TARGET_PID; $u.rec.target = $targetPid; $u.rec.targetName = 'env-target'; Perf-Log ('record: env target ' + [string]$targetPid) } } catch {}
     $script:PerfLock = $true
-    Perf-Log ('record: start, limit=' + $limit + 's')
+    Perf-Log ('record: start, limit=' + $limit + 's, target=' + [string]$targetPid + ' ' + $targetName)
+    try { if ($u.targetCombo) { $u.targetCombo.IsEnabled = $false } } catch {}
+    try { if ($u.btnRefreshApps) { $u.btnRefreshApps.IsEnabled = $false } } catch {}
+    if ($targetPid -gt 0) {
+      try { Perf-Start-FpsMonitor $u $targetPid $true } catch {}
+    }
     # 强制小窗（锁定中，用户改不了）
     Perf-Set-Mode 'mini'
     try { $u.btnRecord.Child.Text = (T 'stopRecord') } catch {}
@@ -1214,6 +1318,12 @@ function Perf-Record-Stop($u) {
     Perf-Log ('record: stop, samples=' + $rec.t.Count)
     try { $u.btnRecord.Child.Text = (T 'startRecord') } catch {}
     try { $u.btnRecord.Background = New-Brush '#1b2456' 1 } catch {}
+    try { if ($u.targetCombo) { $u.targetCombo.IsEnabled = $true } } catch {}
+    try { if ($u.btnRefreshApps) { $u.btnRefreshApps.IsEnabled = $true } } catch {}
+    if ([int]$rec.target -gt 0) {
+      # 录完了，监视器回到"跟随前台"
+      try { Perf-Start-FpsMonitor $u 0 $true } catch {}
+    }
     Perf-Set-Mode 'max'
     $path = Perf-Write-Report $rec $u
     if ($path) {
@@ -1426,6 +1536,7 @@ function Perf-Write-Report($rec, $u) {
     $rows += @('显示器', (Perf-Esc ([string]$rec.disp)))
     $rows += @('峰值功耗', (Perf-Num $cPow.max 0) + ' W')
     $rows += @('帧率', '平均 ' + (Perf-Num $cFps.avg 0) + ' 帧 · 最低 ' + (Perf-Num $cFps.min 0) + ' 帧')
+    $rows += @('监控软件', $(if ($rec.targetName) { (Perf-Esc ([string]$rec.targetName + '（pid ' + [string]$rec.target + '）')) } else { '无（所有帧率）' }))
     $rows += @('采样间隔', '1 秒')
     $rows += @('记录上限', '1 小时（到点自动结束并出报告）')
     for ($i = 0; $i -lt $rows.Count; $i += 2) {

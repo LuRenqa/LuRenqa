@@ -809,8 +809,8 @@ function Glass-On {
 function Use-Glass($border, [double]$alpha = 0.92) {
   try {
     if (Glass-On) {
-      $border.Background = New-Brush '#ffffff' 0.52
-      $border.BorderBrush = New-Brush '#ffffff' 0.85
+      $border.Background = New-Brush '#ffffff' 0.40
+      $border.BorderBrush = New-Brush '#ffffff' 0.92
       $border.BorderThickness = New-Object System.Windows.Thickness(1)
       try { $border.CornerRadius = New-Object System.Windows.CornerRadius(18) } catch {}
       try {
@@ -985,6 +985,41 @@ function Build-Card($w) {
 }
 
 # 设置窗口背景：壁纸（模糊 + 薄雾）+ 玻璃面板；none 时不显示图片
+# 把壁纸渲染成高斯模糊位图：玻璃面板后面是"糊掉的桌面"，这才像图二图三那种液态玻璃
+$script:BlurCache = @{}
+
+function Get-BlurredBitmap([string]$path, [int]$w = 1400, [int]$h = 900) {
+  try {
+    if (-not $path -or -not (Test-Path -LiteralPath $path)) { return $null }
+    $key = $path + '|' + $w + 'x' + $h
+    if ($script:BlurCache.ContainsKey($key)) { return $script:BlurCache[$key] }
+    $src = New-Object System.Windows.Media.Imaging.BitmapImage
+    $src.BeginInit()
+    $src.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+    $src.UriSource = (New-Object System.Uri($path))
+    $src.EndInit()
+    $src.Freeze()
+    $img = New-Object System.Windows.Controls.Image
+    $img.Source = $src
+    $img.Stretch = [System.Windows.Media.Stretch]::UniformToFill
+    $img.Width = $w
+    $img.Height = $h
+    try {
+      $fx = New-Object System.Windows.Media.Effects.BlurEffect
+      $fx.Radius = 38
+      $fx.KernelType = [System.Windows.Media.Effects.KernelType]::Gaussian
+      $img.Effect = $fx
+    } catch {}
+    $img.Measure((New-Object System.Windows.Size($w, $h)))
+    $img.Arrange((New-Object System.Windows.Rect(0, 0, $w, $h)))
+    $rtb = New-Object System.Windows.Media.Imaging.RenderTargetBitmap($w, $h, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+    $rtb.Render($img)
+    try { $rtb.Freeze() } catch {}
+    $script:BlurCache[$key] = $rtb
+    return $rtb
+  } catch { return $null }
+}
+
 function Update-UiBackground {
   try {
     if (-not $script:BgImage) { return }
@@ -992,12 +1027,17 @@ function Update-UiBackground {
     $path = ''
     if ($ui -and $ui -ne 'none') { $path = Wallpaper-File $ui 'raw' }
     if (-not $path) { $script:BgImage.Source = $null; return }
-    $bmp = New-Object System.Windows.Media.Imaging.BitmapImage
-    $bmp.BeginInit()
-    $bmp.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
-    $bmp.UriSource = (New-Object System.Uri($path))
-    $bmp.EndInit()
-    $script:BgImage.Source = $bmp
+    $blur = Get-BlurredBitmap $path 1400 900
+    if ($blur) {
+      $script:BgImage.Source = $blur
+    } else {
+      $bmp = New-Object System.Windows.Media.Imaging.BitmapImage
+      $bmp.BeginInit()
+      $bmp.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+      $bmp.UriSource = (New-Object System.Uri($path))
+      $bmp.EndInit()
+      $script:BgImage.Source = $bmp
+    }
     Refresh-GlassPanels
   } catch {}
 }
@@ -1384,8 +1424,8 @@ function Build-SettingsWindow {
     $sg = New-Object System.Windows.Media.LinearGradientBrush
     $sg.StartPoint = New-Object System.Windows.Point(0.5, 0)
     $sg.EndPoint = New-Object System.Windows.Point(0.5, 1)
-    $sg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.Color]::FromArgb(206, 255, 255, 255), 0)))
-    $sg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.Color]::FromArgb(168, 255, 255, 255), 1)))
+    $sg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.Color]::FromArgb(112, 255, 255, 255), 0)))
+    $sg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.Color]::FromArgb(74, 255, 255, 255), 1)))
     $scrim.Fill = $sg
   } catch { $scrim.Fill = New-Brush '#ffffff' 0.55 }
   $script:ScrimRect = $scrim

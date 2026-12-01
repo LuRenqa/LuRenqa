@@ -3,6 +3,30 @@
 
 $script:PerfLock = $false
 
+# 列出当前有窗口的软件，第一项是「无（监测所有帧率）」
+function Perf-Fill-AppList($u) {
+  try {
+    if (-not $u -or -not $u.targetCombo) { return }
+    $combo = $u.targetCombo
+    $sel = [int]$combo.SelectedIndex
+    $combo.Items.Clear()
+    [void]$combo.Items.Add((T 'recAllApps'))
+    $list = @(@{ pid = 0; name = '' })
+    $procs = @(Get-Process -ErrorAction SilentlyContinue |
+      Where-Object { $_.MainWindowTitle -and $_.ProcessName -notmatch 'powershell|pwsh|conhost' } |
+      Sort-Object -Property WorkingSet64 -Descending | Select-Object -First 14)
+    foreach ($p in $procs) {
+      $label = [string]$p.ProcessName + '.exe  (pid ' + [string]$p.Id + ')  ' + [string]$p.MainWindowTitle
+      if ($label.Length -gt 48) { $label = $label.Substring(0, 47) + '…' }
+      [void]$combo.Items.Add($label)
+      $list += @{ pid = [int]$p.Id; name = [string]$p.ProcessName }
+    }
+    $u.targetList = $list
+    if ($sel -ge 0 -and $sel -lt $combo.Items.Count) { $combo.SelectedIndex = $sel }
+    else { $combo.SelectedIndex = 0 }
+  } catch { Perf-Log ('appList: ' + $_.Exception.Message) }
+}
+
 function Perf-Record-Start($u) {
   try {
     if (-not $u) { return }
@@ -31,8 +55,25 @@ function Perf-Record-Start($u) {
       disp = ''
       gpuInfo = @()
     }
+    # 选中了哪个软件就只记它的帧率（0 = 无，跟之前一样跟随前台）
+    $targetPid = 0
+    $targetName = ''
+    try {
+      $idx = [int]$u.targetCombo.SelectedIndex
+      if ($idx -gt 0 -and $u.targetList -and $idx -lt $u.targetList.Count) {
+        $targetPid = [int]$u.targetList[$idx].pid
+        $targetName = [string]$u.targetList[$idx].name
+      }
+    } catch {}
+    $u.rec.target = $targetPid
+    $u.rec.targetName = $targetName
     $script:PerfLock = $true
-    Perf-Log ('record: start, limit=' + $limit + 's')
+    Perf-Log ('record: start, limit=' + $limit + 's, target=' + [string]$targetPid + ' ' + $targetName)
+    try { if ($u.targetCombo) { $u.targetCombo.IsEnabled = $false } } catch {}
+    try { if ($u.btnRefreshApps) { $u.btnRefreshApps.IsEnabled = $false } } catch {}
+    if ($targetPid -gt 0) {
+      try { Perf-Start-FpsMonitor $u $targetPid $true } catch {}
+    }
     # 强制小窗（锁定中，用户改不了）
     Perf-Set-Mode 'mini'
     try { $u.btnRecord.Child.Text = (T 'stopRecord') } catch {}
@@ -49,6 +90,12 @@ function Perf-Record-Stop($u) {
     Perf-Log ('record: stop, samples=' + $rec.t.Count)
     try { $u.btnRecord.Child.Text = (T 'startRecord') } catch {}
     try { $u.btnRecord.Background = New-Brush '#1b2456' 1 } catch {}
+    try { if ($u.targetCombo) { $u.targetCombo.IsEnabled = $true } } catch {}
+    try { if ($u.btnRefreshApps) { $u.btnRefreshApps.IsEnabled = $true } } catch {}
+    if ([int]$rec.target -gt 0) {
+      # 录完了，监视器回到"跟随前台"
+      try { Perf-Start-FpsMonitor $u 0 $true } catch {}
+    }
     Perf-Set-Mode 'max'
     $path = Perf-Write-Report $rec $u
     if ($path) {
@@ -261,6 +308,7 @@ function Perf-Write-Report($rec, $u) {
     $rows += @('显示器', (Perf-Esc ([string]$rec.disp)))
     $rows += @('峰值功耗', (Perf-Num $cPow.max 0) + ' W')
     $rows += @('帧率', '平均 ' + (Perf-Num $cFps.avg 0) + ' 帧 · 最低 ' + (Perf-Num $cFps.min 0) + ' 帧')
+    $rows += @('监控软件', $(if ($rec.targetName) { (Perf-Esc ([string]$rec.targetName + '（pid ' + [string]$rec.target + '）')) } else { '无（所有帧率）' }))
     $rows += @('采样间隔', '1 秒')
     $rows += @('记录上限', '1 小时（到点自动结束并出报告）')
     for ($i = 0; $i -lt $rows.Count; $i += 2) {

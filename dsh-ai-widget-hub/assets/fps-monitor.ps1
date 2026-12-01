@@ -1,4 +1,4 @@
-param([string]$OutFile, [string]$StopFile, [int]$InitialPid = 0, [int]$ParentPid = 0)
+param([string]$OutFile, [string]$StopFile, [int]$InitialPid = 0, [int]$ParentPid = 0, [int]$TargetPid = 0)
 try {
   Add-Type @"
 using System;
@@ -22,8 +22,18 @@ while (-not (Test-Path $StopFile)) {
   if ($ParentPid -gt 0) { try { if (-not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) { break } } catch {} }
   $fps = 0
   $app = ''
+  # recording: follow this pid only (do not chase the foreground window); exit when it dies
+  if ($TargetPid -gt 0) {
+    $tp = Get-Process -Id $TargetPid -ErrorAction SilentlyContinue
+    if (-not $tp) {
+      try { Set-Content -LiteralPath $OutFile -Value ('0|' + $curApp) -Encoding UTF8 } catch {}
+      break
+    }
+    $curPid = $TargetPid
+    $curApp = [string]$tp.ProcessName
+  }
   try {
-    $hwnd = [FgWin]::GetForegroundWindow()
+    if ($TargetPid -gt 0) { $hwnd = [IntPtr]::Zero } else { $hwnd = [FgWin]::GetForegroundWindow() }
     $fgPid = 0
     [void][FgWin]::GetWindowThreadProcessId($hwnd, [ref]$fgPid)
     if ($fgPid -gt 0) {
