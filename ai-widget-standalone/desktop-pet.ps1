@@ -2461,8 +2461,11 @@ function Open-SoundMenu($st) {
     $win.Background = [System.Windows.Media.Brushes]::Transparent
     $win.ShowInTaskbar = $false
     $win.Topmost = $true
-    $win.Width = 340
+    $win.Width = 360
     $win.Height = 330
+    # 内容随音效文件数量变长，固定高度会把底部「关闭窗口」压出窗口外
+    $win.SizeToContent = [System.Windows.SizeToContent]::Height
+    $win.MaxHeight = [math]::Max(420, ([double][System.Windows.SystemParameters]::WorkArea.Height - 120))
     $border = New-Object System.Windows.Controls.Border
     $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
     $border.Background = New-Brush '#fbfaff' 0.98
@@ -2655,12 +2658,6 @@ function Open-SoundMenu($st) {
       [void]$sndRow.Children.Add($pb2)
     }
     [void]$stack.Children.Add($sndRow)
-    $sndClose = New-RoundButton (T 'closeWin') '#eef0f7' '#2a2140' 28 10
-    $sndClose.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
-    $sndClose.Margin = New-Object System.Windows.Thickness(0, 8, 0, 0)
-    $sndClose.Tag = $win
-    $sndClose.add_MouseLeftButtonUp({ param($sender, $e) try { $sender.Tag.Close(); $e.Handled = $true } catch {} })
-    [void]$stack.Children.Add($sndClose)
     try { & $sndPaint $sndBtns $sndNow $curPick } catch {}
 
     $btnTest = New-RoundButton '试听按压音效' '#eef0f7' '#2a2140' 28 10
@@ -2674,16 +2671,23 @@ function Open-SoundMenu($st) {
     $btnClose.add_MouseLeftButtonUp({ param($sender, $e) try { $sender.Tag.Close(); $e.Handled = $true } catch {} })
     [void]$stack.Children.Add($btnClose)
 
+    try { $win.Opacity = 0 } catch {}
+    $win.Show()
+    $win.UpdateLayout()
+    $hS = [double]$win.ActualHeight
+    if ($hS -le 0) { $hS = 330 }
+    $wS = [double]$win.ActualWidth
+    if ($wS -le 0) { $wS = 360 }
     $waS = [System.Windows.SystemParameters]::WorkArea
-    $leftS = [double]($st.Win.Left - 310)
+    $leftS = [double]($st.Win.Left - $wS - 8)
     if ($leftS -lt $waS.Left) { $leftS = [double]($st.Win.Left + $st.Win.Width + 8) }
-    if (($leftS + $win.Width) -gt $waS.Right) { $leftS = [double]($waS.Right - $win.Width) }
-    $topS = [double]($st.Win.Top + $st.Win.Height - $win.Height)
+    if (($leftS + $wS) -gt $waS.Right) { $leftS = [double]($waS.Right - $wS) }
+    $topS = [double]($st.Win.Top + $st.Win.Height - $hS)
     if ($topS -lt $waS.Top) { $topS = [double]$waS.Top }
-    if (($topS + $win.Height) -gt $waS.Bottom) { $topS = [double]($waS.Bottom - $win.Height) }
+    if (($topS + $hS) -gt $waS.Bottom) { $topS = [double]($waS.Bottom - $hS) }
     $win.Left = $leftS
     $win.Top = $topS
-    $win.Show()
+    try { $win.Opacity = 1 } catch {}
     try { $win.Activate() } catch {}
   } catch {}
 }
@@ -3726,6 +3730,16 @@ function New-Pet($cfg) {
       $perfTimer.add_Tick({ param($t1, $t2) try { $t1.Stop(); Open-Performance $t1.Tag } catch { Add-Content -LiteralPath ($env:TEMP + '\aihub-perf-error.log') -Value ($_.Exception.Message + " | " + $_.ScriptStackTrace) -Encoding UTF8 } })
       $perfTimer.Start()
       $st.PerfAutoTimer = $perfTimer
+    }
+  } catch {}
+  # 调试：AIHUB_DEBUG_OPEN=sound 时直接打开音效设置（验收用）
+  try {
+    if ($env:AIHUB_DEBUG_OPEN -eq 'sound') {
+      $dbgSound = New-Object System.Windows.Threading.DispatcherTimer
+      $dbgSound.Interval = [TimeSpan]::FromSeconds(2)
+      $dbgSound.Tag = $st
+      $dbgSound.add_Tick({ param($s2, $e2) try { $s2.Stop(); Open-SoundMenu $s2.Tag } catch {} })
+      $dbgSound.Start()
     }
   } catch {}
   return $st

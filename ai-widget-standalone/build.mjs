@@ -325,6 +325,16 @@ const PERF_HOOK = [
   '      $st.PerfAutoTimer = $perfTimer',
   '    }',
   '  } catch {}',
+  '  # 调试：AIHUB_DEBUG_OPEN=sound 时直接打开音效设置（验收用）',
+  '  try {',
+  "    if ($env:AIHUB_DEBUG_OPEN -eq 'sound') {",
+  '      $dbgSound = New-Object System.Windows.Threading.DispatcherTimer',
+  '      $dbgSound.Interval = [TimeSpan]::FromSeconds(2)',
+  '      $dbgSound.Tag = $st',
+  '      $dbgSound.add_Tick({ param($s2, $e2) try { $s2.Stop(); Open-SoundMenu $s2.Tag } catch {} })',
+  '      $dbgSound.Start()',
+  '    }',
+  '  } catch {}',
   '  return $st',
 ].join('\n')
 replaceOnce(
@@ -422,21 +432,6 @@ replaceOnce(
   '    if ($pick -and (Test-Path -LiteralPath $pick)) { $path = $pick }\n' +
   '  } catch {}',
   'play-sound pick',
-)
-
-// ── 11.993 音效设置窗口加「关闭」按钮 ───────────────────────────────────────
-replaceOnce(
-  '    [void]$stack.Children.Add($sndRow)',
-  [
-    '    [void]$stack.Children.Add($sndRow)',
-    '    $sndClose = New-RoundButton (T \u0027closeWin\u0027) \u0027#eef0f7\u0027 \u0027#2a2140\u0027 28 10',
-    '    $sndClose.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right',
-    '    $sndClose.Margin = New-Object System.Windows.Thickness(0, 8, 0, 0)',
-    '    $sndClose.Tag = $win',
-    '    $sndClose.add_MouseLeftButtonUp({ param($sender, $e) try { $sender.Tag.Close(); $e.Handled = $true } catch {} })',
-    '    [void]$stack.Children.Add($sndClose)',
-  ].join('\n'),
-  'sound close button',
 )
 
 // ── 11.994 菜单加「最小化到状态栏」（收到托盘图标，点图标恢复）──────────────
