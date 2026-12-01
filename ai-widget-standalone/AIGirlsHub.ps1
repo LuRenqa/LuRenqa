@@ -119,6 +119,10 @@ $script:Str = @{
                      en = 'Nine desktop pets, each with its own switch. Balance and peak hours come from the official DeepSeek API and need an API key.' }
     apiKey        = @{ 'zh-CN' = 'API Key'; 'zh-TW' = 'API Key'; en = 'API Key' }
   glassMode     = @{ 'zh-CN' = '液态玻璃'; 'zh-TW' = '液態玻璃'; en = 'Liquid glass' }
+  reportDir     = @{ 'zh-CN' = '报告目录'; 'zh-TW' = '報告目錄'; en = 'Report folder' }
+  reportPick    = @{ 'zh-CN' = '选择…'; 'zh-TW' = '選擇…'; en = 'Browse…' }
+  reportReset   = @{ 'zh-CN' = '默认'; 'zh-TW' = '預設'; en = 'Default' }
+  reportTip     = @{ 'zh-CN' = '性能监控「开始记录」结束后的 HTML 报告存到这里'; 'zh-TW' = '效能監控「開始記錄」結束後的 HTML 報告存到這裡'; en = 'Where performance reports are saved' }
   glassHint     = @{ 'zh-CN' = '卡片半透明磨砂，背景壁纸透出来'; 'zh-TW' = '卡片半透明磨砂，背景桌布透出來'; en = 'Frosted translucent cards over the wallpaper' }
   langLabel     = @{ 'zh-CN' = '语言'; 'zh-TW' = '語言'; en = 'Language' }
   saveTest      = @{ 'zh-CN' = '保存并测试'; 'zh-TW' = '儲存並測試'; en = 'Save & test' }
@@ -257,6 +261,7 @@ function Default-Settings() {
     lang = (Detect-DefaultLang)
     uiBackground = 'mimo'
     glass = $true
+    reportDir = ''
     bg = (New-BgMap 'auto')
   }
 }
@@ -280,6 +285,7 @@ function Load-Settings() {
     }
     if ($s.uiBackground) { $def.uiBackground = [string]$s.uiBackground }
     if ($null -ne $s.glass) { $def.glass = [bool]$s.glass }
+    if ($null -ne $s.reportDir) { $def.reportDir = [string]$s.reportDir }
     # v3：改回清晰壁纸 + 模块玻璃；老配置一次性迁到 MIMO
     try { if ([int]$s.version -lt 5) { $def.uiBackground = 'mimo' } } catch {}
     if ($s.bg) {
@@ -306,7 +312,7 @@ function Save-Settings() {
     if (@('none', 'auto', 'ui') -notcontains $v) { $v = 'auto' }
     $bg[$w.id] = $v
   }
-  $obj = [pscustomobject]@{ version = 6; apiKey = [string]$script:Settings.apiKey; enabled = $enabled; autoStartPet = [bool]$script:Settings.autoStartPet; lang = [string]$script:Lang; uiBackground = [string]$script:Settings.uiBackground; glass = [bool]$script:Settings.glass; bg = $bg }
+  $obj = [pscustomobject]@{ version = 7; apiKey = [string]$script:Settings.apiKey; enabled = $enabled; autoStartPet = [bool]$script:Settings.autoStartPet; lang = [string]$script:Lang; uiBackground = [string]$script:Settings.uiBackground; glass = [bool]$script:Settings.glass; reportDir = [string]$script:Settings.reportDir; bg = $bg }
   Write-Json $script:SettingsFile $obj | Out-Null
 }
 
@@ -560,6 +566,7 @@ function Write-PetConfig {
         img3 = $img3
         sound1 = $sound
         bg = ''
+        reportDir = [string]$script:Settings.reportDir
         data = $data
       }
       [void]$pets.Add($pet)
@@ -845,6 +852,20 @@ function Refresh-GlassPanels {
   } catch {}
 }
 
+# 报告目录的显示文本：设置过就显示设置值，否则显示默认位置
+function Get-ReportDir {
+  try {
+    $d = [string]$script:Settings.reportDir
+    if ($d) { return $d }
+  } catch {}
+  try { return (Join-Path (Split-Path -Parent $script:PetConfigFile) 'reports') } catch {}
+  return (Join-Path $env:LOCALAPPDATA 'AI娘集中营eports')
+}
+
+function Update-ReportPathBox {
+  try { if ($script:ReportPathBox) { $script:ReportPathBox.Text = (Get-ReportDir) } } catch {}
+}
+
 function Build-Card($w) {
   $border = New-Object System.Windows.Controls.Border
   $border.Width = 392
@@ -1047,6 +1068,66 @@ function Build-SettingsWindow {
   $glassHint.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
   [void]$glassRow.Children.Add($glassHint)
   [void]$head.Children.Add($glassRow)
+
+  # 报告目录：显示当前路径 + 选择 + 恢复默认
+  $repRow = New-Object System.Windows.Controls.StackPanel
+  $repRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+  $repRow.Margin = New-Object System.Windows.Thickness(0, 0, 0, 10)
+  $repLabel = New-Text (T 'reportDir') 13 '#2a2140' $true
+  $repLabel.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+  $repLabel.Width = 88
+  [void]$repRow.Children.Add($repLabel)
+  $repPathBox = New-Object System.Windows.Controls.TextBox
+  $repPathBox.Width = 420
+  $repPathBox.Height = 26
+  $repPathBox.FontSize = 12
+  $repPathBox.IsReadOnly = $true
+  $repPathBox.VerticalContentAlignment = [System.Windows.VerticalAlignment]::Center
+  $script:ReportPathBox = $repPathBox
+  [void]$repRow.Children.Add($repPathBox)
+  $btnPickRep = New-PillButton (T 'reportPick') '#2a2140' 0.72
+  $btnPickRep.Height = 26
+  $btnPickRep.Margin = New-Object System.Windows.Thickness(8, 0, 0, 0)
+  $btnPickRep.Padding = New-Object System.Windows.Thickness(12, 3, 12, 3)
+  $btnPickRep.add_Click({
+    param($sender, $e)
+    try {
+      $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+      $dlg.Description = (T 'reportTip')
+      $dlg.ShowNewFolderButton = $true
+      $cur = [string]$script:Settings.reportDir
+      if ($cur -and (Test-Path -LiteralPath $cur)) { $dlg.SelectedPath = $cur }
+      if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+        $script:Settings.reportDir = [string]$dlg.SelectedPath
+        Save-Settings
+        Write-PetConfig | Out-Null
+        Update-ReportPathBox
+      }
+      $e.Handled = $true
+    } catch {}
+  })
+  [void]$repRow.Children.Add($btnPickRep)
+  $btnResetRep = New-PillButton (T 'reportReset') '#2a2140' 0.55
+  $btnResetRep.Height = 26
+  $btnResetRep.Margin = New-Object System.Windows.Thickness(8, 0, 0, 0)
+  $btnResetRep.Padding = New-Object System.Windows.Thickness(12, 3, 12, 3)
+  $btnResetRep.add_Click({
+    param($sender, $e)
+    try {
+      $script:Settings.reportDir = ''
+      Save-Settings
+      Write-PetConfig | Out-Null
+      Update-ReportPathBox
+      $e.Handled = $true
+    } catch {}
+  })
+  [void]$repRow.Children.Add($btnResetRep)
+  $repHint = New-Text (T 'reportTip') 11 '#6b7280'
+  $repHint.Margin = New-Object System.Windows.Thickness(10, 0, 0, 0)
+  $repHint.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+  [void]$repRow.Children.Add($repHint)
+  [void]$head.Children.Add($repRow)
+  Update-ReportPathBox
 
   $keyRow = New-Object System.Windows.Controls.StackPanel
   $keyRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal

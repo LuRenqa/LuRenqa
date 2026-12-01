@@ -242,20 +242,26 @@ function Initialize-Lhm($st) {
 }
 
 function Update-LhmTemps($st) {
-  $res = @{ cpu = -1; gpus = @(); loads = @(); volts = @(); powers = @(); mems = @() }
+  $res = @{ cpu = -1; cpuClk = -1; gpus = @(); loads = @(); volts = @(); powers = @(); mems = @(); clks = @() }
   try {
     if (-not $st.Lhm) { return $res }
     $cpuVals = @()
-    $gpuT = @(); $gpuL = @(); $gpuV = @(); $gpuP = @(); $gpuM = @()
+    $cpuClks = @()
+    $gpuT = @(); $gpuL = @(); $gpuV = @(); $gpuP = @(); $gpuM = @(); $gpuC = @()
     foreach ($hw in $st.Lhm.Hardware) {
       try { $hw.Update() } catch {}
       $ht = [string]$hw.HardwareType
       if ($ht -like '*Cpu*') {
         foreach ($sen in $hw.Sensors) {
-          try { if ([string]$sen.SensorType -eq 'Temperature' -and $null -ne $sen.Value) { $cpuVals += [double]$sen.Value } } catch {}
+          try {
+            $stype = [string]$sen.SensorType
+            if ($null -eq $sen.Value) { continue }
+            if ($stype -eq 'Temperature') { $cpuVals += [double]$sen.Value }
+            elseif ($stype -eq 'Clock') { $cpuClks += [double]$sen.Value }
+          } catch {}
         }
       } elseif ($ht -like '*Gpu*') {
-        $tv = 0; $lv = -1; $vv = -1; $pv = -1; $mv = 0
+        $tv = 0; $lv = -1; $vv = -1; $pv = -1; $mv = 0; $ck = -1
         foreach ($sen in $hw.Sensors) {
           try {
             $stype = [string]$sen.SensorType
@@ -267,20 +273,26 @@ function Update-LhmTemps($st) {
             elseif ($stype -eq 'Voltage' -and $nm -eq 'GPU Core') { $vv = $val }
             elseif ($stype -eq 'Power' -and $nm -like 'GPU Package*') { $pv = $val }
             elseif ($stype -eq 'SmallData' -and $nm -eq 'GPU Memory Total') { $mv = $val }
+            elseif ($stype -eq 'Clock' -and $nm -eq 'GPU Core') { $ck = $val }
           } catch {}
         }
-        $gpuT += $tv; $gpuL += $lv; $gpuV += $vv; $gpuP += $pv; $gpuM += $mv
+        $gpuT += $tv; $gpuL += $lv; $gpuV += $vv; $gpuP += $pv; $gpuM += $mv; $gpuC += $ck
       }
     }
     if ($cpuVals.Count -gt 0) {
       $best = ($cpuVals | Where-Object { $_ -gt 0 } | Measure-Object -Maximum).Maximum
       if ($null -ne $best) { $res.cpu = [math]::Round([double]$best, 1) }
     }
+    if ($cpuClks.Count -gt 0) {
+      $cbest = ($cpuClks | Where-Object { $_ -gt 0 } | Measure-Object -Maximum).Maximum
+      if ($null -ne $cbest) { $res.cpuClk = [math]::Round([double]$cbest, 0) }
+    }
     $res.gpus = @($gpuT | Where-Object { $_ -gt 0 })
     $res.loads = @($gpuL | Where-Object { $_ -ge 0 })
     $res.volts = @($gpuV | Where-Object { $_ -gt 0 })
     $res.powers = @($gpuP | Where-Object { $_ -ge 0 })
     $res.mems = @($gpuM | Where-Object { $_ -gt 0 })
+    $res.clks = @($gpuC | Where-Object { $_ -gt 0 })
   } catch {}
   return $res
 }
@@ -999,11 +1011,15 @@ function Perf-Tick($u) {
     $gpuTemps = @()
     $gpuLoads = @()
     $gpuPowers = @()
+    $cpuClkMHz = -1
+    $gpuClkMHz = 0
     if ($temps) {
       $cpuTemp = [double]$temps.cpu
       $gpuTemps = @($temps.gpus)
       $gpuLoads = @($temps.loads)
       $gpuPowers = @($temps.powers)
+      try { $cpuClkMHz = [double]$temps.cpuClk } catch {}
+      try { if ($temps.clks.Count -gt 0) { $gpuClkMHz = [double]$temps.clks[0] } } catch {}
     }
     $u.cpuTemp = $cpuTemp
 
@@ -1107,7 +1123,7 @@ function Perf-Tick($u) {
 
     # 记录采样（1 秒 1 点）
     if ($u.rec) {
-      try { Perf-Record-Sample $u $cpuPct $cpuTemp $gpuLoads $gpuTemps $rxKB $txKB $memPct $powTotal $plotFps } catch { Perf-Log ('record hook: ' + $_.Exception.Message) }
+      try { Perf-Record-Sample $u $cpuPct $cpuTemp $gpuLoads $gpuTemps $rxKB $txKB $memPct $powTotal $plotFps $cpuClkMHz $gpuClkMHz } catch { Perf-Log ('record hook: ' + $_.Exception.Message) }
     }
 
     # 调试：几何尺寸（只有 AIHUB_PERF_DEBUG_COLORS=1 才记）
@@ -1148,7 +1164,7 @@ function Perf-Tick($u) {
 }
 
 # ── 8.5 性能记录：采集 / 锁定 / 生成报告 ───────────────────────────────────
-# 记录期间：强制小窗、禁止切模式、最多 1 小时；结束后回最大化并写出 HTML 报告。
+# 记录期间：强制小窗、禁止切模式、最多 1 小时；结束后回最大化并写出可交互的 HTML 报告。
 
 $script:PerfLock = $false
 
@@ -1162,24 +1178,23 @@ function Perf-Record-Start($u) {
     $u.rec = @{
       start = Get-Date
       limit = $limit
-      max = 7200
       t = New-Object System.Collections.ArrayList
       cpu = New-Object System.Collections.ArrayList
       cpuT = New-Object System.Collections.ArrayList
+      cpuClk = New-Object System.Collections.ArrayList
       gpuL = New-Object System.Collections.ArrayList
       gpuT = New-Object System.Collections.ArrayList
+      gpuClk = New-Object System.Collections.ArrayList
       rx = New-Object System.Collections.ArrayList
       tx = New-Object System.Collections.ArrayList
       mem = New-Object System.Collections.ArrayList
       pow = New-Object System.Collections.ArrayList
       fps = New-Object System.Collections.ArrayList
-      gpuNames = @()
       cpuName = ''
       memTotal = 0
       memFreq = ''
       disp = ''
       gpuInfo = @()
-      err = ''
     }
     $script:PerfLock = $true
     Perf-Log ('record: start, limit=' + $limit + 's')
@@ -1187,7 +1202,6 @@ function Perf-Record-Start($u) {
     Perf-Set-Mode 'mini'
     try { $u.btnRecord.Child.Text = (T 'stopRecord') } catch {}
     try { $u.btnRecord.Background = New-Brush '#b0303a' 0.95 } catch {}
-    try { $u.miniLine.Text = (T 'recHint') } catch {}
   } catch { Perf-Log ('record start: ' + $_.Exception.Message) }
 }
 
@@ -1216,7 +1230,7 @@ function Perf-Record-Toggle($u) {
 }
 
 # 每秒往记录里塞一个采样点（和界面上的曲线同源）
-function Perf-Record-Sample($u, $cpuPct, $cpuTemp, $gpuLoads, $gpuTemps, $rxKB, $txKB, $memPct, $powW, $fps) {
+function Perf-Record-Sample($u, $cpuPct, $cpuTemp, $gpuLoads, $gpuTemps, $rxKB, $txKB, $memPct, $powW, $fps, $cpuClk, $gpuClk) {
   try {
     if (-not $u -or -not $u.rec) { return }
     $rec = $u.rec
@@ -1224,9 +1238,12 @@ function Perf-Record-Sample($u, $cpuPct, $cpuTemp, $gpuLoads, $gpuTemps, $rxKB, 
     if ([double]$cpuTemp -lt 0) { $cpuTemp = 0 }
     if ([double]$cpuPct -lt 0) { $cpuPct = 0 }
     if ([double]$memPct -lt 0) { $memPct = 0 }
+    if ([double]$cpuClk -lt 0) { $cpuClk = 0 }
+    if ([double]$gpuClk -lt 0) { $gpuClk = 0 }
     [void]$rec.t.Add($el)
     [void]$rec.cpu.Add([double]$cpuPct)
     [void]$rec.cpuT.Add([double]$cpuTemp)
+    [void]$rec.cpuClk.Add([double]$cpuClk)
     $l0 = 0.0; $t0 = 0.0
     try { if ($gpuLoads.Count -gt 0) { $l0 = [double]$gpuLoads[0] } } catch {}
     try { if ($gpuTemps.Count -gt 0) { $t0 = [double]$gpuTemps[0] } } catch {}
@@ -1234,6 +1251,7 @@ function Perf-Record-Sample($u, $cpuPct, $cpuTemp, $gpuLoads, $gpuTemps, $rxKB, 
     if ($t0 -lt 0) { $t0 = 0 }
     [void]$rec.gpuL.Add($l0)
     [void]$rec.gpuT.Add($t0)
+    [void]$rec.gpuClk.Add([double]$gpuClk)
     [void]$rec.rx.Add([double]$rxKB)
     [void]$rec.tx.Add([double]$txKB)
     [void]$rec.mem.Add([double]$memPct)
@@ -1246,7 +1264,6 @@ function Perf-Record-Sample($u, $cpuPct, $cpuTemp, $gpuLoads, $gpuTemps, $rxKB, 
     if ($rec.gpuInfo.Count -eq 0 -and $u.gpuCards) {
       foreach ($gc in $u.gpuCards) { try { $rec.gpuInfo += [string]$gc.name.Text } catch {} }
     }
-    # 到点自动收尾
     if ($el -ge [int]$rec.limit) {
       Perf-Log ('record: 到达上限 ' + $rec.limit + 's，自动结束')
       Perf-Record-Stop $u
@@ -1254,7 +1271,7 @@ function Perf-Record-Sample($u, $cpuPct, $cpuTemp, $gpuLoads, $gpuTemps, $rxKB, 
   } catch { Perf-Log ('record sample: ' + $_.Exception.Message) }
 }
 
-# ── 报告（自包含 HTML，曲线是内联 SVG，双击就能看，也能另存/打印）──────────
+# ── 报告工具 ───────────────────────────────────────────────────────────────
 function Perf-Num($v, [int]$d = 1) {
   try { return ([math]::Round([double]$v, $d)).ToString([System.Globalization.CultureInfo]::InvariantCulture) } catch { return '0' }
 }
@@ -1262,8 +1279,7 @@ function Perf-Num($v, [int]$d = 1) {
 function Perf-Stat($vals) {
   $r = @{ n = 0; min = 0.0; max = 0.0; avg = 0.0 }
   try {
-    $n = $vals.Count
-    if ($n -lt 1) { return $r }
+    if ($vals.Count -lt 1) { return $r }
     $mn = [double]::MaxValue; $mx = [double]::MinValue; $sum = 0.0; $c = 0
     foreach ($v in $vals) {
       $x = [double]$v
@@ -1294,8 +1310,7 @@ function Perf-Svg($vals, [double]$minV, [double]$maxV, [string]$color) {
       if ($first) { [void]$sb.Append((Perf-Num $x) + ',' + (Perf-Num $y)); $first = $false }
       else { [void]$sb.Append(' ' + (Perf-Num $x) + ',' + (Perf-Num $y)) }
     }
-    $pts = $sb.ToString()
-    return '<svg viewBox="0 0 ' + (Perf-Num $w 0) + ' ' + (Perf-Num $h 0) + '" preserveAspectRatio="none"><defs><linearGradient id="g' + ($color -replace '[^0-9a-zA-Z]', '') + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="' + $color + '" stop-opacity="0.34"/><stop offset="100%" stop-color="' + $color + '" stop-opacity="0"/></linearGradient></defs><polyline points="' + $pts + '" fill="none" stroke="' + $color + '" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>'
+    return '<svg viewBox="0 0 620 120" preserveAspectRatio="none"><polyline points="' + $sb.ToString() + '" fill="none" stroke="' + $color + '" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>'
   } catch { return '<div class="empty">曲线生成失败</div>' }
 }
 
@@ -1303,13 +1318,31 @@ function Perf-Esc([string]$s) {
   try { return ([string]$s).Replace('&', '&amp;').Replace('<', '&lt;').Replace('>', '&gt;') } catch { return '' }
 }
 
+function Perf-JsonArr($vals, [int]$d = 1) {
+  try {
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.Append('[')
+    for ($i = 0; $i -lt $vals.Count; $i++) {
+      if ($i -gt 0) { [void]$sb.Append(',') }
+      [void]$sb.Append((Perf-Num ([double]$vals[$i]) $d))
+    }
+    [void]$sb.Append(']')
+    return $sb.ToString()
+  } catch { return '[]' }
+}
+
 function Perf-Write-Report($rec, $u) {
   try {
-    $base = ''
-    try { $base = Split-Path -Parent $ConfigFile } catch {}
-    if (-not $base) { $base = Join-Path $env:LOCALAPPDATA 'AI娘集中营' }
-    $dir = Join-Path $base 'reports'
+    # 报告目录：设置里指定的优先，否则放在数据目录的 reports 下
+    $dir = ''
+    try { if ($u -and $u.st -and $u.st.Cfg) { $dir = [string]$u.st.Cfg.reportDir } } catch {}
+    if (-not $dir) {
+      try { $dir = Split-Path -Parent $ConfigFile } catch {}
+      if ($dir) { $dir = Join-Path $dir 'reports' }
+    }
+    if (-not $dir) { $dir = Join-Path $env:LOCALAPPDATA 'AI娘集中营\reports' }
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+
     $stamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
     $path = Join-Path $dir ('性能记录-' + $stamp + '.html')
     $dur = 0
@@ -1318,8 +1351,10 @@ function Perf-Write-Report($rec, $u) {
 
     $cCpu = Perf-Stat $rec.cpu
     $cCpuT = Perf-Stat $rec.cpuT
+    $cCpuC = Perf-Stat $rec.cpuClk
     $cGpuL = Perf-Stat $rec.gpuL
     $cGpuT = Perf-Stat $rec.gpuT
+    $cGpuC = Perf-Stat $rec.gpuClk
     $cRx = Perf-Stat $rec.rx
     $cTx = Perf-Stat $rec.tx
     $cMem = Perf-Stat $rec.mem
@@ -1330,41 +1365,56 @@ function Perf-Write-Report($rec, $u) {
     [void]$sb.Append('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">')
     [void]$sb.Append('<title>性能记录 · ' + $stamp + '</title><style>')
     [void]$sb.Append('body{margin:0;background:#0a1220;color:#e8f1ff;font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif}')
-    [void]$sb.Append('.wrap{max-width:980px;margin:0 auto;padding:28px 20px 60px}')
+    [void]$sb.Append('.wrap{max-width:1000px;margin:0 auto;padding:28px 20px 60px}')
     [void]$sb.Append('h1{font-size:24px;margin:0 0 6px;color:#7fe3ff}')
-    [void]$sb.Append('.meta{color:#9fb2c9;font-size:12.5px;margin-bottom:22px;white-space:pre-wrap}')
+    [void]$sb.Append('.meta{color:#9fb2c9;font-size:12.5px;margin-bottom:18px;white-space:pre-wrap}')
+    [void]$sb.Append('.tipbar{color:#8fa8c2;font-size:12px;margin:0 0 18px;padding:8px 12px;border:1px dashed rgba(127,227,255,.28);border-radius:10px}')
     [void]$sb.Append('.card{background:linear-gradient(180deg,rgba(255,255,255,.075),rgba(255,255,255,.03));border:1px solid rgba(127,227,255,.22);border-radius:16px;padding:14px 16px;margin:0 0 14px}')
     [void]$sb.Append('.card h2{font-size:15px;margin:0 0 4px;color:#cfe6ff;font-weight:600}')
     [void]$sb.Append('.stat{color:#93a9c4;font-size:12.5px;margin:0 0 8px}')
     [void]$sb.Append('.stat b{color:#7fe3ff;font-weight:600}')
-    [void]$sb.Append('svg{width:100%;height:130px;display:block;background:rgba(7,16,38,.55);border-radius:10px}')
+    [void]$sb.Append('.plot{position:relative;background:rgba(7,16,38,.55);border-radius:10px;overflow:hidden;cursor:crosshair}')
+    [void]$sb.Append('.plot svg{width:100%;height:130px;display:block}')
+    [void]$sb.Append('.cur{position:absolute;top:0;bottom:0;width:1px;background:rgba(127,227,255,.85);box-shadow:0 0 6px rgba(127,227,255,.8);display:none;pointer-events:none}')
+    [void]$sb.Append('#tip{position:fixed;z-index:9;display:none;min-width:210px;background:rgba(10,20,34,.96);border:1px solid rgba(127,227,255,.45);border-radius:10px;padding:8px 10px;font-size:12px;color:#dbe9fb;box-shadow:0 8px 24px rgba(0,0,0,.5);pointer-events:none}')
+    [void]$sb.Append('#tip h4{margin:0 0 6px;font-size:12px;color:#7fe3ff;font-weight:600}')
+    [void]$sb.Append('#tip table{border-collapse:collapse;width:100%}')
+    [void]$sb.Append('#tip td{padding:1px 0;white-space:nowrap}')
+    [void]$sb.Append('#tip td:last-child{text-align:right;color:#eaf4ff;font-variant-numeric:tabular-nums}')
+    [void]$sb.Append('#tip i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px}')
     [void]$sb.Append('.empty{color:#7d8ea3;font-size:12px}')
     [void]$sb.Append('.kv{display:grid;grid-template-columns:120px 1fr;gap:4px 10px;font-size:12.5px;color:#a9bcd2}')
     [void]$sb.Append('footer{color:#69809a;font-size:11.5px;margin-top:24px}')
     [void]$sb.Append('</style></head><body><div class="wrap">')
 
     [void]$sb.Append('<h1>性能记录报告</h1>')
-    $meta = '记录时段：' + $rec.start.ToString('yyyy-MM-dd HH:mm:ss') + ' → ' + (Get-Date).ToString('HH:mm:ss')
+    $startStr = $rec.start.ToString('yyyy-MM-dd HH:mm:ss')
+    $meta = '记录时段：' + $startStr + ' → ' + (Get-Date).ToString('HH:mm:ss')
     $meta += '　·　时长 ' + [string]$mm + ' 分 ' + [string]$ss + ' 秒　·　采样 ' + [string]$rec.t.Count + ' 点（1 秒 1 点）'
     [void]$sb.Append('<div class="meta">' + (Perf-Esc $meta) + '</div>')
+    [void]$sb.Append('<div class="tipbar">鼠标移到任意曲线上 → 竖线会跟着走，右上角浮窗显示这一秒的全部数据（CPU/GPU 占用·温度·频率、网速、内存、功耗、帧率）。</div>')
 
-    function Card([string]$title, $stat, $svgHtml, [string]$unit, [int]$dec = 1) {
+    function Card([string]$title, $stat, $svgHtml, [string]$unit, [int]$dec = 1, [string]$key = '') {
       $line = '平均 <b>' + (Perf-Num $stat.avg $dec) + $unit + '</b>　·　最低 ' + (Perf-Num $stat.min $dec) + $unit + '　·　最高 ' + (Perf-Num $stat.max $dec) + $unit
-      return '<section class="card"><h2>' + (Perf-Esc $title) + '</h2><div class="stat">' + $line + '</div>' + $svgHtml + '</section>'
+      $cls = 'card'
+      return '<section class="' + $cls + '"><h2>' + (Perf-Esc $title) + '</h2><div class="stat">' + $line + '</div><div class="plot" data-key="' + $key + '">' + $svgHtml + '<div class="cur"></div></div></section>'
     }
 
-    [void]$sb.Append((Card 'CPU 占用' $cCpu (Perf-Svg $rec.cpu 0 100 '#61f7ff') ' %' 0))
-    $cTMax = [math]::Max(60, $cCpuT.max + 6); $cTMin = [math]::Max(0, $cCpuT.min - 6)
+    [void]$sb.Append((Card 'CPU 占用' $cCpu (Perf-Svg $rec.cpu 0 100 '#61f7ff') ' %' 0 'cpu'))
     if ($cCpuT.max -le 0) { [void]$sb.Append('<section class="card"><h2>CPU 温度</h2><div class="empty">这次没读到温度读数（LibreHardwareMonitor 没就绪 / 传感器不支持）</div></section>') }
-    else { [void]$sb.Append((Card 'CPU 温度' $cCpuT (Perf-Svg $rec.cpuT $cTMin $cTMax '#ffd166') '°C' 1)) }
-    $gTMax = [math]::Max(60, $cGpuT.max + 6); $gTMin = [math]::Max(0, $cGpuT.min - 6)
-    [void]$sb.Append((Card 'GPU 占用' $cGpuL (Perf-Svg $rec.gpuL 0 100 '#7fe3ff') ' %' 0))
-    [void]$sb.Append((Card 'GPU 温度' $cGpuT (Perf-Svg $rec.gpuT $gTMin $gTMax '#ff9f43') '°C' 1))
-    [void]$sb.Append((Card '下载速度' $cRx (Perf-Svg $rec.rx 0 ([math]::Max(64, $cRx.max * 1.1)) '#6dffb0') ' KB/s' 1))
-    [void]$sb.Append((Card '上传速度' $cTx (Perf-Svg $rec.tx 0 ([math]::Max(16, $cTx.max * 1.1)) '#a0b8ff') ' KB/s' 1))
-    [void]$sb.Append((Card '内存使用率' $cMem (Perf-Svg $rec.mem 0 100 '#c78fff') ' %' 1))
-    [void]$sb.Append((Card '功耗' $cPow (Perf-Svg $rec.pow 0 ([math]::Max(60, $cPow.max * 1.15)) '#5ce1e6') ' W' 0))
-    [void]$sb.Append((Card '帧率' $cFps (Perf-Svg $rec.fps 0 ([math]::Max(70, $cFps.max * 1.1)) '#9dff6d') ' 帧' 0))
+    else { [void]$sb.Append((Card 'CPU 温度' $cCpuT (Perf-Svg $rec.cpuT ([math]::Max(0, $cCpuT.min - 6)) ([math]::Max(60, $cCpuT.max + 6)) '#ffd166') '°C' 1 'cpuT')) }
+    if ($cCpuC.max -le 0) { [void]$sb.Append('<section class="card"><h2>CPU 频率</h2><div class="empty">这次没读到频率读数（CPU 时钟传感器不可用）</div></section>') }
+    else { [void]$sb.Append((Card 'CPU 频率' $cCpuC (Perf-Svg $rec.cpuClk ([math]::Max(0, $cCpuC.min - 200)) ($cCpuC.max + 200) '#9dff6d') ' MHz' 0 'cpuClk')) }
+    [void]$sb.Append((Card 'GPU 占用' $cGpuL (Perf-Svg $rec.gpuL 0 100 '#7fe3ff') ' %' 0 'gpuL'))
+    if ($cGpuT.max -le 0) { [void]$sb.Append('<section class="card"><h2>GPU 温度</h2><div class="empty">这次没读到 GPU 温度读数</div></section>') }
+    else { [void]$sb.Append((Card 'GPU 温度' $cGpuT (Perf-Svg $rec.gpuT ([math]::Max(0, $cGpuT.min - 6)) ([math]::Max(60, $cGpuT.max + 6)) '#ff9f43') '°C' 1 'gpuT')) }
+    if ($cGpuC.max -le 0) { [void]$sb.Append('<section class="card"><h2>GPU 频率</h2><div class="empty">这次没读到 GPU 频率读数（NVIDIA/AMD 驱动偶尔不给）</div></section>') }
+    else { [void]$sb.Append((Card 'GPU 频率' $cGpuC (Perf-Svg $rec.gpuClk ([math]::Max(0, $cGpuC.min - 200)) ($cGpuC.max + 200) '#c78fff') ' MHz' 0 'gpuClk')) }
+    [void]$sb.Append((Card '下载速度' $cRx (Perf-Svg $rec.rx 0 ([math]::Max(64, $cRx.max * 1.1)) '#6dffb0') ' KB/s' 1 'rx'))
+    [void]$sb.Append((Card '上传速度' $cTx (Perf-Svg $rec.tx 0 ([math]::Max(16, $cTx.max * 1.1)) '#a0b8ff') ' KB/s' 1 'tx'))
+    [void]$sb.Append((Card '内存使用率' $cMem (Perf-Svg $rec.mem 0 100 '#c78fff') ' %' 1 'mem'))
+    [void]$sb.Append((Card '功耗' $cPow (Perf-Svg $rec.pow 0 ([math]::Max(60, $cPow.max * 1.15)) '#5ce1e6') ' W' 0 'pow'))
+    [void]$sb.Append((Card '帧率' $cFps (Perf-Svg $rec.fps 0 ([math]::Max(70, $cFps.max * 1.1)) '#9dff6d') ' 帧' 0 'fps'))
 
     # 文字部分
     [void]$sb.Append('<section class="card"><h2>其他数据</h2><div class="kv">')
@@ -1382,7 +1432,79 @@ function Perf-Write-Report($rec, $u) {
       if ($i + 1 -lt $rows.Count) { [void]$sb.Append('<div>' + [string]$rows[$i] + '</div><div>' + [string]$rows[$i + 1] + '</div>') }
     }
     [void]$sb.Append('</div></section>')
-    [void]$sb.Append('<footer>由 AI娘集中营 · 性能监控生成 · ' + (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + '</footer>')
+
+    # 交互数据（hover 用）
+    $n = 0
+    try { $n = $rec.t.Count } catch {}
+    $t0Js = $rec.start.ToString('HH:mm:ss')
+    [void]$sb.Append('<div id="tip"></div>')
+    [void]$sb.Append('<script>var T0=' + (Perf-JsonStr $t0Js) + ';var DATA={n:' + [string]$n)
+    [void]$sb.Append(',t:' + (Perf-JsonArr $rec.t 0))
+    [void]$sb.Append(',cpu:' + (Perf-JsonArr $rec.cpu 1))
+    [void]$sb.Append(',cpuT:' + (Perf-JsonArr $rec.cpuT 1))
+    [void]$sb.Append(',cpuClk:' + (Perf-JsonArr $rec.cpuClk 0))
+    [void]$sb.Append(',gpuL:' + (Perf-JsonArr $rec.gpuL 1))
+    [void]$sb.Append(',gpuT:' + (Perf-JsonArr $rec.gpuT 1))
+    [void]$sb.Append(',gpuClk:' + (Perf-JsonArr $rec.gpuClk 0))
+    [void]$sb.Append(',rx:' + (Perf-JsonArr $rec.rx 1))
+    [void]$sb.Append(',tx:' + (Perf-JsonArr $rec.tx 1))
+    [void]$sb.Append(',mem:' + (Perf-JsonArr $rec.mem 1))
+    [void]$sb.Append(',pow:' + (Perf-JsonArr $rec.pow 0))
+    [void]$sb.Append(',fps:' + (Perf-JsonArr $rec.fps 0))
+    [void]$sb.Append('};')
+    [void]$sb.Append('var META=[{k:"cpu",n:"CPU 占用",u:" %",d:0,c:"#61f7ff"},{k:"cpuT",n:"CPU 温度",u:"°C",d:1,c:"#ffd166"},{k:"cpuClk",n:"CPU 频率",u:" MHz",d:0,c:"#9dff6d"},{k:"gpuL",n:"GPU 占用",u:" %",d:0,c:"#7fe3ff"},{k:"gpuT",n:"GPU 温度",u:"°C",d:1,c:"#ff9f43"},{k:"gpuClk",n:"GPU 频率",u:" MHz",d:0,c:"#c78fff"},{k:"rx",n:"下载",u:" KB/s",d:1,c:"#6dffb0"},{k:"tx",n:"上传",u:" KB/s",d:1,c:"#a0b8ff"},{k:"mem",n:"内存",u:" %",d:1,c:"#c78fff"},{k:"pow",n:"功耗",u:" W",d:0,c:"#5ce1e6"},{k:"fps",n:"帧率",u:" 帧",d:0,c:"#9dff6d"}];')
+    $js = @'
+(function () {
+  var plots = [].slice.call(document.querySelectorAll(".plot"));
+  var tip = document.getElementById("tip");
+  var N = DATA.n || 0;
+  if (!N) { return; }
+  function fx(v, d) { return Number(v || 0).toFixed(d); }
+  function pad(x) { return (x < 10 ? "0" : "") + x; }
+  function show(ev) {
+    var r = this.getBoundingClientRect();
+    var f = (ev.clientX - r.left) / r.width;
+    if (f < 0) { f = 0; }
+    if (f > 1) { f = 1; }
+    var i = Math.round(f * (N - 1));
+    var pct = (N > 1 ? (i / (N - 1)) * 100 : 0) + "%";
+    plots.forEach(function (p) {
+      var c = p.querySelector(".cur");
+      if (c) { c.style.display = "block"; c.style.left = pct; }
+    });
+    var t = DATA.t[i] || i;
+    var mm = Math.floor(t / 60), ss = t % 60;
+    var h = "<h4>第 " + (i + 1) + " 秒 · " + pad(mm) + ":" + pad(ss) + "　(" + T0 + " 起)</h4><table>";
+    META.forEach(function (m) {
+      var arr = DATA[m.k];
+      var v = arr ? arr[i] : 0;
+      h += '<tr><td><i style="background:' + m.c + '"></i>' + m.n + "</td><td>" + fx(v, m.d) + m.u + "</td></tr>";
+    });
+    h += "</table>";
+    tip.innerHTML = h;
+    tip.style.display = "block";
+    var x = ev.clientX + 18, y = ev.clientY + 14;
+    if (x + 250 > window.innerWidth) { x = ev.clientX - 260; }
+    if (y + 320 > window.innerHeight) { y = window.innerHeight - 330; }
+    if (y < 8) { y = 8; }
+    tip.style.left = x + "px";
+    tip.style.top = y + "px";
+  }
+  plots.forEach(function (p) {
+    p.addEventListener("mousemove", show);
+    p.addEventListener("mouseleave", function () {
+      tip.style.display = "none";
+      plots.forEach(function (q) {
+        var c = q.querySelector(".cur");
+        if (c) { c.style.display = "none"; }
+      });
+    });
+  });
+})();
+'@
+    [void]$sb.Append($js + '</script>')
+
+    [void]$sb.Append('<footer>由 AI娘集中营 · 性能监控生成 · ' + (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + '　·　曲线可鼠标悬停查看逐秒数据</footer>')
     [void]$sb.Append('</div></body></html>')
 
     [System.IO.File]::WriteAllText($path, $sb.ToString(), (New-Object System.Text.UTF8Encoding($true)))
@@ -1391,6 +1513,10 @@ function Perf-Write-Report($rec, $u) {
     Perf-Log ('report: ' + $_.Exception.Message + ' @ ' + $_.ScriptStackTrace)
     return ''
   }
+}
+
+function Perf-JsonStr([string]$s) {
+  try { return '"' + $s.Replace('\', '\\').Replace('"', '\"') + '"' } catch { return '""' }
 }
 
 # ── 9. 兼容旧接口：全量刷新（首帧 / 调试用）────────────────────────────────
