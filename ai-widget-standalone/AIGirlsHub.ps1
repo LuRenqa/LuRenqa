@@ -117,7 +117,9 @@ $script:Str = @{
   subtitle      = @{ 'zh-CN' = '9 只 AI娘桌宠，各自开关。余额与峰谷来自 DeepSeek 官方接口，需要填写 API Key。';
                      'zh-TW' = '9 隻 AI娘桌寵，各自開關。餘額與峰谷來自 DeepSeek 官方介面，需要填寫 API Key。';
                      en = 'Nine desktop pets, each with its own switch. Balance and peak hours come from the official DeepSeek API and need an API key.' }
-  apiKey        = @{ 'zh-CN' = 'API Key'; 'zh-TW' = 'API Key'; en = 'API Key' }
+    apiKey        = @{ 'zh-CN' = 'API Key'; 'zh-TW' = 'API Key'; en = 'API Key' }
+  glassMode     = @{ 'zh-CN' = '液态玻璃'; 'zh-TW' = '液態玻璃'; en = 'Liquid glass' }
+  glassHint     = @{ 'zh-CN' = '卡片半透明磨砂，背景壁纸透出来'; 'zh-TW' = '卡片半透明磨砂，背景桌布透出來'; en = 'Frosted translucent cards over the wallpaper' }
   langLabel     = @{ 'zh-CN' = '语言'; 'zh-TW' = '語言'; en = 'Language' }
   saveTest      = @{ 'zh-CN' = '保存并测试'; 'zh-TW' = '儲存並測試'; en = 'Save & test' }
   refreshBal    = @{ 'zh-CN' = '刷新余额'; 'zh-TW' = '重新整理餘額'; en = 'Refresh' }
@@ -179,15 +181,15 @@ function T([string]$key) {
 }
 
 $script:Widgets = @(
-  @{ id = 'neko';     name = 'Gemini娘';   accent = '#8e75f0'; img1 = 'neko1.png' },
-  @{ id = 'kimi';     name = 'Kimi娘';     accent = '#9aa7b5'; img1 = 'kimi1.png' },
-  @{ id = 'glm';      name = 'GLM娘';      accent = '#6b6b6b'; img1 = 'glm1.png' },
-  @{ id = 'qwen';     name = '千问娘';     accent = '#7cc8f0'; img1 = 'qwen1.png' },
-  @{ id = 'grok';     name = 'Grok娘';     accent = '#d4af37'; img1 = 'grok1.png' },
-  @{ id = 'whale';    name = 'DeepSeek娘'; accent = '#4d6bfe'; img1 = 'DSniang1.png' },
-  @{ id = 'xiaoke';   name = 'Claude娘';   accent = '#d97757'; img1 = 'xiaoke1.png' },
-  @{ id = 'gptniang'; name = 'GPT娘';      accent = '#10a37f'; img1 = 'gptniang1.png' },
-  @{ id = 'mimo';     name = 'MIMO娘';     accent = '#ff6a00'; img1 = 'mimo1.png' }
+  @{ id = 'neko';     name = 'Gemini娘';   accent = '#8e75f0'; img1 = 'neko1.png';   style = '银灰笔记风 · 双形态' },
+  @{ id = 'kimi';     name = 'Kimi娘';     accent = '#9aa7b5'; img1 = 'kimi1.png';   style = '月白镜面 · 双形态' },
+  @{ id = 'glm';      name = 'GLM娘';      accent = '#6b6b6b'; img1 = 'glm1.png';    style = '纯黑镜面 · 双形态' },
+  @{ id = 'qwen';     name = '千问娘';     accent = '#7cc8f0'; img1 = 'qwen1.png';   style = '清透水色 · 双形态' },
+  @{ id = 'grok';     name = 'Grok娘';     accent = '#d4af37'; img1 = 'grok1.png';   style = '金色 · 双形态' },
+  @{ id = 'whale';    name = 'DeepSeek娘'; accent = '#4d6bfe'; img1 = 'DSniang1.png'; style = '深蓝鲸鱼 · 双形态' },
+  @{ id = 'xiaoke';   name = 'Claude娘';   accent = '#d97757'; img1 = 'xiaoke1.png'; style = '珊瑚橙 · 双形态' },
+  @{ id = 'gptniang'; name = 'GPT娘';      accent = '#10a37f'; img1 = 'gptniang1.png'; style = '森林绿 · 双形态' },
+  @{ id = 'mimo';     name = 'MIMO娘';     accent = '#ff6a00'; img1 = 'mimo1.png';   style = '亮橙 · 双形态' }
 )
 
 function Widget-File([string]$id, [string]$name, [string]$fallbackRoot) {
@@ -254,6 +256,7 @@ function Default-Settings() {
     autoStartPet = $true
     lang = (Detect-DefaultLang)
     uiBackground = 'mimo'
+    glass = $true
     bg = (New-BgMap 'auto')
   }
 }
@@ -276,6 +279,7 @@ function Load-Settings() {
       $script:Lang = [string]$s.lang
     }
     if ($s.uiBackground) { $def.uiBackground = [string]$s.uiBackground }
+    if ($null -ne $s.glass) { $def.glass = [bool]$s.glass }
     # v3：改回清晰壁纸 + 模块玻璃；老配置一次性迁到 MIMO
     try { if ([int]$s.version -lt 5) { $def.uiBackground = 'mimo' } } catch {}
     if ($s.bg) {
@@ -302,7 +306,7 @@ function Save-Settings() {
     if (@('none', 'auto', 'ui') -notcontains $v) { $v = 'auto' }
     $bg[$w.id] = $v
   }
-  $obj = [pscustomobject]@{ version = 5; apiKey = [string]$script:Settings.apiKey; enabled = $enabled; autoStartPet = [bool]$script:Settings.autoStartPet; lang = [string]$script:Lang; uiBackground = [string]$script:Settings.uiBackground; bg = $bg }
+  $obj = [pscustomobject]@{ version = 6; apiKey = [string]$script:Settings.apiKey; enabled = $enabled; autoStartPet = [bool]$script:Settings.autoStartPet; lang = [string]$script:Lang; uiBackground = [string]$script:Settings.uiBackground; glass = [bool]$script:Settings.glass; bg = $bg }
   Write-Json $script:SettingsFile $obj | Out-Null
 }
 
@@ -788,13 +792,36 @@ function New-GlassBrush([double]$alpha = 0.92) {
   } catch { return $null }
 }
 
-# 给一个 Border 穿上液态玻璃（磨砂底 + 高光描边）
+# 液态玻璃开关（设置里可切，默认开）
+function Glass-On {
+  try { return [bool]$script:Settings.glass } catch { return $true }
+}
+
+# 给一个 Border 穿上液态玻璃（半透明磨砂 + 高光描边 + 顶部反光）
+# 关掉液态玻璃时退回实心白卡片，保证清晰可读
 function Use-Glass($border, [double]$alpha = 0.92) {
-  # 只给模块加液态玻璃：半透明白 + 高光描边（背景图保持清晰）
   try {
-    $border.Background = New-Brush '#ffffff' 0.34
-    $border.BorderBrush = New-Brush '#ffffff' 0.95
-    $border.BorderThickness = New-Object System.Windows.Thickness(1)
+    if (Glass-On) {
+      $border.Background = New-Brush '#ffffff' 0.52
+      $border.BorderBrush = New-Brush '#ffffff' 0.85
+      $border.BorderThickness = New-Object System.Windows.Thickness(1)
+      try { $border.CornerRadius = New-Object System.Windows.CornerRadius(18) } catch {}
+      try {
+        # 顶部一层很淡的白色渐变，像玻璃反光
+        $lg = New-Object System.Windows.Media.LinearGradientBrush
+        $lg.StartPoint = New-Object System.Windows.Point(0.5, 0)
+        $lg.EndPoint = New-Object System.Windows.Point(0.5, 1)
+        $c1 = [System.Windows.Media.Color]::FromArgb(150, 255, 255, 255)
+        $c2 = [System.Windows.Media.Color]::FromArgb(116, 255, 255, 255)
+        $lg.GradientStops.Add((New-Object System.Windows.Media.GradientStop($c1, 0)))
+        $lg.GradientStops.Add((New-Object System.Windows.Media.GradientStop($c2, 1)))
+        $border.Background = $lg
+      } catch {}
+    } else {
+      $border.Background = New-Brush '#ffffff' 0.96
+      $border.BorderBrush = New-Brush '#d7dce6' 1
+      $border.BorderThickness = New-Object System.Windows.Thickness(1)
+    }
     if (-not $script:GlassPanels.Contains($border)) { [void]$script:GlassPanels.Add($border) }
     $border.Tag = 'glass'
   } catch {}
@@ -803,17 +830,25 @@ function Use-Glass($border, [double]$alpha = 0.92) {
 # 背景变化时，把所有玻璃面板换成新背景的模糊版
 function Refresh-GlassPanels {
   try {
+    $on = Glass-On
     foreach ($p in $script:GlassPanels) {
       if ($null -eq $p) { continue }
-      $p.Background = New-Brush '#ffffff' 0.34
+      if ($on) {
+        $p.Background = New-Brush '#ffffff' 0.52
+        $p.BorderBrush = New-Brush '#ffffff' 0.85
+      } else {
+        $p.Background = New-Brush '#ffffff' 0.96
+        $p.BorderBrush = New-Brush '#d7dce6' 1
+      }
     }
+    try { if ($script:ScrimRect) { $script:ScrimRect.Opacity = if ($on) { 0.85 } else { 1.0 } } } catch {}
   } catch {}
 }
 
 function Build-Card($w) {
   $border = New-Object System.Windows.Controls.Border
-  $border.Width = 320
-  $border.Height = 84
+  $border.Width = 392
+  $border.Height = 92
   $border.Margin = New-Object System.Windows.Thickness(0, 0, 12, 12)
   $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
   # 液态玻璃：半透明白 + 高光描边 + 柔和投影
@@ -860,7 +895,9 @@ function Build-Card($w) {
   $stack.Margin = New-Object System.Windows.Thickness(10, 0, 8, 0)
   $stack.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
   $name = New-Text $w.name 15 $w.accent $true
-  $ver = New-Text ('v' + (Get-WidgetVersion $w.id) + (T 'twoForms')) 11 '#8b93a7'
+  $subTxt = 'v' + (Get-WidgetVersion $w.id)
+  try { if ($w.style) { $subTxt = $subTxt + ' · ' + [string]$w.style } } catch {}
+  $ver = New-Text $subTxt 11 '#6a7486'
   [void]$stack.Children.Add($name)
   [void]$stack.Children.Add($ver)
   [System.Windows.Controls.Grid]::SetColumn($stack, 1)
@@ -975,6 +1012,41 @@ function Build-SettingsWindow {
   $sub.Margin = New-Object System.Windows.Thickness(0, 4, 0, 10)
   [void]$head.Children.Add($title)
   [void]$head.Children.Add($sub)
+
+  # 液态玻璃开关（关掉 = 实心白卡片，保证小屏/低对比壁纸下也能看清）
+  $glassRow = New-Object System.Windows.Controls.StackPanel
+  $glassRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+  $glassRow.Margin = New-Object System.Windows.Thickness(0, 0, 0, 10)
+  $glassLabel = New-Text (T 'glassMode') 13 '#2a2140' $true
+  $glassLabel.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+  $glassLabel.Width = 88
+  [void]$glassRow.Children.Add($glassLabel)
+  $glassTg = New-Object System.Windows.Controls.Primitives.ToggleButton
+  $glassXaml = '<ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="ToggleButton"><Border x:Name="bd" CornerRadius="13" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.85"/></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.7"/></Trigger></ControlTemplate.Triggers></ControlTemplate>'
+  try { $glassTg.Template = [System.Windows.Markup.XamlReader]::Parse($glassXaml) } catch {}
+  $glassTg.Width = 52; $glassTg.Height = 26
+  $glassTg.FontSize = 12
+  $glassTg.BorderThickness = New-Object System.Windows.Thickness(1)
+  $glassTg.BorderBrush = New-Brush '#ffffff' 0.9
+  $glassTg.Cursor = [System.Windows.Input.Cursors]::Hand
+  $glassTg.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+  Update-Switch $glassTg (Glass-On)
+  $glassTg.add_Click({
+    param($sender, $e)
+    try {
+      $script:Settings.glass = [bool]$sender.IsChecked
+      Update-Switch $sender $script:Settings.glass
+      Save-Settings
+      Refresh-GlassPanels
+      $e.Handled = $true
+    } catch {}
+  })
+  [void]$glassRow.Children.Add($glassTg)
+  $glassHint = New-Text (T 'glassHint') 11 '#6b7280'
+  $glassHint.Margin = New-Object System.Windows.Thickness(10, 0, 0, 0)
+  $glassHint.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+  [void]$glassRow.Children.Add($glassHint)
+  [void]$head.Children.Add($glassRow)
 
   $keyRow = New-Object System.Windows.Controls.StackPanel
   $keyRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
@@ -1225,6 +1297,18 @@ function Build-SettingsWindow {
   $bgImage = New-Object System.Windows.Controls.Image
   $bgImage.Stretch = [System.Windows.Media.Stretch]::UniformToFill
   [void]$hostGrid.Children.Add($bgImage)
+  # 柔光罩：压住壁纸的对比度，液态玻璃上的字才读得清
+  $scrim = New-Object System.Windows.Shapes.Rectangle
+  try {
+    $sg = New-Object System.Windows.Media.LinearGradientBrush
+    $sg.StartPoint = New-Object System.Windows.Point(0.5, 0)
+    $sg.EndPoint = New-Object System.Windows.Point(0.5, 1)
+    $sg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.Color]::FromArgb(206, 255, 255, 255), 0)))
+    $sg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.Color]::FromArgb(168, 255, 255, 255), 1)))
+    $scrim.Fill = $sg
+  } catch { $scrim.Fill = New-Brush '#ffffff' 0.55 }
+  $script:ScrimRect = $scrim
+  [void]$hostGrid.Children.Add($scrim)
   [void]$hostGrid.Children.Add($rootGrid)
   $script:BgImage = $bgImage
 

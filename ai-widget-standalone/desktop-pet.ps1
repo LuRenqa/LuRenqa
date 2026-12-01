@@ -41,6 +41,9 @@ $script:Strings = @{
   form2       = @{ 'zh-CN' = '状态2';        'zh-TW' = '狀態2';          en = 'Form 2' }
   soundPick   = @{ 'zh-CN' = '音效片段';     'zh-TW' = '音效片段';       en = 'Sound clip' }
   miniMode    = @{ 'zh-CN' = '小窗';        'zh-TW' = '小窗';           en = 'Mini' }
+  startRecord = @{ 'zh-CN' = '开始记录';      'zh-TW' = '開始記錄';        en = 'Record' }
+  stopRecord  = @{ 'zh-CN' = '结束记录';      'zh-TW' = '結束記錄';        en = 'Stop' }
+  recHint     = @{ 'zh-CN' = '记录中';        'zh-TW' = '記錄中';          en = 'Recording' }
   maxMode     = @{ 'zh-CN' = '最大化';      'zh-TW' = '最大化';         en = 'Maximize' }
   minTray     = @{ 'zh-CN' = '╰ 最小化到状态栏'; 'zh-TW' = '╰ 最小化到狀態列'; en = '╰ Minimize to tray' }
 }
@@ -746,6 +749,10 @@ function Perf-Set-Mode([string]$mode) {
   if (-not $u -or -not $u.win) { Perf-Log ('mode: 窗口还没建好，忽略 ' + $mode); return }
   $win = $u.win
   $prev = [string]$script:PerfMode
+  if ($script:PerfLock -and $mode -ne 'mini') {
+    Perf-Log ('mode: 记录中，禁止切到 ' + $mode)
+    return
+  }
   if ($prev -eq $mode) { Perf-Log ('mode: 已经是 ' + $mode + '，忽略'); return }
   Perf-Log ('mode: ' + $prev + ' -> ' + $mode)
   try {
@@ -795,6 +802,28 @@ function Perf-Set-Mode([string]$mode) {
     $maxBg = '#1b2456'; if ($mode -eq 'max') { $maxBg = '#2f6fd0' }
     try { $u.btnMini.Background = New-Brush $miniBg 1 } catch {}
     try { $u.btnMax.Background = New-Brush $maxBg 1 } catch {}
+
+    # 记录按钮：最大化时出现；记录中一直出现（还要用它结束）
+    try {
+      if ($u.btnRecord) {
+        $showRec = (($mode -eq 'max') -or $script:PerfLock)
+        if ($showRec) { $u.btnRecord.Visibility = [System.Windows.Visibility]::Visible }
+        else { $u.btnRecord.Visibility = [System.Windows.Visibility]::Collapsed }
+      }
+      # 记录中藏掉会改形态的按钮，避免误触
+      $lockVis = [System.Windows.Visibility]::Collapsed
+      if ($script:PerfLock) {
+        $u.btnMini.Visibility = $lockVis
+        $u.btnMax.Visibility = $lockVis
+        if ($u.btnMin) { $u.btnMin.Visibility = $lockVis }
+        if ($u.btnClose) { $u.btnClose.Visibility = $lockVis }
+      } else {
+        $u.btnMini.Visibility = [System.Windows.Visibility]::Visible
+        $u.btnMax.Visibility = [System.Windows.Visibility]::Visible
+        if ($u.btnMin) { $u.btnMin.Visibility = [System.Windows.Visibility]::Visible }
+        if ($u.btnClose) { $u.btnClose.Visibility = [System.Windows.Visibility]::Visible }
+      }
+    } catch {}
 
     $script:PerfMode = $mode
     Perf-Log ('mode: applied ' + $mode + ' ' + [int]$win.Width + 'x' + [int]$win.Height + ' @' + [int]$win.Left + ',' + [int]$win.Top)
@@ -903,6 +932,14 @@ function Open-Performance($st) {
     $btnMax.add_MouseLeftButtonUp({ param($sender, $e) try { $e.Handled = $true; Perf-Toggle-Max } catch { Perf-Log ('btn max: ' + $_.Exception.Message) } })
     [void]$btnStack.Children.Add($btnMax)
 
+    $btnRecord = New-RoundButton (T 'startRecord') '#1b2456' '#e6f7ff' 26 10
+    $btnRecord.Width = 72; $btnRecord.Height = 28
+    $btnRecord.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0)
+    $btnRecord.Visibility = [System.Windows.Visibility]::Collapsed
+    $btnRecord.add_MouseLeftButtonDown({ param($sender, $e) try { $e.Handled = $true } catch {} })
+    $btnRecord.add_MouseLeftButtonUp({ param($sender, $e) try { $e.Handled = $true; Perf-Record-Toggle $script:PerfUI } catch { Perf-Log ('btn record: ' + $_.Exception.Message) } })
+    [void]$btnStack.Children.Add($btnRecord)
+
     $minBtn = New-RoundButton '−' '#1b2456' '#e6f7ff' 28 12
     $minBtn.Width = 34; $minBtn.Height = 28
     $minBtn.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0)
@@ -913,12 +950,19 @@ function Open-Performance($st) {
     $closeBtn = New-RoundButton '✕' '#1b2456' '#e6f7ff' 28 12
     $closeBtn.Width = 34; $closeBtn.Height = 28
     try { $closeBtn.Child.FontSize = 14; $closeBtn.Child.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe UI Symbol') } catch {}
-    $closeBtn.add_MouseLeftButtonUp({ param($sender, $e) try { $e.Handled = $true; $script:PerfUI.win.Close() } catch {} })
+    $closeBtn.add_MouseLeftButtonUp({
+      param($sender, $e)
+      try {
+        $e.Handled = $true
+        if ($script:PerfLock) { Perf-Log 'close: 记录中，先点「结束记录」'; return }
+        $script:PerfUI.win.Close()
+      } catch {}
+    })
     [void]$btnStack.Children.Add($closeBtn)
 
     # 标题栏整块可拖动 —— 按钮必须先吃掉 MouseDown，否则拖动会 CaptureMouse，
     # 随后的 MouseUp 被标题栏接手，按钮的 click 永远不触发（上一版就是这个坑）
-    foreach ($b in @($btnMini, $btnMax, $minBtn, $closeBtn)) {
+    foreach ($b in @($btnMini, $btnMax, $btnRecord, $minBtn, $closeBtn)) {
       $b.add_MouseLeftButtonDown({ param($sender, $e) try { $e.Handled = $true } catch {} })
     }
 
@@ -1027,8 +1071,10 @@ function Open-Performance($st) {
       mainCards = @($cpuCard.card.border, $gpuHost, $memCard.border, $dispCard.border, $netCard.border, $powCard.border)
       btnMini = $btnMini
       btnMax = $btnMax
+      btnRecord = $btnRecord
       btnMin = $minBtn
       btnClose = $closeBtn
+      rec = $null
       btnStack = $btnStack
       mini = $false
       ticks = 0
@@ -1481,6 +1527,7 @@ function Perf-Tick($u) {
     }
 
     # 9) 网络
+    $rxKB = 0.0; $txKB = 0.0
     try {
       $rx = 0.0; $tx = 0.0
       foreach ($ni in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
@@ -1491,7 +1538,8 @@ function Perf-Tick($u) {
         $sec = [math]::Max(0.2, ($now - $u.lastTick).TotalSeconds)
         $rxRate = [math]::Max(0, ($rx - $u.lastRx) / $sec)
         $txRate = [math]::Max(0, ($tx - $u.lastTx) / $sec)
-        if ($u.netText) { $u.netText.Text = '↑ ' + [string]([math]::Round($txRate / 1KB, 1)) + ' KB/s    ↓ ' + [string]([math]::Round($rxRate / 1KB, 1)) + ' KB/s' }
+        $txKB = $txRate / 1KB; $rxKB = $rxRate / 1KB
+        if ($u.netText) { $u.netText.Text = '↑ ' + [string]([math]::Round($txKB, 1)) + ' KB/s    ↓ ' + [string]([math]::Round($rxKB, 1)) + ' KB/s' }
         Perf-Push $u.netRx $rxRate 40
         Perf-Push $u.netTx $txRate 40
         Perf-Draw $u.netRx 4194304 0
@@ -1501,19 +1549,26 @@ function Perf-Tick($u) {
     } catch {}
 
     # 10) 功耗
+    $powTotal = 0.0
     if ($gpuPowers.Count -gt 0) {
       $tot = 0.0
       foreach ($p in $gpuPowers) { $tot += [double]$p }
+      $powTotal = $tot
       if ($tot -gt $u.powPeak) { $u.powPeak = $tot }
       if ($u.powText) { $u.powText.Text = '当前 ' + [string][math]::Round($tot) + ' W   峰值 ' + [string][math]::Round($u.powPeak) + ' W' }
       Perf-Push $u.powPlot $tot 40
       Perf-Draw $u.powPlot ([math]::Max(100, $u.powPeak + 40)) 0
     }
 
+    # 记录采样（1 秒 1 点）
+    if ($u.rec) {
+      try { Perf-Record-Sample $u $cpuPct $cpuTemp $gpuLoads $gpuTemps $rxKB $txKB $memPct $powTotal $plotFps } catch { Perf-Log ('record hook: ' + $_.Exception.Message) }
+    }
+
     # 调试：几何尺寸（只有 AIHUB_PERF_DEBUG_COLORS=1 才记）
     if ($env:AIHUB_PERF_DEBUG_COLORS -eq '1') {
       try {
-        foreach ($bd in @(@{ n = 'mini'; b = $u.btnMini }, @{ n = 'max'; b = $u.btnMax }, @{ n = 'min'; b = $u.btnMin }, @{ n = 'close'; b = $u.btnClose })) {
+        foreach ($bd in @(@{ n = 'mini'; b = $u.btnMini }, @{ n = 'max'; b = $u.btnMax }, @{ n = 'rec'; b = $u.btnRecord }, @{ n = 'min'; b = $u.btnMin }, @{ n = 'close'; b = $u.btnClose })) {
           $bx = [double]$bd.b.ActualWidth / 2
           $by = [double]$bd.b.ActualHeight / 2
           $pt = $bd.b.PointToScreen((New-Object System.Windows.Point($bx, $by)))
@@ -1536,8 +1591,261 @@ function Perf-Tick($u) {
       $cpuTt = if ($cpuTemp -gt 0) { [string][math]::Round($cpuTemp) + '°C' } else { '—' }
       $memTt = if ($memPct -ge 0) { [string]$memPct + '%' } else { '—' }
       $u.miniLine.Text = 'CPU ' + $cpuPt + '  ' + $cpuTt + '     GPU ' + $g0p + '  ' + $g0t + '     MEM ' + $memTt
+      if ($u.rec) {
+        try {
+          $el = [int]((Get-Date) - $u.rec.start).TotalSeconds
+          $lm = [int][math]::Floor($el / 60); $ls = $el % 60
+          $u.miniLine.Text = (T 'recHint') + ' ' + [string]$lm + ':' + ([string]$ls).PadLeft(2, '0') + '    ' + $u.miniLine.Text
+        } catch {}
+      }
     }
   } catch { Perf-Log ('tick 失败: ' + $_.Exception.Message) }
+}
+
+# ── 8.5 性能记录：采集 / 锁定 / 生成报告 ───────────────────────────────────
+# 记录期间：强制小窗、禁止切模式、最多 1 小时；结束后回最大化并写出 HTML 报告。
+
+$script:PerfLock = $false
+
+function Perf-Record-Start($u) {
+  try {
+    if (-not $u) { return }
+    if ($u.rec) { return }
+    $limit = 3600
+    try { if ($env:AIHUB_PERF_RECORD_SECONDS) { $limit = [int]$env:AIHUB_PERF_RECORD_SECONDS } } catch {}
+    if ($limit -lt 5) { $limit = 5 }
+    $u.rec = @{
+      start = Get-Date
+      limit = $limit
+      max = 7200
+      t = New-Object System.Collections.ArrayList
+      cpu = New-Object System.Collections.ArrayList
+      cpuT = New-Object System.Collections.ArrayList
+      gpuL = New-Object System.Collections.ArrayList
+      gpuT = New-Object System.Collections.ArrayList
+      rx = New-Object System.Collections.ArrayList
+      tx = New-Object System.Collections.ArrayList
+      mem = New-Object System.Collections.ArrayList
+      pow = New-Object System.Collections.ArrayList
+      fps = New-Object System.Collections.ArrayList
+      gpuNames = @()
+      cpuName = ''
+      memTotal = 0
+      memFreq = ''
+      disp = ''
+      gpuInfo = @()
+      err = ''
+    }
+    $script:PerfLock = $true
+    Perf-Log ('record: start, limit=' + $limit + 's')
+    # 强制小窗（锁定中，用户改不了）
+    Perf-Set-Mode 'mini'
+    try { $u.btnRecord.Child.Text = (T 'stopRecord') } catch {}
+    try { $u.btnRecord.Background = New-Brush '#b0303a' 0.95 } catch {}
+    try { $u.miniLine.Text = (T 'recHint') } catch {}
+  } catch { Perf-Log ('record start: ' + $_.Exception.Message) }
+}
+
+function Perf-Record-Stop($u) {
+  try {
+    if (-not $u -or -not $u.rec) { return }
+    $rec = $u.rec
+    $u.rec = $null
+    $script:PerfLock = $false
+    Perf-Log ('record: stop, samples=' + $rec.t.Count)
+    try { $u.btnRecord.Child.Text = (T 'startRecord') } catch {}
+    try { $u.btnRecord.Background = New-Brush '#1b2456' 1 } catch {}
+    Perf-Set-Mode 'max'
+    $path = Perf-Write-Report $rec $u
+    if ($path) {
+      Perf-Log ('record: report -> ' + $path)
+      try { Start-Process -FilePath $path | Out-Null } catch {}
+    } else {
+      Perf-Log 'record: 报告写入失败'
+    }
+  } catch { Perf-Log ('record stop: ' + $_.Exception.Message) }
+}
+
+function Perf-Record-Toggle($u) {
+  if ($u -and $u.rec) { Perf-Record-Stop $u } else { Perf-Record-Start $u }
+}
+
+# 每秒往记录里塞一个采样点（和界面上的曲线同源）
+function Perf-Record-Sample($u, $cpuPct, $cpuTemp, $gpuLoads, $gpuTemps, $rxKB, $txKB, $memPct, $powW, $fps) {
+  try {
+    if (-not $u -or -not $u.rec) { return }
+    $rec = $u.rec
+    $el = [int]((Get-Date) - $rec.start).TotalSeconds
+    if ([double]$cpuTemp -lt 0) { $cpuTemp = 0 }
+    if ([double]$cpuPct -lt 0) { $cpuPct = 0 }
+    if ([double]$memPct -lt 0) { $memPct = 0 }
+    [void]$rec.t.Add($el)
+    [void]$rec.cpu.Add([double]$cpuPct)
+    [void]$rec.cpuT.Add([double]$cpuTemp)
+    $l0 = 0.0; $t0 = 0.0
+    try { if ($gpuLoads.Count -gt 0) { $l0 = [double]$gpuLoads[0] } } catch {}
+    try { if ($gpuTemps.Count -gt 0) { $t0 = [double]$gpuTemps[0] } } catch {}
+    if ($l0 -lt 0) { $l0 = 0 }
+    if ($t0 -lt 0) { $t0 = 0 }
+    [void]$rec.gpuL.Add($l0)
+    [void]$rec.gpuT.Add($t0)
+    [void]$rec.rx.Add([double]$rxKB)
+    [void]$rec.tx.Add([double]$txKB)
+    [void]$rec.mem.Add([double]$memPct)
+    [void]$rec.pow.Add([double]$powW)
+    [void]$rec.fps.Add([double]$fps)
+    if ($rec.cpuName -eq '' -and $u.cpuName -and $u.cpuName.Text) { $rec.cpuName = [string]$u.cpuName.Text }
+    if ($rec.memTotal -le 0) { $rec.memTotal = [double]$u.memTotalMB }
+    if ($rec.memFreq -eq '') { $rec.memFreq = [string]$u.memFreq }
+    if ($rec.disp -eq '' -and $u.dispText) { $rec.disp = [string]$u.dispText.Text }
+    if ($rec.gpuInfo.Count -eq 0 -and $u.gpuCards) {
+      foreach ($gc in $u.gpuCards) { try { $rec.gpuInfo += [string]$gc.name.Text } catch {} }
+    }
+    # 到点自动收尾
+    if ($el -ge [int]$rec.limit) {
+      Perf-Log ('record: 到达上限 ' + $rec.limit + 's，自动结束')
+      Perf-Record-Stop $u
+    }
+  } catch { Perf-Log ('record sample: ' + $_.Exception.Message) }
+}
+
+# ── 报告（自包含 HTML，曲线是内联 SVG，双击就能看，也能另存/打印）──────────
+function Perf-Num($v, [int]$d = 1) {
+  try { return ([math]::Round([double]$v, $d)).ToString([System.Globalization.CultureInfo]::InvariantCulture) } catch { return '0' }
+}
+
+function Perf-Stat($vals) {
+  $r = @{ n = 0; min = 0.0; max = 0.0; avg = 0.0 }
+  try {
+    $n = $vals.Count
+    if ($n -lt 1) { return $r }
+    $mn = [double]::MaxValue; $mx = [double]::MinValue; $sum = 0.0; $c = 0
+    foreach ($v in $vals) {
+      $x = [double]$v
+      if ($x -lt $mn) { $mn = $x }
+      if ($x -gt $mx) { $mx = $x }
+      $sum += $x; $c++
+    }
+    if ($c -gt 0) { $r = @{ n = $c; min = $mn; max = $mx; avg = ($sum / $c) } }
+  } catch {}
+  return $r
+}
+
+function Perf-Svg($vals, [double]$minV, [double]$maxV, [string]$color) {
+  try {
+    $n = $vals.Count
+    if ($n -lt 2) { return '<div class="empty">采样点不足，画不出曲线</div>' }
+    $w = 620.0; $h = 120.0
+    $step = 1
+    if ($n -gt 1000) { $step = [int][math]::Ceiling($n / 1000.0) }
+    $sb = New-Object System.Text.StringBuilder
+    $first = $true
+    for ($i = 0; $i -lt $n; $i += $step) {
+      $v = [double]$vals[$i]
+      if ($v -lt $minV) { $v = $minV }
+      if ($v -gt $maxV) { $v = $maxV }
+      $x = 4 + ($w - 8) * $i / [math]::Max(1, ($n - 1))
+      $y = ($h - 6) - ($h - 14) * (($v - $minV) / [math]::Max(0.001, ($maxV - $minV))) + 4
+      if ($first) { [void]$sb.Append((Perf-Num $x) + ',' + (Perf-Num $y)); $first = $false }
+      else { [void]$sb.Append(' ' + (Perf-Num $x) + ',' + (Perf-Num $y)) }
+    }
+    $pts = $sb.ToString()
+    return '<svg viewBox="0 0 ' + (Perf-Num $w 0) + ' ' + (Perf-Num $h 0) + '" preserveAspectRatio="none"><defs><linearGradient id="g' + ($color -replace '[^0-9a-zA-Z]', '') + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="' + $color + '" stop-opacity="0.34"/><stop offset="100%" stop-color="' + $color + '" stop-opacity="0"/></linearGradient></defs><polyline points="' + $pts + '" fill="none" stroke="' + $color + '" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>'
+  } catch { return '<div class="empty">曲线生成失败</div>' }
+}
+
+function Perf-Esc([string]$s) {
+  try { return ([string]$s).Replace('&', '&amp;').Replace('<', '&lt;').Replace('>', '&gt;') } catch { return '' }
+}
+
+function Perf-Write-Report($rec, $u) {
+  try {
+    $base = ''
+    try { $base = Split-Path -Parent $ConfigFile } catch {}
+    if (-not $base) { $base = Join-Path $env:LOCALAPPDATA 'AI娘集中营' }
+    $dir = Join-Path $base 'reports'
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $stamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
+    $path = Join-Path $dir ('性能记录-' + $stamp + '.html')
+    $dur = 0
+    try { if ($rec.t.Count -gt 0) { $dur = [int]$rec.t[$rec.t.Count - 1] } } catch {}
+    $mm = [int][math]::Floor($dur / 60); $ss = $dur % 60
+
+    $cCpu = Perf-Stat $rec.cpu
+    $cCpuT = Perf-Stat $rec.cpuT
+    $cGpuL = Perf-Stat $rec.gpuL
+    $cGpuT = Perf-Stat $rec.gpuT
+    $cRx = Perf-Stat $rec.rx
+    $cTx = Perf-Stat $rec.tx
+    $cMem = Perf-Stat $rec.mem
+    $cPow = Perf-Stat $rec.pow
+    $cFps = Perf-Stat $rec.fps
+
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.Append('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">')
+    [void]$sb.Append('<title>性能记录 · ' + $stamp + '</title><style>')
+    [void]$sb.Append('body{margin:0;background:#0a1220;color:#e8f1ff;font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif}')
+    [void]$sb.Append('.wrap{max-width:980px;margin:0 auto;padding:28px 20px 60px}')
+    [void]$sb.Append('h1{font-size:24px;margin:0 0 6px;color:#7fe3ff}')
+    [void]$sb.Append('.meta{color:#9fb2c9;font-size:12.5px;margin-bottom:22px;white-space:pre-wrap}')
+    [void]$sb.Append('.card{background:linear-gradient(180deg,rgba(255,255,255,.075),rgba(255,255,255,.03));border:1px solid rgba(127,227,255,.22);border-radius:16px;padding:14px 16px;margin:0 0 14px}')
+    [void]$sb.Append('.card h2{font-size:15px;margin:0 0 4px;color:#cfe6ff;font-weight:600}')
+    [void]$sb.Append('.stat{color:#93a9c4;font-size:12.5px;margin:0 0 8px}')
+    [void]$sb.Append('.stat b{color:#7fe3ff;font-weight:600}')
+    [void]$sb.Append('svg{width:100%;height:130px;display:block;background:rgba(7,16,38,.55);border-radius:10px}')
+    [void]$sb.Append('.empty{color:#7d8ea3;font-size:12px}')
+    [void]$sb.Append('.kv{display:grid;grid-template-columns:120px 1fr;gap:4px 10px;font-size:12.5px;color:#a9bcd2}')
+    [void]$sb.Append('footer{color:#69809a;font-size:11.5px;margin-top:24px}')
+    [void]$sb.Append('</style></head><body><div class="wrap">')
+
+    [void]$sb.Append('<h1>性能记录报告</h1>')
+    $meta = '记录时段：' + $rec.start.ToString('yyyy-MM-dd HH:mm:ss') + ' → ' + (Get-Date).ToString('HH:mm:ss')
+    $meta += '　·　时长 ' + [string]$mm + ' 分 ' + [string]$ss + ' 秒　·　采样 ' + [string]$rec.t.Count + ' 点（1 秒 1 点）'
+    [void]$sb.Append('<div class="meta">' + (Perf-Esc $meta) + '</div>')
+
+    function Card([string]$title, $stat, $svgHtml, [string]$unit, [int]$dec = 1) {
+      $line = '平均 <b>' + (Perf-Num $stat.avg $dec) + $unit + '</b>　·　最低 ' + (Perf-Num $stat.min $dec) + $unit + '　·　最高 ' + (Perf-Num $stat.max $dec) + $unit
+      return '<section class="card"><h2>' + (Perf-Esc $title) + '</h2><div class="stat">' + $line + '</div>' + $svgHtml + '</section>'
+    }
+
+    [void]$sb.Append((Card 'CPU 占用' $cCpu (Perf-Svg $rec.cpu 0 100 '#61f7ff') ' %' 0))
+    $cTMax = [math]::Max(60, $cCpuT.max + 6); $cTMin = [math]::Max(0, $cCpuT.min - 6)
+    if ($cCpuT.max -le 0) { [void]$sb.Append('<section class="card"><h2>CPU 温度</h2><div class="empty">这次没读到温度读数（LibreHardwareMonitor 没就绪 / 传感器不支持）</div></section>') }
+    else { [void]$sb.Append((Card 'CPU 温度' $cCpuT (Perf-Svg $rec.cpuT $cTMin $cTMax '#ffd166') '°C' 1)) }
+    $gTMax = [math]::Max(60, $cGpuT.max + 6); $gTMin = [math]::Max(0, $cGpuT.min - 6)
+    [void]$sb.Append((Card 'GPU 占用' $cGpuL (Perf-Svg $rec.gpuL 0 100 '#7fe3ff') ' %' 0))
+    [void]$sb.Append((Card 'GPU 温度' $cGpuT (Perf-Svg $rec.gpuT $gTMin $gTMax '#ff9f43') '°C' 1))
+    [void]$sb.Append((Card '下载速度' $cRx (Perf-Svg $rec.rx 0 ([math]::Max(64, $cRx.max * 1.1)) '#6dffb0') ' KB/s' 1))
+    [void]$sb.Append((Card '上传速度' $cTx (Perf-Svg $rec.tx 0 ([math]::Max(16, $cTx.max * 1.1)) '#a0b8ff') ' KB/s' 1))
+    [void]$sb.Append((Card '内存使用率' $cMem (Perf-Svg $rec.mem 0 100 '#c78fff') ' %' 1))
+    [void]$sb.Append((Card '功耗' $cPow (Perf-Svg $rec.pow 0 ([math]::Max(60, $cPow.max * 1.15)) '#5ce1e6') ' W' 0))
+    [void]$sb.Append((Card '帧率' $cFps (Perf-Svg $rec.fps 0 ([math]::Max(70, $cFps.max * 1.1)) '#9dff6d') ' 帧' 0))
+
+    # 文字部分
+    [void]$sb.Append('<section class="card"><h2>其他数据</h2><div class="kv">')
+    $rows = @()
+    $rows += @('CPU', (Perf-Esc ([string]$rec.cpuName)))
+    if ($rec.memTotal -gt 0) { $rows += @('内存', (Perf-Num ($rec.memTotal / 1024) 1) + ' GB' + $(if ($rec.memFreq) { ' · ' + $rec.memFreq } else { '' })) }
+    $gi = 0
+    foreach ($g in $rec.gpuInfo) { $rows += @('GPU' + [string]$gi, (Perf-Esc ([string]$g))); $gi++ }
+    $rows += @('显示器', (Perf-Esc ([string]$rec.disp)))
+    $rows += @('峰值功耗', (Perf-Num $cPow.max 0) + ' W')
+    $rows += @('帧率', '平均 ' + (Perf-Num $cFps.avg 0) + ' 帧 · 最低 ' + (Perf-Num $cFps.min 0) + ' 帧')
+    $rows += @('采样间隔', '1 秒')
+    $rows += @('记录上限', '1 小时（到点自动结束并出报告）')
+    for ($i = 0; $i -lt $rows.Count; $i += 2) {
+      if ($i + 1 -lt $rows.Count) { [void]$sb.Append('<div>' + [string]$rows[$i] + '</div><div>' + [string]$rows[$i + 1] + '</div>') }
+    }
+    [void]$sb.Append('</div></section>')
+    [void]$sb.Append('<footer>由 AI娘集中营 · 性能监控生成 · ' + (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + '</footer>')
+    [void]$sb.Append('</div></body></html>')
+
+    [System.IO.File]::WriteAllText($path, $sb.ToString(), (New-Object System.Text.UTF8Encoding($true)))
+    return $path
+  } catch {
+    Perf-Log ('report: ' + $_.Exception.Message + ' @ ' + $_.ScriptStackTrace)
+    return ''
+  }
 }
 
 # ── 9. 兼容旧接口：全量刷新（首帧 / 调试用）────────────────────────────────
