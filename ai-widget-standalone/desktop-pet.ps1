@@ -906,7 +906,8 @@ function Open-Performance($st) {
     $win.Height = 760
 
     $border = New-Object System.Windows.Controls.Border
-    $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
+    # 窗口本身是不透明方角窗：内框也用方角，四角才不会露出窗口底色
+    $border.CornerRadius = New-Object System.Windows.CornerRadius(0)
     $border.Background = New-Brush '#0d1530' 0.98
     $border.BorderThickness = New-Object System.Windows.Thickness(1.5)
     $border.BorderBrush = New-Brush '#6ff7ff' 0.9
