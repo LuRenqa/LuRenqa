@@ -809,21 +809,12 @@ function Glass-On {
 function Use-Glass($border, [double]$alpha = 0.92) {
   try {
     if (Glass-On) {
-      $border.Background = New-Brush '#ffffff' 0.40
-      $border.BorderBrush = New-Brush '#ffffff' 0.92
+      # 背景先给个占位，真正的内容是"面板背后那块被模糊的背景"（布局好之后再算 Viewport）
+      $border.Background = New-Brush '#ffffff' 0.22
+      # 高光：细白边 + 顶部一道更亮的线
+      $border.BorderBrush = New-Brush '#ffffff' 0.88
       $border.BorderThickness = New-Object System.Windows.Thickness(1)
-      try { $border.CornerRadius = New-Object System.Windows.CornerRadius(18) } catch {}
-      try {
-        # 顶部一层很淡的白色渐变，像玻璃反光
-        $lg = New-Object System.Windows.Media.LinearGradientBrush
-        $lg.StartPoint = New-Object System.Windows.Point(0.5, 0)
-        $lg.EndPoint = New-Object System.Windows.Point(0.5, 1)
-        $c1 = [System.Windows.Media.Color]::FromArgb(150, 255, 255, 255)
-        $c2 = [System.Windows.Media.Color]::FromArgb(116, 255, 255, 255)
-        $lg.GradientStops.Add((New-Object System.Windows.Media.GradientStop($c1, 0)))
-        $lg.GradientStops.Add((New-Object System.Windows.Media.GradientStop($c2, 1)))
-        $border.Background = $lg
-      } catch {}
+      try { $border.CornerRadius = New-Object System.Windows.CornerRadius(20) } catch {}
     } else {
       $border.Background = New-Brush '#ffffff' 0.96
       $border.BorderBrush = New-Brush '#d7dce6' 1
@@ -835,20 +826,60 @@ function Use-Glass($border, [double]$alpha = 0.92) {
 }
 
 # 背景变化时，把所有玻璃面板换成新背景的模糊版
+# 取面板背后那一块模糊背景：Viewport 用面板在窗口里的绝对位置，
+# 面板大小/位置一变就重取一次 —— 这就是网页里的 backdrop-filter: blur()
+function Get-PanelBackdrop($panel) {
+  try {
+    if (-not $script:BlurBmp) { return $null }
+    $host = $script:HostGrid
+    if (-not $host) { return $null }
+    $pt = $panel.TransformToAncestor($host).Transform((New-Object System.Windows.Point(0, 0)))
+    $w = [double]$panel.ActualWidth
+    $h = [double]$panel.ActualHeight
+    if ($w -le 1 -or $h -le 1) { return $null }
+    $br = New-Object System.Windows.Media.ImageBrush
+    $br.ImageSource = $script:BlurBmp
+    $br.Stretch = [System.Windows.Media.Stretch]::Fill
+    $br.TileMode = [System.Windows.Media.TileMode]::None
+    $br.ViewportUnits = [System.Windows.Media.BrushMappingMode]::Absolute
+    $br.Viewport = New-Object System.Windows.Rect($pt.X, $pt.Y, $w, $h)
+    return $br
+  } catch { return $null }
+}
+
 function Refresh-GlassPanels {
   try {
     $on = Glass-On
+    # 模糊底图必须和内容区一样大，面板按坐标取图才 1:1（改窗口大小就重新渲染）
+    try {
+      if ($on -and $script:HostGrid) {
+        $cw = [int][math]::Round($script:HostGrid.ActualWidth)
+        $ch = [int][math]::Round($script:HostGrid.ActualHeight)
+        if ($cw -gt 200 -and $ch -gt 200) {
+          $wp = ""
+          try { $ub = [string]$script:Settings.uiBackground; if ($ub -and $ub -ne "none") { $wp = Wallpaper-File $ub "raw" } } catch {}
+          if ($wp) {
+            $bmp = Get-BlurredBitmap $wp $cw $ch
+            if ($bmp) {
+              $script:BlurBmp = $bmp
+              if ($script:BgImage -and $script:BgImage.Source -ne $bmp) { $script:BgImage.Source = $bmp }
+            }
+          }
+        }
+      }
+    } catch {}
     foreach ($p in $script:GlassPanels) {
       if ($null -eq $p) { continue }
       if ($on) {
-        $p.Background = New-Brush '#ffffff' 0.52
-        $p.BorderBrush = New-Brush '#ffffff' 0.85
+        $bd = Get-PanelBackdrop $p
+        if ($bd) { $p.Background = $bd } else { $p.Background = New-Brush '#ffffff' 0.22 }
+        $p.BorderBrush = New-Brush '#ffffff' 0.88
       } else {
         $p.Background = New-Brush '#ffffff' 0.96
         $p.BorderBrush = New-Brush '#d7dce6' 1
       }
     }
-    try { if ($script:ScrimRect) { $script:ScrimRect.Opacity = if ($on) { 0.85 } else { 1.0 } } } catch {}
+    try { if ($script:ScrimRect) { $script:ScrimRect.Visibility = [System.Windows.Visibility]::Collapsed } } catch {}
   } catch {}
 }
 
@@ -1014,9 +1045,23 @@ function Get-BlurredBitmap([string]$path, [int]$w = 1400, [int]$h = 900) {
     $img.Arrange((New-Object System.Windows.Rect(0, 0, $w, $h)))
     $rtb = New-Object System.Windows.Media.Imaging.RenderTargetBitmap($w, $h, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
     $rtb.Render($img)
-    try { $rtb.Freeze() } catch {}
-    $script:BlurCache[$key] = $rtb
-    return $rtb
+    # 把柔光罩一起烤进这张位图：面板按坐标取图时，取到的就是屏幕上看到的那层背景
+    $veilLayer = New-Object System.Windows.Media.DrawingVisual
+    $vc = $veilLayer.RenderOpen()
+    $vc.DrawImage($rtb, (New-Object System.Windows.Rect(0, 0, $w, $h)))
+    $vg = New-Object System.Windows.Media.LinearGradientBrush
+    $vg.StartPoint = New-Object System.Windows.Point(0.5, 0)
+    $vg.EndPoint = New-Object System.Windows.Point(0.5, 1)
+    $vg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.Color]::FromArgb(158, 255, 255, 255), 0)))
+    $vg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.Color]::FromArgb(112, 255, 255, 255), 1)))
+    $vc.DrawRectangle($vg, $null, (New-Object System.Windows.Rect(0, 0, $w, $h)))
+    $vc.Close()
+    $out = New-Object System.Windows.Media.Imaging.RenderTargetBitmap($w, $h, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+    $out.Render($veilLayer)
+    try { $out.Freeze() } catch {}
+    $script:BlurCache[$key] = $out
+    $script:BlurBmp = $out
+    return $out
   } catch { return $null }
 }
 
@@ -1424,8 +1469,8 @@ function Build-SettingsWindow {
     $sg = New-Object System.Windows.Media.LinearGradientBrush
     $sg.StartPoint = New-Object System.Windows.Point(0.5, 0)
     $sg.EndPoint = New-Object System.Windows.Point(0.5, 1)
-    $sg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.Color]::FromArgb(112, 255, 255, 255), 0)))
-    $sg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.Color]::FromArgb(74, 255, 255, 255), 1)))
+    $sg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.Color]::FromArgb(158, 255, 255, 255), 0)))
+    $sg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.Color]::FromArgb(112, 255, 255, 255), 1)))
     $scrim.Fill = $sg
   } catch { $scrim.Fill = New-Brush '#ffffff' 0.55 }
   $script:ScrimRect = $scrim
@@ -1434,6 +1479,9 @@ function Build-SettingsWindow {
   $script:BgImage = $bgImage
 
   $win.Content = $hostGrid
+  $script:HostGrid = $hostGrid
+  $win.Add_Loaded({ param($s, $e) try { Refresh-GlassPanels } catch {} })
+  $win.Add_SizeChanged({ param($s, $e) try { Refresh-GlassPanels } catch {} })
 
   # 窗口句柄就绪后开启亚克力（无壁纸时）
   $win.Add_SourceInitialized({

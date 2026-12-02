@@ -569,7 +569,8 @@ function Open-Performance($st) {
     [void]$root.Children.Add($targetBar)
 
     $scroll = New-Object System.Windows.Controls.ScrollViewer
-    $scroll.VerticalScrollBarVisibility = [System.Windows.Controls.ScrollBarVisibility]::Auto
+    # 滚动条太丑：隐藏掉，只留鼠标滚轮滚动
+    $scroll.VerticalScrollBarVisibility = [System.Windows.Controls.ScrollBarVisibility]::Hidden
     [System.Windows.Controls.Grid]::SetRow($scroll, 2)
     [void]$root.Children.Add($scroll)
     $cards = New-Object System.Windows.Controls.StackPanel
