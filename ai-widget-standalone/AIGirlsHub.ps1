@@ -740,6 +740,57 @@ public class AiGirlsAcrylic
 '@
 }
 
+# DWM：把整个客户区变成玻璃，并探测合成是否可用
+if (-not ('AiGirlsDwm' -as [type])) {
+  Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public class AiGirlsDwm
+{
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MARGINS { public int Left, Right, Top, Bottom; }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS m);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmIsCompositionEnabled(out bool enabled);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+    // Win11 22H2+: DWMWA_SYSTEMBACKDROP_TYPE(38)
+    //   2 = Mica, 3 = Acrylic(Transient), 4 = Tabbed
+    public static int SetBackdrop(IntPtr hwnd, int kind)
+    {
+        try { int v = kind; return DwmSetWindowAttribute(hwnd, 38, ref v, 4); } catch { return -1; }
+    }
+
+    // DWMWA_WINDOW_CORNER_PREFERENCE(33): 2 = round
+    public static int SetRounded(IntPtr hwnd)
+    {
+        try { int v = 2; return DwmSetWindowAttribute(hwnd, 33, ref v, 4); } catch { return -1; }
+    }
+
+    public static bool Extend(IntPtr hwnd)
+    {
+        try
+        {
+            var m = new MARGINS();
+            m.Left = -1; m.Right = -1; m.Top = -1; m.Bottom = -1;
+            return DwmExtendFrameIntoClientArea(hwnd, ref m) == 0;
+        }
+        catch { return false; }
+    }
+
+    public static bool CompositionOn()
+    {
+        try { bool on; DwmIsCompositionEnabled(out on); return on; } catch { return false; }
+    }
+}
+'@
+}
+
 # 开启/关闭窗口背后的实时模糊（gradientColor = 0xAABBGGRR）
 function Set-WindowBlur([IntPtr]$hwnd, [bool]$on) {
   try {
@@ -850,6 +901,8 @@ function Get-PanelBackdrop($panel) {
 function Refresh-GlassPanels {
   try {
     $on = Glass-On
+    $acry = $false
+    try { $acry = [bool]$script:AcrylicOn } catch {}
     # 模糊底图必须和内容区一样大，面板按坐标取图才 1:1（改窗口大小就重新渲染）
     try {
       if ($on -and $script:HostGrid) {
@@ -870,7 +923,11 @@ function Refresh-GlassPanels {
     } catch {}
     foreach ($p in $script:GlassPanels) {
       if ($null -eq $p) { continue }
-      if ($on) {
+      if ($on -and $acry) {
+        # 亚克力模式：面板只是"一层淡色玻璃"，后面的实时模糊由 DWM 提供
+        $p.Background = New-Brush '#ffffff' 0.20
+        $p.BorderBrush = New-Brush '#ffffff' 0.72
+      } elseif ($on) {
         $bd = Get-PanelBackdrop $p
         if ($bd) { $p.Background = $bd } else { $p.Background = New-Brush '#ffffff' 0.22 }
         $p.BorderBrush = New-Brush '#ffffff' 0.88
@@ -1093,22 +1150,95 @@ function Build-SettingsWindow {
   $win.Width = 840
   $win.Height = 920
   $win.WindowStartupLocation = [System.Windows.WindowStartupLocation]::CenterScreen
-  $win.WindowStyle = [System.Windows.WindowStyle]::SingleBorderWindow
+  # 自绘外壳：WindowChrome 把客户区做成"玻璃"，再由 DWM acrylic 提供实时模糊
+  $win.WindowStyle = [System.Windows.WindowStyle]::None
   $win.ResizeMode = [System.Windows.ResizeMode]::CanResize
+  # 先给实心底：acrylic 没开起来之前绝不能是透明（否则就是黑窗）
   $win.Background = New-Brush '#f4f6fb' 1
   $win.AllowsTransparency = $false
   $win.ShowInTaskbar = $true
+  try {
+    $chrome = New-Object System.Windows.Shell.WindowChrome
+    $chrome.CaptionHeight = 0
+    $chrome.ResizeBorderThickness = New-Object System.Windows.Thickness(6)
+    $chrome.GlassFrameThickness = New-Object System.Windows.Thickness(-1)
+    $chrome.CornerRadius = New-Object System.Windows.CornerRadius(0)
+    $chrome.UseAeroCaptionButtons = $false
+    [System.Windows.Shell.WindowChrome]::SetWindowChrome($win, $chrome)
+  } catch {}
 
   $rootGrid = New-Object System.Windows.Controls.Grid
+  $rT = New-Object System.Windows.Controls.RowDefinition
+  $rT.Height = [System.Windows.GridLength]::Auto
   $r0 = New-Object System.Windows.Controls.RowDefinition
   $r0.Height = [System.Windows.GridLength]::Auto
   $r1 = New-Object System.Windows.Controls.RowDefinition
   $r1.Height = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star)
   $r2 = New-Object System.Windows.Controls.RowDefinition
   $r2.Height = [System.Windows.GridLength]::Auto
+  [void]$rootGrid.RowDefinitions.Add($rT)
   [void]$rootGrid.RowDefinitions.Add($r0)
   [void]$rootGrid.RowDefinitions.Add($r1)
   [void]$rootGrid.RowDefinitions.Add($r2)
+
+  # 自绘标题栏（WindowStyle=None 之后系统那条没了）
+  $tbar = New-Object System.Windows.Controls.Grid
+  $tbar.Height = 38
+  $tbar.Background = [System.Windows.Media.Brushes]::Transparent
+  $tTitle = New-Text (T 'winTitle') 12 '#33405a'
+  $tTitle.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+  $tTitle.Margin = New-Object System.Windows.Thickness(16, 0, 0, 0)
+  [void]$tbar.Children.Add($tTitle)
+  $tBtns = New-Object System.Windows.Controls.StackPanel
+  $tBtns.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+  $tBtns.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
+  $tBtns.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+  $tBtns.Margin = New-Object System.Windows.Thickness(0, 0, 8, 0)
+  $bMin = New-PillButton '－' '#33405a' 0.0
+  $bMin.Width = 40; $bMin.Height = 26; $bMin.FontSize = 13
+  $bMin.Margin = New-Object System.Windows.Thickness(2, 0, 2, 0)
+  $bMin.Padding = New-Object System.Windows.Thickness(0)
+  $bMin.ToolTip = '最小化'
+  $bMin.add_Click({ param($sender, $e) try { $script:Win.WindowState = [System.Windows.WindowState]::Minimized; $e.Handled = $true } catch {} })
+  [void]$tBtns.Children.Add($bMin)
+  $bMax = New-PillButton '□' '#33405a' 0.0
+  $bMax.Width = 40; $bMax.Height = 26; $bMax.FontSize = 12
+  $bMax.Margin = New-Object System.Windows.Thickness(2, 0, 2, 0)
+  $bMax.Padding = New-Object System.Windows.Thickness(0)
+  $bMax.ToolTip = '最大化/还原'
+  $bMax.add_Click({
+    param($sender, $e)
+    try {
+      if ($script:Win.WindowState -eq [System.Windows.WindowState]::Maximized) { $script:Win.WindowState = [System.Windows.WindowState]::Normal }
+      else { $script:Win.WindowState = [System.Windows.WindowState]::Maximized }
+      $e.Handled = $true
+    } catch {}
+  })
+  [void]$tBtns.Children.Add($bMax)
+  $bClose = New-PillButton '✕' '#33405a' 0.0
+  $bClose.Width = 40; $bClose.Height = 26; $bClose.FontSize = 12
+  $bClose.Margin = New-Object System.Windows.Thickness(2, 0, 0, 0)
+  $bClose.Padding = New-Object System.Windows.Thickness(0)
+  $bClose.ToolTip = '关闭（收进托盘）'
+  $bClose.add_Click({ param($sender, $e) try { $script:Win.Close(); $e.Handled = $true } catch {} })
+  [void]$tBtns.Children.Add($bClose)
+  [void]$tbar.Children.Add($tBtns)
+  # 拖动
+  $tbar.Tag = @{ win = $win }
+  $tbar.add_MouseLeftButtonDown({
+    param($sender, $e)
+    try {
+      if ($e.ClickCount -eq 2) {
+        $w = $sender.Tag.win
+        if ($w.WindowState -eq [System.Windows.WindowState]::Maximized) { $w.WindowState = [System.Windows.WindowState]::Normal }
+        else { $w.WindowState = [System.Windows.WindowState]::Maximized }
+        return
+      }
+      $sender.Tag.win.DragMove()
+    } catch {}
+  })
+  [System.Windows.Controls.Grid]::SetRow($tbar, 0)
+  [void]$rootGrid.Children.Add($tbar)
 
   # 头部：标题 + 余额 + API Key
   $head = New-Object System.Windows.Controls.StackPanel
@@ -1407,7 +1537,7 @@ function Build-SettingsWindow {
   } catch {}
   $head.Margin = New-Object System.Windows.Thickness(10, 4, 10, 4)
   $headPanel.Child = $head
-  [System.Windows.Controls.Grid]::SetRow($headPanel, 0)
+  [System.Windows.Controls.Grid]::SetRow($headPanel, 1)
   [void]$rootGrid.Children.Add($headPanel)
 
   # 卡片区
@@ -1418,7 +1548,7 @@ function Build-SettingsWindow {
   $wrap.Orientation = [System.Windows.Controls.Orientation]::Horizontal
   foreach ($w in $script:Widgets) { [void]$wrap.Children.Add((Build-Card $w)) }
   $scroll.Content = $wrap
-  [System.Windows.Controls.Grid]::SetRow($scroll, 1)
+  [System.Windows.Controls.Grid]::SetRow($scroll, 2)
   [void]$rootGrid.Children.Add($scroll)
 
   # 底部
@@ -1455,7 +1585,7 @@ function Build-SettingsWindow {
   [void]$footRow.Children.Add($btnQuit)
   [void]$foot.Children.Add($footRow)
   $footPanel.Child = $foot
-  [System.Windows.Controls.Grid]::SetRow($footPanel, 2)
+  [System.Windows.Controls.Grid]::SetRow($footPanel, 3)
   [void]$rootGrid.Children.Add($footPanel)
 
   # 液态玻璃：亚克力实时模糊（默认）或壁纸背景层 + 玻璃卡片
@@ -1489,7 +1619,40 @@ function Build-SettingsWindow {
     try {
       $helper = New-Object System.Windows.Interop.WindowInteropHelper($s)
       $script:WinHwnd = $helper.Handle
-      Set-WindowBlur $script:WinHwnd $false
+      # 1) 先把整个客户区扩成玻璃区
+      try { [void][AiGirlsDwm]::Extend($script:WinHwnd) } catch {}
+      # 2) 按系统版本选接口：
+      #    Win11 22H2+ → SystemBackdrop(3=Acrylic)；Win10 1809+ → 老 Accent 的 BLURBEHIND(3)
+      $winBuild = 0
+      try { $winBuild = [int][System.Environment]::OSVersion.Version.Build } catch {}
+      $ok = $false
+      if ($winBuild -ge 22000) {
+        try { [void][AiGirlsDwm]::SetRounded($script:WinHwnd) } catch {}
+        $hr = -1
+        try { $hr = [AiGirlsDwm]::SetBackdrop($script:WinHwnd, 3) } catch {}
+        Log ("acrylic: Win11 build=" + [string]$winBuild + " backdropHR=" + [string]$hr)
+        if ($hr -eq 0) { $ok = $true }
+      } else {
+        # Win10：实测 19045 上 BLURBEHIND/ACRYLIC 接口返回成功但渲染成黑窗，不用它
+        $ok = $false
+        Log ("acrylic: Win10 build=" + [string]$winBuild + "，该接口会黑窗，走不透明玻璃模式")
+      }
+      $compo = $false
+      try { $compo = [AiGirlsDwm]::CompositionOn() } catch {}
+      if ($ok -and $compo) {
+        # 只有确实开起来了才把 WPF 背景变透明（透明 + 没 blur = 黑窗）
+        $s.Background = [System.Windows.Media.Brushes]::Transparent
+        $script:AcrylicOn = $true
+        try { if ($script:BgImage) { $script:BgImage.Visibility = [System.Windows.Visibility]::Collapsed } } catch {}
+        try { if ($script:ScrimRect) { $script:ScrimRect.Visibility = [System.Windows.Visibility]::Collapsed } } catch {}
+        Log 'acrylic: on'
+      } else {
+        $script:AcrylicOn = $false
+        $s.Background = New-Brush '#f4f6fb' 1
+        try { if ($script:BgImage) { $script:BgImage.Visibility = [System.Windows.Visibility]::Visible } } catch {}
+        Log 'acrylic: off - 系统不支持，退回不透明壁纸模式'
+      }
+      try { Refresh-GlassPanels } catch {}
     } catch {}
   })
   Update-UiBackground
