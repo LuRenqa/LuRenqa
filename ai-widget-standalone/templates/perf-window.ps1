@@ -436,8 +436,9 @@ function Open-Performance($st) {
     Perf-Log ('open: win obj ' + $t0.ElapsedMilliseconds)
     $win = New-Object System.Windows.Window
     $win.WindowStyle = [System.Windows.WindowStyle]::None
-    $win.AllowsTransparency = $true
-    $win.Background = [System.Windows.Media.Brushes]::Transparent
+    # 分层窗口(AllowsTransparency)在 4K 上放大缩小时会掉帧/留下残影，这里用不透明窗
+    $win.AllowsTransparency = $false
+    $win.Background = New-Brush '#0d1530' 1
     $win.ShowInTaskbar = $true
     $win.Title = [string]$st.Cfg.name + (T 'perfTitle')
     $win.Topmost = $true

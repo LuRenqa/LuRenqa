@@ -906,25 +906,7 @@ function Refresh-GlassPanels {
     $on = Glass-On
     $acry = $false
     try { $acry = [bool]$script:AcrylicOn } catch {}
-    # 模糊底图必须和内容区一样大，面板按坐标取图才 1:1（改窗口大小就重新渲染）
-    try {
-      if ($on -and $script:HostGrid) {
-        $cw = [int][math]::Round($script:HostGrid.ActualWidth)
-        $ch = [int][math]::Round($script:HostGrid.ActualHeight)
-        if ($cw -gt 200 -and $ch -gt 200) {
-          $wp = ""
-          try { $ub = [string]$script:Settings.uiBackground; if ($ub -and $ub -ne "none") { $wp = Wallpaper-File $ub "raw" } } catch {}
-          if ($wp) {
-            $bmp = Get-BlurredBitmap $wp $cw $ch
-            if ($bmp) {
-              $script:BlurBmp = $bmp
-            }
-          }
-        }
-      }
-    } catch {}
-    $okCount = 0
-    $errTxt = ""
+    # 模糊底图只渲一次（模块用 UniformToFill 铺，不依赖尺寸），改窗口大小时不再重渲
     foreach ($p in $script:GlassPanels) {
       if ($null -eq $p) { continue }
       $ubg = 'none'
@@ -945,7 +927,7 @@ function Refresh-GlassPanels {
         $p.BorderBrush = New-Brush '#ffffff' 0.72
       } elseif ($on) {
         $bd = Get-PanelBackdrop $p
-        if ($bd) { $p.Background = $bd; $okCount++ } else { $p.Background = New-Brush '#ffffff' 0.22; $errTxt = "null" }
+        if ($bd) { $p.Background = $bd } else { $p.Background = New-Brush '#ffffff' 0.62 }
         $p.BorderBrush = New-Brush '#ffffff' 0.88
       } else {
         $p.Background = New-Brush '#ffffff' 0.96
