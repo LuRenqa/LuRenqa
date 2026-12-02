@@ -1720,7 +1720,7 @@ function Perf-Tick($u) {
     if ($u.rec) {
       $gpuPowW = 0.0
       try { if ($gpuPowers.Count -gt 0) { $gpuPowW = [double]$gpuPowers[0] } } catch {}
-      try { Perf-Record-Sample $u $cpuPct $cpuTemp $gpuLoads $gpuTemps $rxKB $txKB $memPct $powTotal $plotFps $cpuClkMHz $gpuClkMHz $diskRMB $diskWMB $cpuPowW $gpuPowW } catch { Perf-Log ('record hook: ' + $_.Exception.Message) }
+      try { Perf-Record-Sample $u $cpuPct $cpuTemp $gpuLoads $gpuTemps $rxKB $txKB $memPct $powTotal $plotFps $cpuClkMHz $gpuClkMHz $diskRMB $diskWMB $cpuPowW $gpuPowW $u.low1 } catch { Perf-Log ('record hook: ' + $_.Exception.Message) }
     }
 
     # 调试：几何尺寸（只有 AIHUB_PERF_DEBUG_COLORS=1 才记）
@@ -1811,6 +1811,9 @@ function Perf-Record-Start($u) {
       mem = New-Object System.Collections.ArrayList
       pow = New-Object System.Collections.ArrayList
       fps = New-Object System.Collections.ArrayList
+      low1 = New-Object System.Collections.ArrayList
+      skip = $true
+      last = @{ cpuT = 0.0; cpuClk = 0.0; gpuT = 0.0; gpuClk = 0.0; gpuL = 0.0; pow = 0.0; fps = 0.0; diskR = 0.0; diskW = 0.0 }
       cpuPow = New-Object System.Collections.ArrayList
       gpuPow = New-Object System.Collections.ArrayList
       diskR = New-Object System.Collections.ArrayList
@@ -1890,10 +1893,26 @@ function Perf-Record-Toggle($u) {
 }
 
 # 每秒往记录里塞一个采样点（和界面上的曲线同源）
-function Perf-Record-Sample($u, $cpuPct, $cpuTemp, $gpuLoads, $gpuTemps, $rxKB, $txKB, $memPct, $powW, $fps, $cpuClk, $gpuClk, $diskRMB, $diskWMB, $cpuPowW, $gpuPowW) {
+function Perf-Record-Sample($u, $cpuPct, $cpuTemp, $gpuLoads, $gpuTemps, $rxKB, $txKB, $memPct, $powW, $fps, $cpuClk, $gpuClk, $diskRMB, $diskWMB, $cpuPowW, $gpuPowW, $low1) {
   try {
     if (-not $u -or -not $u.rec) { return }
     $rec = $u.rec
+    # 刚点开始记录时 LibreHardwareMonitor 还没就绪：先不记，等有温度/频率了再开始计时
+    if ($rec.skip) {
+      $waited = ((Get-Date) - $rec.start).TotalSeconds
+      $ready = ([double]$cpuTemp -gt 0) -or ([double]$cpuClk -gt 0)
+      if ((-not $ready) -and ($waited -lt 6)) { return }
+      $rec.skip = $false
+      $rec.start = Get-Date
+    }
+    # 单项缺失（传感器偶尔返回 -1）沿用上一次的有效值，报告里就不会冒出 0
+    $lv = $rec.last
+    if ([double]$cpuTemp -le 0 -and $lv.cpuT -gt 0) { $cpuTemp = $lv.cpuT }
+    if ([double]$cpuClk -le 0 -and $lv.cpuClk -gt 0) { $cpuClk = $lv.cpuClk }
+    if ([double]$gpuClk -le 0 -and $lv.gpuClk -gt 0) { $gpuClk = $lv.gpuClk }
+    if ([double]$powW -le 0 -and $lv.pow -gt 0) { $powW = $lv.pow }
+    if ([double]$fps -le 0 -and $lv.fps -gt 0) { $fps = $lv.fps }
+    if ([double]$diskWMB -le 0 -and $lv.diskW -gt 0) { $diskWMB = 0 }
     $el = [int]((Get-Date) - $rec.start).TotalSeconds
     if ([double]$cpuTemp -lt 0) { $cpuTemp = 0 }
     if ([double]$cpuPct -lt 0) { $cpuPct = 0 }
@@ -1909,6 +1928,7 @@ function Perf-Record-Sample($u, $cpuPct, $cpuTemp, $gpuLoads, $gpuTemps, $rxKB, 
     try { if ($gpuTemps.Count -gt 0) { $t0 = [double]$gpuTemps[0] } } catch {}
     if ($l0 -lt 0) { $l0 = 0 }
     if ($t0 -lt 0) { $t0 = 0 }
+    if ($t0 -le 0 -and $lv.gpuT -gt 0) { $t0 = $lv.gpuT }
     [void]$rec.gpuL.Add($l0)
     [void]$rec.gpuT.Add($t0)
     [void]$rec.gpuClk.Add([double]$gpuClk)
@@ -1919,10 +1939,19 @@ function Perf-Record-Sample($u, $cpuPct, $cpuTemp, $gpuLoads, $gpuTemps, $rxKB, 
     [void]$rec.fps.Add([double]$fps)
     if ([double]$cpuPowW -lt 0) { $cpuPowW = 0 }
     if ([double]$gpuPowW -lt 0) { $gpuPowW = 0 }
+    [void]$rec.low1.Add([double]$low1)
     [void]$rec.cpuPow.Add([double]$cpuPowW)
     [void]$rec.gpuPow.Add([double]$gpuPowW)
     [void]$rec.diskR.Add([double]$diskRMB)
     [void]$rec.diskW.Add([double]$diskWMB)
+    try {
+      if ([double]$cpuTemp -gt 0) { $lv.cpuT = [double]$cpuTemp }
+      if ([double]$cpuClk -gt 0) { $lv.cpuClk = [double]$cpuClk }
+      if ([double]$gpuClk -gt 0) { $lv.gpuClk = [double]$gpuClk }
+      if ($t0 -gt 0) { $lv.gpuT = $t0 }
+      if ([double]$powW -gt 0) { $lv.pow = [double]$powW }
+      if ([double]$fps -gt 0) { $lv.fps = [double]$fps }
+    } catch {}
     if ($rec.cpuName -eq '' -and $u.cpuName -and $u.cpuName.Text) { $rec.cpuName = [string]$u.cpuName.Text }
     if ($rec.memTotal -le 0) { $rec.memTotal = [double]$u.memTotalMB }
     if ($rec.memFreq -eq '') { $rec.memFreq = [string]$u.memFreq }
@@ -2090,7 +2119,9 @@ function Perf-Write-Report($rec, $u) {
     $cDiskW = Perf-Stat $rec.diskW
     [void]$sb.Append((Card ('磁盘读取 · ' + [string]$rec.diskName) $cDiskR (Perf-Svg $rec.diskR 0 ([math]::Max(8, $cDiskR.max * 1.15)) '#8fd3ff') ' MB/s' 2 'diskR'))
     [void]$sb.Append((Card ('磁盘写入 · ' + [string]$rec.diskName) $cDiskW (Perf-Svg $rec.diskW 0 ([math]::Max(8, $cDiskW.max * 1.15)) '#ffb28f') ' MB/s' 2 'diskW'))
+    $cLow = Perf-Stat $rec.low1
     [void]$sb.Append((Card '帧率' $cFps (Perf-Svg $rec.fps 0 ([math]::Max(70, $cFps.max * 1.1)) '#9dff6d') ' 帧' 0 'fps'))
+    [void]$sb.Append((Card '1% Low 帧率' $cLow (Perf-Svg $rec.low1 0 ([math]::Max(70, $cLow.max * 1.1)) '#ffd166') ' 帧' 0 'low1'))
 
     # 文字部分
     [void]$sb.Append('<section class="card"><h2>其他数据</h2><div class="kv">')
@@ -2131,10 +2162,11 @@ function Perf-Write-Report($rec, $u) {
     [void]$sb.Append(',fps:' + (Perf-JsonArr $rec.fps 0))
     [void]$sb.Append(',cpuPow:' + (Perf-JsonArr $rec.cpuPow 1))
     [void]$sb.Append(',gpuPow:' + (Perf-JsonArr $rec.gpuPow 1))
+    [void]$sb.Append(',low1:' + (Perf-JsonArr $rec.low1 0))
     [void]$sb.Append(',diskR:' + (Perf-JsonArr $rec.diskR 2))
     [void]$sb.Append(',diskW:' + (Perf-JsonArr $rec.diskW 2))
     [void]$sb.Append('};')
-    [void]$sb.Append('var META=[{k:"cpu",n:"CPU 占用",u:" %",d:0,c:"#61f7ff"},{k:"cpuT",n:"CPU 温度",u:"°C",d:1,c:"#ffd166"},{k:"cpuClk",n:"CPU 频率",u:" MHz",d:0,c:"#9dff6d"},{k:"gpuL",n:"GPU 占用",u:" %",d:0,c:"#7fe3ff"},{k:"gpuT",n:"GPU 温度",u:"°C",d:1,c:"#ff9f43"},{k:"gpuClk",n:"GPU 频率",u:" MHz",d:0,c:"#c78fff"},{k:"rx",n:"下载",u:" KB/s",d:1,c:"#6dffb0"},{k:"tx",n:"上传",u:" KB/s",d:1,c:"#a0b8ff"},{k:"mem",n:"内存",u:" %",d:1,c:"#c78fff"},{k:"pow",n:"功耗",u:" W",d:0,c:"#5ce1e6"},{k:"fps",n:"帧率",u:" 帧",d:0,c:"#9dff6d"},{k:"cpuPow",n:"CPU 功耗",u:" W",d:1,c:"#ff8f6b"},{k:"gpuPow",n:"GPU 功耗",u:" W",d:1,c:"#ffd166"},{k:"diskR",n:"磁盘读取",u:" MB/s",d:2,c:"#8fd3ff"},{k:"diskW",n:"磁盘写入",u:" MB/s",d:2,c:"#ffb28f"}];')
+    [void]$sb.Append('var META=[{k:"cpu",n:"CPU 占用",u:" %",d:0,c:"#61f7ff"},{k:"cpuT",n:"CPU 温度",u:"°C",d:1,c:"#ffd166"},{k:"cpuClk",n:"CPU 频率",u:" MHz",d:0,c:"#9dff6d"},{k:"gpuL",n:"GPU 占用",u:" %",d:0,c:"#7fe3ff"},{k:"gpuT",n:"GPU 温度",u:"°C",d:1,c:"#ff9f43"},{k:"gpuClk",n:"GPU 频率",u:" MHz",d:0,c:"#c78fff"},{k:"rx",n:"下载",u:" KB/s",d:1,c:"#6dffb0"},{k:"tx",n:"上传",u:" KB/s",d:1,c:"#a0b8ff"},{k:"mem",n:"内存",u:" %",d:1,c:"#c78fff"},{k:"pow",n:"功耗",u:" W",d:0,c:"#5ce1e6"},{k:"fps",n:"帧率",u:" 帧",d:0,c:"#9dff6d"},{k:"low1",n:"1% Low",u:" 帧",d:0,c:"#ffd166"},{k:"cpuPow",n:"CPU 功耗",u:" W",d:1,c:"#ff8f6b"},{k:"gpuPow",n:"GPU 功耗",u:" W",d:1,c:"#ffd166"},{k:"diskR",n:"磁盘读取",u:" MB/s",d:2,c:"#8fd3ff"},{k:"diskW",n:"磁盘写入",u:" MB/s",d:2,c:"#ffb28f"}];')
     $js = @'
 (function () {
   var plots = [].slice.call(document.querySelectorAll(".plot"));
