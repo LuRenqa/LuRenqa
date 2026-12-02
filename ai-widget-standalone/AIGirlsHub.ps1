@@ -119,6 +119,9 @@ $script:Str = @{
                      en = 'Nine desktop pets, each with its own switch. Balance and peak hours come from the official DeepSeek API and need an API key.' }
     apiKey        = @{ 'zh-CN' = 'API Key'; 'zh-TW' = 'API Key'; en = 'API Key' }
   glassMode     = @{ 'zh-CN' = '液态玻璃'; 'zh-TW' = '液態玻璃'; en = 'Liquid glass' }
+  uiBgTransparent = @{ 'zh-CN' = '透明（直接看到后面）'; 'zh-TW' = '透明（直接看到後面）'; en = 'Transparent' }
+  uiBgBlack     = @{ 'zh-CN' = '纯黑'; 'zh-TW' = '純黑'; en = 'Black' }
+  uiBgWhite     = @{ 'zh-CN' = '纯白'; 'zh-TW' = '純白'; en = 'White' }
   reportDir     = @{ 'zh-CN' = '报告目录'; 'zh-TW' = '報告目錄'; en = 'Report folder' }
   reportPick    = @{ 'zh-CN' = '选择…'; 'zh-TW' = '選擇…'; en = 'Browse…' }
   reportReset   = @{ 'zh-CN' = '默认'; 'zh-TW' = '預設'; en = 'Default' }
@@ -842,12 +845,19 @@ function New-GlassBrush([double]$alpha = 0.92) {
     $bmp.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
     $bmp.UriSource = (New-Object System.Uri($path))
     $bmp.EndInit()
+    $iw = [double]$script:BlurBmp.PixelWidth
+    $ih = [double]$script:BlurBmp.PixelHeight
+    if ($iw -le 0 -or $ih -le 0) { return $null }
     $br = New-Object System.Windows.Media.ImageBrush
-    $br.ImageSource = $bmp
-    $br.Stretch = [System.Windows.Media.Stretch]::UniformToFill
-    $br.Opacity = $alpha
+    $br.ImageSource = $script:BlurBmp
+    $br.Stretch = [System.Windows.Media.Stretch]::Fill
+    $br.TileMode = [System.Windows.Media.TileMode]::None
+    $br.ViewboxUnits = [System.Windows.Media.BrushMappingMode]::RelativeToBoundingBox
+    $br.Viewbox = New-Object System.Windows.Rect(($pt.X / $iw), ($pt.Y / $ih), ($w / $iw), ($h / $ih))
+    $br.ViewportUnits = [System.Windows.Media.BrushMappingMode]::Absolute
+    $br.Viewport = New-Object System.Windows.Rect(0, 0, $w, $h)
     return $br
-  } catch { return $null }
+  } catch { Log ('backdrop err: ' + $_.Exception.Message); return $null }
 }
 
 # 液态玻璃开关（设置里可切，默认开）
@@ -882,18 +892,11 @@ function Use-Glass($border, [double]$alpha = 0.92) {
 function Get-PanelBackdrop($panel) {
   try {
     if (-not $script:BlurBmp) { return $null }
-    $host = $script:HostGrid
-    if (-not $host) { return $null }
-    $pt = $panel.TransformToAncestor($host).Transform((New-Object System.Windows.Point(0, 0)))
-    $w = [double]$panel.ActualWidth
-    $h = [double]$panel.ActualHeight
-    if ($w -le 1 -or $h -le 1) { return $null }
+    # 简单可靠：整张模糊图铺满模块（UniformToFill 取中心裁切），看起来就是一块磨砂玻璃
     $br = New-Object System.Windows.Media.ImageBrush
     $br.ImageSource = $script:BlurBmp
-    $br.Stretch = [System.Windows.Media.Stretch]::Fill
+    $br.Stretch = [System.Windows.Media.Stretch]::UniformToFill
     $br.TileMode = [System.Windows.Media.TileMode]::None
-    $br.ViewportUnits = [System.Windows.Media.BrushMappingMode]::Absolute
-    $br.Viewport = New-Object System.Windows.Rect($pt.X, $pt.Y, $w, $h)
     return $br
   } catch { return $null }
 }
@@ -915,21 +918,34 @@ function Refresh-GlassPanels {
             $bmp = Get-BlurredBitmap $wp $cw $ch
             if ($bmp) {
               $script:BlurBmp = $bmp
-              if ($script:BgImage -and $script:BgImage.Source -ne $bmp) { $script:BgImage.Source = $bmp }
             }
           }
         }
       }
     } catch {}
+    $okCount = 0
+    $errTxt = ""
     foreach ($p in $script:GlassPanels) {
       if ($null -eq $p) { continue }
-      if ($on -and $acry) {
-        # 亚克力模式：面板只是"一层淡色玻璃"，后面的实时模糊由 DWM 提供
+      $ubg = 'none'
+      try { $ubg = [string]$script:Settings.uiBackground } catch {}
+      if ($on -and ($ubg -eq 'black')) {
+        # 纯黑底：白玻璃卡片，字才看得清
+        $p.Background = New-Brush '#ffffff' 0.86
+        $p.BorderBrush = New-Brush '#ffffff' 0.30
+      } elseif ($on -and ($ubg -eq 'white')) {
+        $p.Background = New-Brush '#ffffff' 0.78
+        $p.BorderBrush = New-Brush '#c9d2df' 0.95
+      } elseif ($on -and ($ubg -eq 'none')) {
+        # 透明底：模块只留一层磨砂白（桌面实时模糊在 Win10 上做不到，见说明）
+        $p.Background = New-Brush '#ffffff' 0.46
+        $p.BorderBrush = New-Brush '#ffffff' 0.92
+      } elseif ($on -and $acry) {
         $p.Background = New-Brush '#ffffff' 0.20
         $p.BorderBrush = New-Brush '#ffffff' 0.72
       } elseif ($on) {
         $bd = Get-PanelBackdrop $p
-        if ($bd) { $p.Background = $bd } else { $p.Background = New-Brush '#ffffff' 0.22 }
+        if ($bd) { $p.Background = $bd; $okCount++ } else { $p.Background = New-Brush '#ffffff' 0.22; $errTxt = "null" }
         $p.BorderBrush = New-Brush '#ffffff' 0.88
       } else {
         $p.Background = New-Brush '#ffffff' 0.96
@@ -1109,8 +1125,8 @@ function Get-BlurredBitmap([string]$path, [int]$w = 1400, [int]$h = 900) {
     $vg = New-Object System.Windows.Media.LinearGradientBrush
     $vg.StartPoint = New-Object System.Windows.Point(0.5, 0)
     $vg.EndPoint = New-Object System.Windows.Point(0.5, 1)
-    $vg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.Color]::FromArgb(158, 255, 255, 255), 0)))
-    $vg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.Color]::FromArgb(112, 255, 255, 255), 1)))
+    $vg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.Color]::FromArgb(196, 255, 255, 255), 0)))
+    $vg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.Color]::FromArgb(158, 255, 255, 255), 1)))
     $vc.DrawRectangle($vg, $null, (New-Object System.Windows.Rect(0, 0, $w, $h)))
     $vc.Close()
     $out = New-Object System.Windows.Media.Imaging.RenderTargetBitmap($w, $h, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
@@ -1126,19 +1142,36 @@ function Update-UiBackground {
   try {
     if (-not $script:BgImage) { return }
     $ui = [string]$script:Settings.uiBackground
-    $path = ''
-    if ($ui -and $ui -ne 'none') { $path = Wallpaper-File $ui 'raw' }
-    if (-not $path) { $script:BgImage.Source = $null; return }
-    $blur = Get-BlurredBitmap $path 1400 900
-    if ($blur) {
-      $script:BgImage.Source = $blur
+    # 背景一律不模糊：模糊只发生在模块身上
+    try { if ($script:BgSolid) { $script:BgSolid.Visibility = [System.Windows.Visibility]::Collapsed } } catch {}
+    if ($ui -eq 'none') {
+      # 透明：什么都不画，直接看到窗口后面的东西
+      $script:BgImage.Source = $null
+      $script:BgImage.Visibility = [System.Windows.Visibility]::Collapsed
+    } elseif ($ui -eq 'black' -or $ui -eq 'white') {
+      $script:BgImage.Source = $null
+      $script:BgImage.Visibility = [System.Windows.Visibility]::Collapsed
+      try {
+        if ($script:BgSolid) {
+          $script:BgSolid.Fill = (New-Brush $(if ($ui -eq 'black') { '#000000' } else { '#ffffff' }) 1)
+          $script:BgSolid.Visibility = [System.Windows.Visibility]::Visible
+        }
+      } catch {}
     } else {
-      $bmp = New-Object System.Windows.Media.Imaging.BitmapImage
-      $bmp.BeginInit()
-      $bmp.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
-      $bmp.UriSource = (New-Object System.Uri($path))
-      $bmp.EndInit()
-      $script:BgImage.Source = $bmp
+      $path = ''
+      if ($ui) { $path = Wallpaper-File $ui 'raw' }
+      if (-not $path) {
+        $script:BgImage.Source = $null
+        $script:BgImage.Visibility = [System.Windows.Visibility]::Collapsed
+      } else {
+        $bmp = New-Object System.Windows.Media.Imaging.BitmapImage
+        $bmp.BeginInit()
+        $bmp.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+        $bmp.UriSource = (New-Object System.Uri($path))
+        $bmp.EndInit()
+        $script:BgImage.Source = $bmp
+        $script:BgImage.Visibility = [System.Windows.Visibility]::Visible
+      }
     }
     Refresh-GlassPanels
   } catch {}
@@ -1153,9 +1186,9 @@ function Build-SettingsWindow {
   # 自绘外壳：WindowChrome 把客户区做成"玻璃"，再由 DWM acrylic 提供实时模糊
   $win.WindowStyle = [System.Windows.WindowStyle]::None
   $win.ResizeMode = [System.Windows.ResizeMode]::CanResize
-  # 先给实心底：acrylic 没开起来之前绝不能是透明（否则就是黑窗）
-  $win.Background = New-Brush '#f4f6fb' 1
-  $win.AllowsTransparency = $false
+  # 分层窗口：背景选"透明"时直接看到后面的桌面/窗口（DWM 亚克力在这条路上不可用）
+  $win.Background = [System.Windows.Media.Brushes]::Transparent
+  $win.AllowsTransparency = $true
   $win.ShowInTaskbar = $true
   try {
     $chrome = New-Object System.Windows.Shell.WindowChrome
@@ -1451,8 +1484,10 @@ function Build-SettingsWindow {
   $uiBox.Width = 180
   $uiBox.Height = 26
   $uiBox.FontSize = 12
-  [void]$uiBox.Items.Add((T 'uiBgNone'))
-  $uiCodes = @('none')
+  [void]$uiBox.Items.Add((T 'uiBgTransparent'))
+  [void]$uiBox.Items.Add((T 'uiBgBlack'))
+  [void]$uiBox.Items.Add((T 'uiBgWhite'))
+  $uiCodes = @('none', 'black', 'white')
   foreach ($w in $script:Widgets) { [void]$uiBox.Items.Add($w.name); $uiCodes += $w.id }
   [void]$uiBox.Items.Add((T 'groupBg'))
   $uiCodes += 'group'
@@ -1593,14 +1628,18 @@ function Build-SettingsWindow {
   $bgImage = New-Object System.Windows.Controls.Image
   $bgImage.Stretch = [System.Windows.Media.Stretch]::UniformToFill
   [void]$hostGrid.Children.Add($bgImage)
+  $bgSolid = New-Object System.Windows.Shapes.Rectangle
+  $bgSolid.Visibility = [System.Windows.Visibility]::Collapsed
+  $script:BgSolid = $bgSolid
+  [void]$hostGrid.Children.Add($bgSolid)
   # 柔光罩：压住壁纸的对比度，液态玻璃上的字才读得清
   $scrim = New-Object System.Windows.Shapes.Rectangle
   try {
     $sg = New-Object System.Windows.Media.LinearGradientBrush
     $sg.StartPoint = New-Object System.Windows.Point(0.5, 0)
     $sg.EndPoint = New-Object System.Windows.Point(0.5, 1)
-    $sg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.Color]::FromArgb(158, 255, 255, 255), 0)))
-    $sg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.Color]::FromArgb(112, 255, 255, 255), 1)))
+    $sg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.Color]::FromArgb(196, 255, 255, 255), 0)))
+    $sg.GradientStops.Add((New-Object System.Windows.Media.GradientStop([System.Windows.Media.Color]::FromArgb(158, 255, 255, 255), 1)))
     $scrim.Fill = $sg
   } catch { $scrim.Fill = New-Brush '#ffffff' 0.55 }
   $script:ScrimRect = $scrim
@@ -1619,42 +1658,11 @@ function Build-SettingsWindow {
     try {
       $helper = New-Object System.Windows.Interop.WindowInteropHelper($s)
       $script:WinHwnd = $helper.Handle
-      # 1) 先把整个客户区扩成玻璃区
-      try { [void][AiGirlsDwm]::Extend($script:WinHwnd) } catch {}
-      # 2) 按系统版本选接口：
-      #    Win11 22H2+ → SystemBackdrop(3=Acrylic)；Win10 1809+ → 老 Accent 的 BLURBEHIND(3)
-      $winBuild = 0
-      try { $winBuild = [int][System.Environment]::OSVersion.Version.Build } catch {}
-      $ok = $false
-      if ($winBuild -ge 22000) {
-        try { [void][AiGirlsDwm]::SetRounded($script:WinHwnd) } catch {}
-        $hr = -1
-        try { $hr = [AiGirlsDwm]::SetBackdrop($script:WinHwnd, 3) } catch {}
-        Log ("acrylic: Win11 build=" + [string]$winBuild + " backdropHR=" + [string]$hr)
-        if ($hr -eq 0) { $ok = $true }
-      } else {
-        # Win10：实测 19045 上 BLURBEHIND/ACRYLIC 接口返回成功但渲染成黑窗，不用它
-        $ok = $false
-        Log ("acrylic: Win10 build=" + [string]$winBuild + "，该接口会黑窗，走不透明玻璃模式")
-      }
-      $compo = $false
-      try { $compo = [AiGirlsDwm]::CompositionOn() } catch {}
-      if ($ok -and $compo) {
-        # 只有确实开起来了才把 WPF 背景变透明（透明 + 没 blur = 黑窗）
-        $s.Background = [System.Windows.Media.Brushes]::Transparent
-        $script:AcrylicOn = $true
-        try { if ($script:BgImage) { $script:BgImage.Visibility = [System.Windows.Visibility]::Collapsed } } catch {}
-        try { if ($script:ScrimRect) { $script:ScrimRect.Visibility = [System.Windows.Visibility]::Collapsed } } catch {}
-        Log 'acrylic: on'
-      } else {
-        $script:AcrylicOn = $false
-        $s.Background = New-Brush '#f4f6fb' 1
-        try { if ($script:BgImage) { $script:BgImage.Visibility = [System.Windows.Visibility]::Visible } } catch {}
-        Log 'acrylic: off - 系统不支持，退回不透明壁纸模式'
-      }
-      try { Refresh-GlassPanels } catch {}
+      $script:AcrylicOn = $false
+      Log 'acrylic: 分层窗口模式，不启用 DWM 亚克力（避免黑窗）'
     } catch {}
   })
+
   Update-UiBackground
   $win.Add_Closing({
     param($sender, $e)
