@@ -553,6 +553,25 @@ function Open-Performance($st) {
     $targetCombo.FontSize = 12
     $targetCombo.Margin = New-Object System.Windows.Thickness(0, 0, 8, 0)
     [void]$targetBar.Children.Add($targetCombo)
+    $diskLabel = New-Object System.Windows.Controls.TextBlock
+    $diskLabel.Text = '  硬盘：'
+    $diskLabel.FontSize = 12.5
+    $diskLabel.Foreground = New-Brush '#9fc3e0' 1
+    $diskLabel.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+    [void]$targetBar.Children.Add($diskLabel)
+    $diskCombo = New-Object System.Windows.Controls.ComboBox
+    $diskCombo.Width = 120
+    $diskCombo.Height = 26
+    $diskCombo.FontSize = 12
+    $diskCombo.Margin = New-Object System.Windows.Thickness(0, 0, 8, 0)
+    try {
+      $drvList = @([System.IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq [System.IO.DriveType]::Fixed } | ForEach-Object { $_.Name.Substring(0, 2) } | Sort-Object -Unique)
+    } catch { $drvList = @('C:') }
+    if (-not $drvList -or $drvList.Count -eq 0) { $drvList = @('C:') }
+    foreach ($dv in $drvList) { [void]$diskCombo.Items.Add($dv) }
+    $diskCombo.SelectedIndex = 0
+    [void]$targetBar.Children.Add($diskCombo)
+
     $btnRefreshApps = New-RoundButton (T 'recRefresh') '#1b2456' '#e6f7ff' 26 10
     $btnRefreshApps.Width = 62; $btnRefreshApps.Height = 26
     $btnRefreshApps.Margin = New-Object System.Windows.Thickness(0, 0, 10, 0)
@@ -671,6 +690,8 @@ function Open-Performance($st) {
       btnRecord = $btnRecord
       targetBar = $targetBar
       targetCombo = $targetCombo
+      diskCombo = $diskCombo
+      diskList = @($drvList)
       targetList = @(@{ pid = 0; name = '' })
       btnMin = $minBtn
       btnClose = $closeBtn
@@ -857,6 +878,21 @@ function Perf-Bootstrap($u) {
       try {
         $out.mons = @(Get-CimInstance Win32_DesktopMonitor -ErrorAction SilentlyContinue | ForEach-Object { @{ w = [int]$_.ScreenWidth; h = [int]$_.ScreenHeight } })
       } catch {}
+      # 磁盘读写计数器（PDH：LogicalDisk 实例名是 "C:" 这种）
+      try {
+        $out.disks = @{}
+        $drvs = @([System.IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq [System.IO.DriveType]::Fixed } | ForEach-Object { $_.Name.Substring(0, 2) } | Sort-Object -Unique)
+        foreach ($dv in $drvs) {
+          try {
+            $r = New-Object System.Diagnostics.PerformanceCounter('LogicalDisk', 'Disk Read Bytes/sec', $dv)
+            $w = New-Object System.Diagnostics.PerformanceCounter('LogicalDisk', 'Disk Write Bytes/sec', $dv)
+            [void]$r.NextValue()
+            [void]$w.NextValue()
+            $out.disks[$dv] = @{ read = $r; write = $w }
+          } catch {}
+        }
+      } catch { $out.diskErr = $_.Exception.Message }
+
       # LHM：先加载依赖，再加载主库（不用 AssemblyResolve，避免后台线程没有 runspace）
       try {
         if (-not (Test-Path (Join-Path $d 'LibreHardwareMonitorLib.dll'))) {
@@ -961,6 +997,10 @@ function Perf-Apply-Facts($u, $facts) {
   try {
     if (-not $u -or -not $facts) { return }
     $st = $u.st
+    # 磁盘计数器
+    try {
+      if ($facts.disks) { $script:DiskCtr = $facts.disks; Perf-Log ('disk: counters=' + [string]$facts.disks.Count) }
+    } catch {}
     # LHM
     if ($facts.lhm) {
       $st.Lhm = $facts.lhm
@@ -1173,6 +1213,18 @@ function Perf-Tick($u) {
       Perf-Draw $u.powPlot ([math]::Max(100, $u.powPeak + 40)) 0
     }
 
+    # 磁盘读写（MB/s）
+    $diskRMB = 0.0; $diskWMB = 0.0
+    try {
+      $dv = 'C:'
+      if ($u.rec -and $u.rec.diskName) { $dv = [string]$u.rec.diskName }
+      if ($script:DiskCtr -and $script:DiskCtr.ContainsKey($dv)) {
+        $dc = $script:DiskCtr[$dv]
+        $diskRMB = [math]::Max(0, [double]$dc.read.NextValue()) / 1MB
+        $diskWMB = [math]::Max(0, [double]$dc.write.NextValue()) / 1MB
+      }
+    } catch {}
+
     # 指定的软件关了 → 自动收尾出报告
     if ($u.rec -and [int]$u.rec.target -gt 0) {
       try {
@@ -1185,7 +1237,7 @@ function Perf-Tick($u) {
 
     # 记录采样（1 秒 1 点）
     if ($u.rec) {
-      try { Perf-Record-Sample $u $cpuPct $cpuTemp $gpuLoads $gpuTemps $rxKB $txKB $memPct $powTotal $plotFps $cpuClkMHz $gpuClkMHz } catch { Perf-Log ('record hook: ' + $_.Exception.Message) }
+      try { Perf-Record-Sample $u $cpuPct $cpuTemp $gpuLoads $gpuTemps $rxKB $txKB $memPct $powTotal $plotFps $cpuClkMHz $gpuClkMHz $diskRMB $diskWMB } catch { Perf-Log ('record hook: ' + $_.Exception.Message) }
     }
 
     # 调试：几何尺寸（只有 AIHUB_PERF_DEBUG_COLORS=1 才记）
@@ -1276,6 +1328,9 @@ function Perf-Record-Start($u) {
       mem = New-Object System.Collections.ArrayList
       pow = New-Object System.Collections.ArrayList
       fps = New-Object System.Collections.ArrayList
+      diskR = New-Object System.Collections.ArrayList
+      diskW = New-Object System.Collections.ArrayList
+      diskName = ''
       cpuName = ''
       memTotal = 0
       memFreq = ''
@@ -1292,10 +1347,18 @@ function Perf-Record-Start($u) {
         $targetName = [string]$u.targetList[$idx].name
       }
     } catch {}
+    # 选中的硬盘（同时只能选一个）
+    $diskName = ''
+    try {
+      $di = [int]$u.diskCombo.SelectedIndex
+      if ($di -ge 0 -and $u.diskList -and $di -lt $u.diskList.Count) { $diskName = [string]$u.diskList[$di] }
+    } catch {}
+    if (-not $diskName) { $diskName = 'C:' }
+    $u.rec.diskName = $diskName
+    Perf-Log ('record: disk=' + $diskName)
+    try { if ($u.diskCombo) { $u.diskCombo.IsEnabled = $false } } catch {}
     $u.rec.target = $targetPid
     $u.rec.targetName = $targetName
-    # 测试钩子：AIHUB_PERF_TARGET_PID 直接指定要盯的进程
-    try { if ($env:AIHUB_PERF_TARGET_PID) { $targetPid = [int]$env:AIHUB_PERF_TARGET_PID; $u.rec.target = $targetPid; $u.rec.targetName = 'env-target'; Perf-Log ('record: env target ' + [string]$targetPid) } } catch {}
     $script:PerfLock = $true
     Perf-Log ('record: start, limit=' + $limit + 's, target=' + [string]$targetPid + ' ' + $targetName)
     try { if ($u.targetCombo) { $u.targetCombo.IsEnabled = $false } } catch {}
@@ -1320,6 +1383,7 @@ function Perf-Record-Stop($u) {
     try { $u.btnRecord.Child.Text = (T 'startRecord') } catch {}
     try { $u.btnRecord.Background = New-Brush '#1b2456' 1 } catch {}
     try { if ($u.targetCombo) { $u.targetCombo.IsEnabled = $true } } catch {}
+    try { if ($u.diskCombo) { $u.diskCombo.IsEnabled = $true } } catch {}
     try { if ($u.btnRefreshApps) { $u.btnRefreshApps.IsEnabled = $true } } catch {}
     if ([int]$rec.target -gt 0) {
       # 录完了，监视器回到"跟随前台"
@@ -1341,7 +1405,7 @@ function Perf-Record-Toggle($u) {
 }
 
 # 每秒往记录里塞一个采样点（和界面上的曲线同源）
-function Perf-Record-Sample($u, $cpuPct, $cpuTemp, $gpuLoads, $gpuTemps, $rxKB, $txKB, $memPct, $powW, $fps, $cpuClk, $gpuClk) {
+function Perf-Record-Sample($u, $cpuPct, $cpuTemp, $gpuLoads, $gpuTemps, $rxKB, $txKB, $memPct, $powW, $fps, $cpuClk, $gpuClk, $diskRMB, $diskWMB) {
   try {
     if (-not $u -or -not $u.rec) { return }
     $rec = $u.rec
@@ -1368,6 +1432,8 @@ function Perf-Record-Sample($u, $cpuPct, $cpuTemp, $gpuLoads, $gpuTemps, $rxKB, 
     [void]$rec.mem.Add([double]$memPct)
     [void]$rec.pow.Add([double]$powW)
     [void]$rec.fps.Add([double]$fps)
+    [void]$rec.diskR.Add([double]$diskRMB)
+    [void]$rec.diskW.Add([double]$diskWMB)
     if ($rec.cpuName -eq '' -and $u.cpuName -and $u.cpuName.Text) { $rec.cpuName = [string]$u.cpuName.Text }
     if ($rec.memTotal -le 0) { $rec.memTotal = [double]$u.memTotalMB }
     if ($rec.memFreq -eq '') { $rec.memFreq = [string]$u.memFreq }
@@ -1525,18 +1591,23 @@ function Perf-Write-Report($rec, $u) {
     [void]$sb.Append((Card '上传速度' $cTx (Perf-Svg $rec.tx 0 ([math]::Max(16, $cTx.max * 1.1)) '#a0b8ff') ' KB/s' 1 'tx'))
     [void]$sb.Append((Card '内存使用率' $cMem (Perf-Svg $rec.mem 0 100 '#c78fff') ' %' 1 'mem'))
     [void]$sb.Append((Card '功耗' $cPow (Perf-Svg $rec.pow 0 ([math]::Max(60, $cPow.max * 1.15)) '#5ce1e6') ' W' 0 'pow'))
+    $cDiskR = Perf-Stat $rec.diskR
+    $cDiskW = Perf-Stat $rec.diskW
+    [void]$sb.Append((Card ('磁盘读取 · ' + [string]$rec.diskName) $cDiskR (Perf-Svg $rec.diskR 0 ([math]::Max(8, $cDiskR.max * 1.15)) '#8fd3ff') ' MB/s' 2 'diskR'))
+    [void]$sb.Append((Card ('磁盘写入 · ' + [string]$rec.diskName) $cDiskW (Perf-Svg $rec.diskW 0 ([math]::Max(8, $cDiskW.max * 1.15)) '#ffb28f') ' MB/s' 2 'diskW'))
     [void]$sb.Append((Card '帧率' $cFps (Perf-Svg $rec.fps 0 ([math]::Max(70, $cFps.max * 1.1)) '#9dff6d') ' 帧' 0 'fps'))
 
     # 文字部分
     [void]$sb.Append('<section class="card"><h2>其他数据</h2><div class="kv">')
     $rows = @()
     $rows += @('CPU', (Perf-Esc ([string]$rec.cpuName)))
-    if ($rec.memTotal -gt 0) { $rows += @('内存', (Perf-Num ($rec.memTotal / 1024) 1) + ' GB' + $(if ($rec.memFreq) { ' · ' + $rec.memFreq } else { '' })) }
+    if ($rec.memTotal -gt 0) { $rows += @('内存', ((Perf-Num ($rec.memTotal / 1024) 1) + ' GB' + $(if ($rec.memFreq) { ' · ' + $rec.memFreq } else { '' }))) }
     $gi = 0
     foreach ($g in $rec.gpuInfo) { $rows += @('GPU' + [string]$gi, (Perf-Esc ([string]$g))); $gi++ }
     $rows += @('显示器', (Perf-Esc ([string]$rec.disp)))
-    $rows += @('峰值功耗', (Perf-Num $cPow.max 0) + ' W')
-    $rows += @('帧率', '平均 ' + (Perf-Num $cFps.avg 0) + ' 帧 · 最低 ' + (Perf-Num $cFps.min 0) + ' 帧')
+    $rows += @('峰值功耗', ((Perf-Num $cPow.max 0) + ' W'))
+    $rows += @('帧率', ('平均 ' + (Perf-Num $cFps.avg 0) + ' 帧 · 最低 ' + (Perf-Num $cFps.min 0) + ' 帧'))
+    $rows += @('监控硬盘', $(if ($rec.diskName) { (Perf-Esc ([string]$rec.diskName)) } else { 'C:' }))
     $rows += @('监控软件', $(if ($rec.targetName) { (Perf-Esc ([string]$rec.targetName + '（pid ' + [string]$rec.target + '）')) } else { '无（所有帧率）' }))
     $rows += @('采样间隔', '1 秒')
     $rows += @('记录上限', '1 小时（到点自动结束并出报告）')
@@ -1563,8 +1634,10 @@ function Perf-Write-Report($rec, $u) {
     [void]$sb.Append(',mem:' + (Perf-JsonArr $rec.mem 1))
     [void]$sb.Append(',pow:' + (Perf-JsonArr $rec.pow 0))
     [void]$sb.Append(',fps:' + (Perf-JsonArr $rec.fps 0))
+    [void]$sb.Append(',diskR:' + (Perf-JsonArr $rec.diskR 2))
+    [void]$sb.Append(',diskW:' + (Perf-JsonArr $rec.diskW 2))
     [void]$sb.Append('};')
-    [void]$sb.Append('var META=[{k:"cpu",n:"CPU 占用",u:" %",d:0,c:"#61f7ff"},{k:"cpuT",n:"CPU 温度",u:"°C",d:1,c:"#ffd166"},{k:"cpuClk",n:"CPU 频率",u:" MHz",d:0,c:"#9dff6d"},{k:"gpuL",n:"GPU 占用",u:" %",d:0,c:"#7fe3ff"},{k:"gpuT",n:"GPU 温度",u:"°C",d:1,c:"#ff9f43"},{k:"gpuClk",n:"GPU 频率",u:" MHz",d:0,c:"#c78fff"},{k:"rx",n:"下载",u:" KB/s",d:1,c:"#6dffb0"},{k:"tx",n:"上传",u:" KB/s",d:1,c:"#a0b8ff"},{k:"mem",n:"内存",u:" %",d:1,c:"#c78fff"},{k:"pow",n:"功耗",u:" W",d:0,c:"#5ce1e6"},{k:"fps",n:"帧率",u:" 帧",d:0,c:"#9dff6d"}];')
+    [void]$sb.Append('var META=[{k:"cpu",n:"CPU 占用",u:" %",d:0,c:"#61f7ff"},{k:"cpuT",n:"CPU 温度",u:"°C",d:1,c:"#ffd166"},{k:"cpuClk",n:"CPU 频率",u:" MHz",d:0,c:"#9dff6d"},{k:"gpuL",n:"GPU 占用",u:" %",d:0,c:"#7fe3ff"},{k:"gpuT",n:"GPU 温度",u:"°C",d:1,c:"#ff9f43"},{k:"gpuClk",n:"GPU 频率",u:" MHz",d:0,c:"#c78fff"},{k:"rx",n:"下载",u:" KB/s",d:1,c:"#6dffb0"},{k:"tx",n:"上传",u:" KB/s",d:1,c:"#a0b8ff"},{k:"mem",n:"内存",u:" %",d:1,c:"#c78fff"},{k:"pow",n:"功耗",u:" W",d:0,c:"#5ce1e6"},{k:"fps",n:"帧率",u:" 帧",d:0,c:"#9dff6d"},{k:"diskR",n:"磁盘读取",u:" MB/s",d:2,c:"#8fd3ff"},{k:"diskW",n:"磁盘写入",u:" MB/s",d:2,c:"#ffb28f"}];')
     $js = @'
 (function () {
   var plots = [].slice.call(document.querySelectorAll(".plot"));
