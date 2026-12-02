@@ -1217,8 +1217,9 @@ function Build-SettingsWindow {
   # 自绘标题栏（WindowStyle=None 之后系统那条没了）
   $tbar = New-Object System.Windows.Controls.Grid
   $tbar.Height = 38
-  $tbar.Background = [System.Windows.Media.Brushes]::Transparent
-  $tTitle = New-Text (T 'winTitle') 12 '#33405a'
+  # 半透明深色标题条：亮壁纸/暗壁纸/纯色底下都稳定可读
+  $tbar.Background = New-Brush '#0b1220' 0.42
+  $tTitle = New-Text (T 'winTitle') 12 '#f4f8ff'
   $tTitle.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
   $tTitle.Margin = New-Object System.Windows.Thickness(16, 0, 0, 0)
   [void]$tbar.Children.Add($tTitle)
@@ -1227,14 +1228,18 @@ function Build-SettingsWindow {
   $tBtns.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
   $tBtns.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
   $tBtns.Margin = New-Object System.Windows.Thickness(0, 0, 8, 0)
-  $bMin = New-PillButton '－' '#33405a' 0.0
+  $bMin = New-PillButton '－' '#ffffff' 0.0
+  $bMin.Background = New-Brush '#0b1220' 0.62
+  $bMin.BorderBrush = New-Brush '#ffffff' 0.55
   $bMin.Width = 40; $bMin.Height = 26; $bMin.FontSize = 13
   $bMin.Margin = New-Object System.Windows.Thickness(2, 0, 2, 0)
   $bMin.Padding = New-Object System.Windows.Thickness(0)
   $bMin.ToolTip = '最小化'
   $bMin.add_Click({ param($sender, $e) try { $script:Win.WindowState = [System.Windows.WindowState]::Minimized; $e.Handled = $true } catch {} })
   [void]$tBtns.Children.Add($bMin)
-  $bMax = New-PillButton '□' '#33405a' 0.0
+  $bMax = New-PillButton '□' '#ffffff' 0.0
+  $bMax.Background = New-Brush '#0b1220' 0.62
+  $bMax.BorderBrush = New-Brush '#ffffff' 0.55
   $bMax.Width = 40; $bMax.Height = 26; $bMax.FontSize = 12
   $bMax.Margin = New-Object System.Windows.Thickness(2, 0, 2, 0)
   $bMax.Padding = New-Object System.Windows.Thickness(0)
@@ -1248,11 +1253,15 @@ function Build-SettingsWindow {
     } catch {}
   })
   [void]$tBtns.Children.Add($bMax)
-  $bClose = New-PillButton '✕' '#33405a' 0.0
+  $bClose = New-PillButton '✕' '#ffffff' 0.0
+  $bClose.Background = New-Brush '#0b1220' 0.62
+  $bClose.BorderBrush = New-Brush '#ffffff' 0.55
   $bClose.Width = 40; $bClose.Height = 26; $bClose.FontSize = 12
   $bClose.Margin = New-Object System.Windows.Thickness(2, 0, 0, 0)
   $bClose.Padding = New-Object System.Windows.Thickness(0)
   $bClose.ToolTip = '关闭（收进托盘）'
+  $bClose.add_MouseEnter({ param($sender, $e) try { $sender.Background = New-Brush '#c33131' 0.92 } catch {} })
+  $bClose.add_MouseLeave({ param($sender, $e) try { $sender.Background = New-Brush '#0b1220' 0.62 } catch {} })
   $bClose.add_Click({ param($sender, $e) try { $script:Win.Close(); $e.Handled = $true } catch {} })
   [void]$tBtns.Children.Add($bClose)
   [void]$tbar.Children.Add($tBtns)
