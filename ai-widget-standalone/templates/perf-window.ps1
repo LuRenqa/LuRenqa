@@ -330,6 +330,8 @@ function Perf-Set-Mode([string]$mode) {
     }
     $wa = [System.Windows.SystemParameters]::WorkArea
     # 1) 尺寸 / 位置
+    $shrinking = ($mode -eq 'mini' -and $prev -ne 'mini')
+    if ($shrinking) { try { $win.Opacity = 0 } catch {} }
     if ($mode -eq 'mini') {
       $win.Width = 430
       $win.Height = 264
@@ -401,7 +403,13 @@ function Perf-Set-Mode([string]$mode) {
     $script:PerfMode = $mode
     Perf-Log ('mode: applied ' + $mode + ' ' + [int]$win.Width + 'x' + [int]$win.Height + ' @' + [int]$win.Left + ',' + [int]$win.Top)
     # 5) 立刻重画一次（尺寸变了，曲线要按新宽度重排）
+    $tr0 = [System.Diagnostics.Stopwatch]::StartNew()
     Perf-Redraw $u
+    $msRedraw = $tr0.ElapsedMilliseconds
+    # 强制跑一次渲染，量出"用户真正感觉到"的耗时
+    try { $win.Dispatcher.Invoke([System.Windows.Threading.DispatcherPriority]::Render, [System.Action]{ }) } catch {}
+    Perf-Log ("mode: redraw " + [string]$msRedraw + " ms / rendered " + [string]$tr0.ElapsedMilliseconds + " ms")
+    if ($shrinking) { try { $win.Opacity = 1 } catch {} }
   } catch {
     Perf-Log ('mode: 切换失败 ' + $_.Exception.Message + ' @ ' + $_.ScriptStackTrace)
   }
@@ -611,6 +619,7 @@ function Open-Performance($st) {
     $scroll = New-Object System.Windows.Controls.ScrollViewer
     # 滚动条太丑：隐藏掉，只留鼠标滚轮滚动
     $scroll.VerticalScrollBarVisibility = [System.Windows.Controls.ScrollBarVisibility]::Hidden
+    $scroll.HorizontalScrollBarVisibility = [System.Windows.Controls.ScrollBarVisibility]::Disabled
     [System.Windows.Controls.Grid]::SetRow($scroll, 2)
     [void]$root.Children.Add($scroll)
     $cards = New-Object System.Windows.Controls.StackPanel
