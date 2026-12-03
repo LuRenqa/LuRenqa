@@ -1168,9 +1168,17 @@ function Build-SettingsWindow {
   # 自绘外壳：WindowChrome 把客户区做成"玻璃"，再由 DWM acrylic 提供实时模糊
   $win.WindowStyle = [System.Windows.WindowStyle]::None
   $win.ResizeMode = [System.Windows.ResizeMode]::CanResize
-  # 分层窗口：背景选"透明"时直接看到后面的桌面/窗口（DWM 亚克力在这条路上不可用）
-  $win.Background = [System.Windows.Media.Brushes]::Transparent
-  $win.AllowsTransparency = $true
+  # 只有"透明"背景才需要分层窗口；其它背景用不透明窗，缩放窗口才不卡
+  $layered = $false
+  try { $layered = ([string]$script:Settings.uiBackground -eq 'none') } catch {}
+  $script:WinLayered = $layered
+  if ($layered) {
+    $win.Background = [System.Windows.Media.Brushes]::Transparent
+    $win.AllowsTransparency = $true
+  } else {
+    $win.Background = New-Brush '#f4f6fb' 1
+    $win.AllowsTransparency = $false
+  }
   $win.ShowInTaskbar = $true
   try {
     $chrome = New-Object System.Windows.Shell.WindowChrome
@@ -1497,7 +1505,18 @@ function Build-SettingsWindow {
       if ($ix2 -lt 0 -or $ix2 -ge $codes2.Count) { return }
       $script:Settings.uiBackground = [string]$codes2[$ix2]
       Save-And-Apply
-      Update-UiBackground
+      $needLayered = ([string]$script:Settings.uiBackground -eq 'none')
+      $curLayered = $false
+      try { $curLayered = [bool]$script:WinLayered } catch {}
+      if ($needLayered -ne $curLayered) {
+        # 分层/不透明只能建窗时定，这里重建一次窗口（切背景时闪一下，换来缩放不卡）
+        $script:Recreating = $true
+        try { $script:Win.Close() } catch {}
+        $script:Win = $null
+        Show-Settings
+      } else {
+        Update-UiBackground
+      }
       $e.Handled = $true
     } catch {}
   })
@@ -1623,6 +1642,7 @@ function Build-SettingsWindow {
   $bgSolid.Visibility = [System.Windows.Visibility]::Collapsed
   $script:BgSolid = $bgSolid
   [void]$hostGrid.Children.Add($bgSolid)
+  try { if (-not $script:WinLayered) { $hostGrid.Background = New-Brush '#f4f6fb' 1 } } catch {}
   # 柔光罩：压住壁纸的对比度，液态玻璃上的字才读得清
   $scrim = New-Object System.Windows.Shapes.Rectangle
   try {
@@ -1659,6 +1679,7 @@ function Build-SettingsWindow {
     param($sender, $e)
     try {
       if ($script:Exiting) { $e.Cancel = $false; return }
+      if ($script:Recreating) { $script:Recreating = $false; $e.Cancel = $false; return }
       # 关窗=收进托盘，不退出程序
       $e.Cancel = $true; $script:Win.Hide()
     } catch {}

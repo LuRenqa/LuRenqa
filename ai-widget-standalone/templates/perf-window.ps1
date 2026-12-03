@@ -745,6 +745,7 @@ function Open-Performance($st) {
         if ([string]$script:PerfMode -eq 'max') { Perf-Log 'drag: 最大化状态下不拖'; return }
         $p = $sender.PointToScreen($e.GetPosition($sender))
         $d.on = $true; $d.sx = $p.X; $d.sy = $p.Y; $d.wx = $w.Left; $d.wy = $w.Top
+        try { $d.dpi = [System.Windows.Media.VisualTreeHelper]::GetDpi($w) } catch { $d.dpi = $null }
         [void]$sender.CaptureMouse(); $e.Handled = $true
       } catch {}
     })
@@ -754,7 +755,8 @@ function Open-Performance($st) {
         $tg = $sender.Tag; $w = $tg.win; $d = $tg.drag
         if (-not $d.on) { return }
         $p = $sender.PointToScreen($e.GetPosition($sender))
-        $dpi = [System.Windows.Media.VisualTreeHelper]::GetDpi($w)
+        $dpi = $d.dpi
+        if ($null -eq $dpi) { $dpi = [System.Windows.Media.VisualTreeHelper]::GetDpi($w) }
         $dx = ($p.X - $d.sx) / $dpi.DpiScaleX; $dy = ($p.Y - $d.sy) / $dpi.DpiScaleY
         $wa = [System.Windows.SystemParameters]::WorkArea
         $nl = $d.wx + $dx; $nt = $d.wy + $dy
