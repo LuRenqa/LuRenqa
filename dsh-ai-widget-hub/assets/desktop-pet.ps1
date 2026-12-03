@@ -1287,8 +1287,11 @@ function Open-Menu($st) {
     $border.Padding = New-Object System.Windows.Thickness(12)
     $stack = New-Object System.Windows.Controls.StackPanel
     $border.Child = $stack
+    $menuPanel = New-Object System.Windows.Controls.Grid
+    [void]$menuPanel.Children.Add($border)
+    $st.MenuPanel = $menuPanel
     $menuGrid = New-Object System.Windows.Controls.Grid
-    [void]$menuGrid.Children.Add($border)
+    [void]$menuGrid.Children.Add($menuPanel)
     $sweepCanvas = New-Object System.Windows.Controls.Canvas
     $sweepCanvas.IsHitTestVisible = $false
     [void]$menuGrid.Children.Add($sweepCanvas)
@@ -2271,6 +2274,110 @@ function Set-MenuTextColor($element, [string]$color) {
   } catch {}
 }
 
+# 切角霓虹面板（照着设计稿的形状：四角切掉、渐变底、亮边、外发光）
+function New-NeonPanelPath([double]$w, [double]$h, [double]$cut, [string]$accent) {
+  try {
+    $fig = New-Object System.Windows.Media.PathFigure
+    $fig.StartPoint = New-Object System.Windows.Point($cut, 0)
+    $pts = @(
+      @(($w - $cut), 0), @($w, $cut), @($w, ($h - $cut)), @(($w - $cut), $h),
+      @($cut, $h), @(0, ($h - $cut)), @(0, $cut)
+    )
+    foreach ($p in $pts) {
+      $fig.Segments.Add((New-Object System.Windows.Media.LineSegment((New-Object System.Windows.Point($p[0], $p[1])), $true)))
+    }
+    $fig.IsClosed = $true
+    $geo = New-Object System.Windows.Media.PathGeometry
+    $geo.Figures.Add($fig)
+    $path = New-Object System.Windows.Shapes.Path
+    $path.Data = $geo
+    $lg = New-Object System.Windows.Media.LinearGradientBrush
+    $lg.StartPoint = New-Object System.Windows.Point(0, 0)
+    $lg.EndPoint = New-Object System.Windows.Point(1, 1)
+    foreach ($spec in @(@('#05091c', 0.0), @('#101a45', 0.55), @('#231046', 1.0))) {
+      $sg = New-Object System.Windows.Media.GradientStop
+      $sg.Color = [System.Windows.Media.ColorConverter]::ConvertFromString([string]$spec[0])
+      $sg.Offset = [double]$spec[1]
+      $lg.GradientStops.Add($sg)
+    }
+    $path.Fill = $lg
+    $path.Stroke = New-Brush $accent 0.95
+    $path.StrokeThickness = 2
+    try {
+      $glow = New-Object System.Windows.Media.Effects.DropShadowEffect
+      $glow.Color = [System.Windows.Media.ColorConverter]::ConvertFromString([string]$accent)
+      $glow.BlurRadius = 22
+      $glow.ShadowDepth = 0
+      $glow.Opacity = 0.9
+      $path.Effect = $glow
+    } catch {}
+    return $path
+  } catch { return $null }
+}
+
+# 给每一行菜单加左侧图标（设计稿里每行都有个图标）
+function Get-MenuRowIcon([string]$text) {
+  if ($text -match '性能监控') { return '🖥' }
+  if ($text -match '记账') { return '📒' }
+  if ($text -match '音效') { return '🔊' }
+  if ($text -match '碎碎念') { return '💬' }
+  if ($text -match '语言') { return '🌐' }
+  if ($text -match '语音') { return '🎤' }
+  if ($text -match '表情') { return '☺' }
+  if ($text -match '状态') { return '🔁' }
+  if ($text -match '最小化') { return '🗕' }
+  if ($text -match '关闭菜单') { return '⏻' }
+  if ($text -match '背景') { return '🖼' }
+  return ''
+}
+
+function Style-Menu-Neon($st) {
+  try {
+    if (-not $st -or -not $st.MenuStack) { return }
+    $accent = [string]$st.Cfg.accent
+    # 面板换成切角霓虹
+    try {
+      $w = [double]$st.MenuWin.Width
+      $h = [double]$st.MenuWin.Height
+      $path = New-NeonPanelPath $w $h 16 $accent
+      if ($path -and $st.MenuPanel) {
+        $st.MenuPanel.Children.Clear()
+        [void]$st.MenuPanel.Children.Add($path)
+        [void]$st.MenuPanel.Children.Add($st.MenuBorder)
+      }
+    } catch {}
+    # 每行加图标 + 微发光
+    foreach ($ch in $st.MenuStack.Children) {
+      $targets = @()
+      if ($ch -is [System.Windows.Controls.Border]) { $targets += $ch }
+      elseif ($ch -is [System.Windows.Controls.Panel]) {
+        foreach ($c2 in $ch.Children) { if ($c2 -is [System.Windows.Controls.Border]) { $targets += $c2 } }
+      }
+      foreach ($b in $targets) {
+        if ($b -eq $st.MenuBorder) { continue }
+        try {
+          $tb = $b.Child
+          if ($tb -is [System.Windows.Controls.TextBlock]) {
+            $t = [string]$tb.Text
+            if ($t -and $t -notmatch '^[←-⯿U0001F000-U0001FAFF]') {
+              $ic = Get-MenuRowIcon $t
+              if ($ic) { $tb.Text = $ic + '  ' + $t }
+            }
+          }
+        } catch {}
+        try {
+          $g = New-Object System.Windows.Media.Effects.DropShadowEffect
+          $g.Color = [System.Windows.Media.ColorConverter]::ConvertFromString('#6ff7ff')
+          $g.BlurRadius = 10
+          $g.ShadowDepth = 0
+          $g.Opacity = 0.35
+          $b.Effect = $g
+        } catch {}
+      }
+    }
+  } catch {}
+}
+
 function New-Menu-EsportsBrush() {
   try {
     $lg = New-Object System.Windows.Media.LinearGradientBrush
@@ -2338,8 +2445,14 @@ function Apply-Menu-Theme($st) {
       if ($st.MenuDecor) { $st.MenuDecor.Visibility = [System.Windows.Visibility]::Visible }
       if ($st.HwPanel) { $st.HwPanel.Visibility = [System.Windows.Visibility]::Collapsed }
       if ($st.PerfBtn) { $st.PerfBtn.Visibility = [System.Windows.Visibility]::Visible }
+      # 面板直接用 Border 画（渐变底 + 霓虹边 + 外发光），角做成圆角 18
+      $st.MenuBorder.Background = New-Menu-EsportsBrush
+      $st.MenuBorder.BorderBrush = New-Brush $accent 0.95
+      $st.MenuBorder.BorderThickness = New-Object System.Windows.Thickness(2)
+      $st.MenuBorder.CornerRadius = New-Object System.Windows.CornerRadius(18)
       Set-MenuTextColor $st.MenuBorder '#e6f7ff'
       if ($st.MenuTitle) { $st.MenuTitle.Foreground = New-Brush $accent 1 }
+      Style-Menu-Neon $st
       if ($st.MenuGameHeader) { $st.MenuGameHeader.Foreground = New-Brush '#6ff7ff' 1 }
       Style-Menu-Buttons $st
       if ($st.MenuButtons) {
@@ -2353,6 +2466,10 @@ function Apply-Menu-Theme($st) {
         }
       }
     } else {
+      if ($st.MenuPanel) {
+        $st.MenuPanel.Children.Clear()
+        [void]$st.MenuPanel.Children.Add($st.MenuBorder)
+      }
       $st.MenuBorder.Background = New-Brush '#fbfaff' 0.98
       $st.MenuBorder.BorderBrush = New-Brush $accent 0.9
       $st.MenuBorder.BorderThickness = New-Object System.Windows.Thickness(1.5)
