@@ -3460,7 +3460,7 @@ function Add-MenuDeco($st) {
     )
     foreach ($sp in $spots) {
       $corner = [string]$sp[0]
-      $file = Join-Path $root ('menu-deco' + $id + '-' + $corner + '.png')
+      $file = Join-Path (Join-Path $root 'menu-deco') ($id + '-' + $corner + '.png')
       if (-not (Test-Path -LiteralPath $file)) { continue }
       $bmp = New-Object System.Windows.Media.Imaging.BitmapImage
       $bmp.BeginInit()
@@ -3469,7 +3469,7 @@ function Add-MenuDeco($st) {
       $bmp.EndInit()
       $img = New-Object System.Windows.Controls.Image
       $img.Source = $bmp
-      $img.Opacity = 0.55
+      $img.Opacity = 0.92
       $img.Stretch = [System.Windows.Media.Stretch]::Uniform
       $wmax = 150.0
       if ($corner -eq 'bl' -or $corner -eq 'br') { $wmax = 190.0 }
