@@ -2600,7 +2600,8 @@ function Open-Menu($st) {
     $btnClose.add_MouseLeftButtonUp({ param($sender, $e) try { $s2 = $sender.Tag; if ($s2.HwTimer) { $s2.HwTimer.Stop(); $s2.HwTimer = $null }; if ($s2.MenuWin) { $s2.MenuWin.Close() }; $s2.MenuWin = $null; $e.Handled = $true } catch {} })
     [void]$stack.Children.Add($btnClose)
     # 四角线稿（从设计稿抠的 PNG）：按角色 id 取，缺图就跳过
-    try { Add-MenuDeco $st } catch {}
+    # 装饰层先关掉（用户 2026-12-04 要求退回霓虹版，不带四角装饰/斜纹）
+    # try { Add-MenuDeco $st } catch {}
 
     $st.StateRow = $stateRow
     $st.FormBtn = $btnForm
@@ -2942,8 +2943,7 @@ function Open-SoundMenu($st) {
     $btnClose.Tag = $win
     $btnClose.add_MouseLeftButtonUp({ param($sender, $e) try { $sender.Tag.Close(); $e.Handled = $true } catch {} })
     [void]$stack.Children.Add($btnClose)
-    # 四角线稿（从设计稿抠的 PNG）：按角色 id 取，缺图就跳过
-    try { Add-MenuDeco $st } catch {}
+    # （装饰层已关闭）
 
     try { $win.Opacity = 0 } catch {}
     $win.Show()
@@ -3344,8 +3344,7 @@ function Open-MutterMenu($st) {
     $btnClose.Tag = $win
     $btnClose.add_MouseLeftButtonUp({ param($sender, $e) try { $sender.Tag.Close(); $e.Handled = $true } catch {} })
     [void]$stack.Children.Add($btnClose)
-    # 四角线稿（从设计稿抠的 PNG）：按角色 id 取，缺图就跳过
-    try { Add-MenuDeco $st } catch {}
+    # （装饰层已关闭）
 
     $wa = [System.Windows.SystemParameters]::WorkArea
     $left = [double]($st.Win.Left - 390)
