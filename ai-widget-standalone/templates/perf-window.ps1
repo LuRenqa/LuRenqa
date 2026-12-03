@@ -1169,7 +1169,14 @@ function Perf-Tick($u) {
     } catch {}
     $fpsLabel = if ($u.gameFps -gt 0) { '游戏 ' + [string]$plotFps + ' 帧' } else { '当前界面 ' + [string]$plotFps + ' 帧' }
     $lowTxt = if ($u.low1 -gt 0) { '   ·   1% Low ' + [string]$u.low1 } else { '' }
-    if ($u.fpsText) { $u.fpsText.Text = $fpsLabel + $lowTxt }
+    $tgtMissing = ($script:PerfLock -and $u.rec -and [int]$u.rec.target -gt 0 -and $u.gameFps -le 0)
+    if ($tgtMissing) {
+      $nm = [string]$u.rec.targetName
+      if ($u.fpsText) { $u.fpsText.Text = '未读到 ' + $nm + ' 的帧率' }
+      try { $u.fpsText.Foreground = New-Brush '#ffb86b' 1 } catch {}
+    } else {
+      if ($u.fpsText) { $u.fpsText.Text = $fpsLabel + $lowTxt; try { $u.fpsText.Foreground = New-Brush '#6ff7ff' 1 } catch {} }
+    }
     $mn = 1000.0; $mx = 0.0
     foreach ($v in $u.fpsPlot.hist) { $x = [double]$v; if ($x -lt $mn) { $mn = $x }; if ($x -gt $mx) { $mx = $x } }
     if ($mn -gt $mx) { $mn = 0; $mx = 60 }
@@ -1378,6 +1385,7 @@ function Perf-Record-Start($u) {
       diskR = New-Object System.Collections.ArrayList
       diskW = New-Object System.Collections.ArrayList
       diskName = ''
+      fpsSrc = 'none'
       cpuName = ''
       memTotal = 0
       memFreq = ''
@@ -1496,6 +1504,7 @@ function Perf-Record-Sample($u, $cpuPct, $cpuTemp, $gpuLoads, $gpuTemps, $rxKB, 
     [void]$rec.mem.Add([double]$memPct)
     [void]$rec.pow.Add([double]$powW)
     [void]$rec.fps.Add([double]$fps)
+    try { if ($u.gameFps -gt 0) { $rec.fpsSrc = 'game' } elseif ($rec.fpsSrc -eq 'none') { $rec.fpsSrc = 'window' } } catch {}
     if ([double]$cpuPowW -lt 0) { $cpuPowW = 0 }
     if ([double]$gpuPowW -lt 0) { $gpuPowW = 0 }
     [void]$rec.low1.Add([double]$low1)
@@ -1679,7 +1688,9 @@ function Perf-Write-Report($rec, $u) {
     [void]$sb.Append((Card ('磁盘读取 · ' + [string]$rec.diskName) $cDiskR (Perf-Svg $rec.diskR 0 ([math]::Max(8, $cDiskR.max * 1.15)) '#8fd3ff') ' MB/s' 2 'diskR'))
     [void]$sb.Append((Card ('磁盘写入 · ' + [string]$rec.diskName) $cDiskW (Perf-Svg $rec.diskW 0 ([math]::Max(8, $cDiskW.max * 1.15)) '#ffb28f') ' MB/s' 2 'diskW'))
     $cLow = Perf-Stat $rec.low1
-    [void]$sb.Append((Card '帧率' $cFps (Perf-Svg $rec.fps 0 ([math]::Max(70, $cFps.max * 1.1)) '#9dff6d') ' 帧' 0 'fps'))
+    $fpsTitle = '帧率'
+    try { if ($rec.targetName -and [string]$rec.fpsSrc -ne 'game') { $fpsTitle = '帧率 · 本窗口（没读到 ' + [string]$rec.targetName + ' 的帧率）' } } catch {}
+    [void]$sb.Append((Card $fpsTitle $cFps (Perf-Svg $rec.fps 0 ([math]::Max(70, $cFps.max * 1.1)) '#9dff6d') ' 帧' 0 'fps'))
     [void]$sb.Append((Card '1% Low 帧率' $cLow (Perf-Svg $rec.low1 0 ([math]::Max(70, $cLow.max * 1.1)) '#ffd166') ' 帧' 0 'low1'))
 
     # 文字部分

@@ -54,7 +54,7 @@ while (-not (Test-Path $StopFile)) {
       $proc = Get-Process -Id $curPid -ErrorAction SilentlyContinue
       if ($proc) {
         $app = if ($curApp) { $curApp } else { [string]$proc.ProcessName }
-        $lines = @(& $pmPath --process_id $curPid --timed 1 --output_stdout --v1_metrics --no_console_stats 2>$null)
+        $lines = @(& $pmPath --process_id $curPid --timed 1 --output_stdout --v1_metrics --no_console_stats --stop_existing_session 2>$null)
         if ($lines.Count -gt 2) {
           $cols = ([string]$lines[0]).Split(',')
           $idx = -1
