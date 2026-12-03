@@ -2337,7 +2337,7 @@ function Open-Menu($st) {
     $st.MenuDecor = $menuDecor
 
     $lbl1 = New-Object System.Windows.Controls.TextBlock
-    $lbl1.Text = 'AI娘大小'
+    $lbl1.Text = 'AI最大大小'
     $lbl1.FontSize = 12
     $lbl1.Foreground = New-Brush '#4b4660' 1
     $lbl1.Margin = New-Object System.Windows.Thickness(0, 6, 0, 2)
@@ -2554,6 +2554,11 @@ function Open-Menu($st) {
     $st.FormBtn = $btnForm
     if ($st.Prefs.esports) { $btnForm.Visibility = [System.Windows.Visibility]::Collapsed }
 
+    $btnBook = New-RoundButton '记账（余额 / 今日消耗）' '#eef0f7' '#2a2140' 30 10
+    $btnBook.Tag = $st
+    $btnBook.add_MouseLeftButtonUp({ param($sender, $e) try { Open-Accounting $sender.Tag; $e.Handled = $true } catch {} })
+    [void]$stack.Children.Add($btnBook)
+
     $btnSound = New-RoundButton (T 'soundSet') '#eef0f7' '#2a2140' 30 10
     $btnSound.Tag = $st
     $btnSound.add_MouseLeftButtonUp({ param($sender, $e) try { Open-SoundMenu $sender.Tag; $e.Handled = $true } catch {} })
@@ -2567,6 +2572,10 @@ function Open-Menu($st) {
     $btnVoice = New-RoundButton (T 'voiceSoon') '#f2f3f7' '#9a96a8' 28 10
     $btnVoice.Opacity = 0.75
     [void]$stack.Children.Add($btnVoice)
+
+    $btnLang = New-RoundButton '语言（即将推出）' '#f2f3f7' '#9a96a8' 28 10
+    $btnLang.Opacity = 0.75
+    [void]$stack.Children.Add($btnLang)
 
     $btnMutter = New-RoundButton (T 'stickerSoon') '#f2f3f7' '#9a96a8' 28 10
     $btnMutter.Opacity = 0.75
@@ -2587,7 +2596,7 @@ function Open-Menu($st) {
     $st.ParticlesBtn = $btnParticles
     Layout-StateRow $st
     $st.MenuButtons = @()
-    foreach ($mb in @($btnForm, $btnEsports, $btnParticles, $btnBook, $btnSound, $btnMutterSet, $btnBg, $btnVoice, $btnMutter, $btnTray, $btnClose)) {
+    foreach ($mb in @($btnForm, $btnEsports, $btnParticles, $btnBook, $btnSound, $btnMutterSet, $btnBg, $btnVoice, $btnLang, $btnMutter, $btnTray, $btnClose)) {
       try {
         if ($mb) { [void]$st.MenuButtons.Add(@{ c = $mb; bg = $mb.Background; fg = $mb.Child.Foreground; border = $mb.BorderBrush; thick = $mb.BorderThickness }) }
       } catch {}
@@ -2601,6 +2610,76 @@ function Open-Menu($st) {
   } catch {}
 }
 
+function Open-Accounting($st) {
+  try {
+    Update-PetInfo $st
+    $data = $st.Data
+    $lines = New-Object System.Text.StringBuilder
+    [void]$lines.AppendLine([string]$st.Cfg.name)
+    [void]$lines.AppendLine('')
+    [void]$lines.AppendLine('余额：' + (Format-Money $data.balance $data.currency))
+    $cur = [string]$data.todayCurrency
+    if ([string]::IsNullOrWhiteSpace($cur)) { $cur = [string]$data.currency }
+    [void]$lines.AppendLine('今日消耗：' + (Format-Money $data.today $cur))
+    [void]$lines.AppendLine('峰谷：' + (Peak-Text $st))
+    if ($data.usageLabel) { [void]$lines.AppendLine('记账口径：' + [string]$data.usageLabel) }
+    [void]$lines.AppendLine('')
+    [void]$lines.AppendLine('')
+    [void]$lines.AppendLine('—— 最近对话消耗 ——')
+    try {
+      if ($null -eq $st.Prefs.turns) { $st.Prefs.turns = @() }
+      $turnsAll = @($st.Prefs.turns)
+      if ($turnsAll.Count -eq 0) {
+        [void]$lines.AppendLine('（暂无记录）')
+      } else {
+        $recent = @($turnsAll | Select-Object -Last 12)
+        [array]::Reverse($recent)
+        foreach ($t in $recent) {
+          $tsT = [double]$t.at
+          if ($tsT -gt 1000000000000) { $dtT = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$tsT).ToLocalTime() }
+          else { $dtT = [DateTimeOffset]::FromUnixTimeSeconds([long]$tsT).ToLocalTime() }
+          $curT = [string]$t.currency
+          if ([string]::IsNullOrWhiteSpace($curT)) { $curT = [string]$st.Data.currency }
+          [void]$lines.AppendLine($dtT.ToString('MM-dd HH:mm') + '   ' + (Format-Money $t.amount $curT))
+        }
+      }
+    } catch {}
+    [void]$lines.AppendLine('（详细记账仍在 DSH 内的挂件设置中）')
+
+    $win = New-Object System.Windows.Window
+    $win.WindowStyle = [System.Windows.WindowStyle]::None
+    $win.AllowsTransparency = $true
+    $win.Background = [System.Windows.Media.Brushes]::Transparent
+    $win.ShowInTaskbar = $false
+    $win.Topmost = $true
+    $win.Width = 350
+    $win.Height = 430
+    $border = New-Object System.Windows.Controls.Border
+    $border.CornerRadius = New-Object System.Windows.CornerRadius(14)
+    $border.Background = New-Brush '#fbfaff' 0.98
+    $border.BorderThickness = New-Object System.Windows.Thickness(1.5)
+    $border.BorderBrush = New-Brush ([string]$st.Cfg.accent) 0.9
+    $border.Padding = New-Object System.Windows.Thickness(14)
+    $tb = New-Object System.Windows.Controls.TextBlock
+    $tb.Text = $lines.ToString()
+    $tb.FontSize = 12.5
+    $tb.Foreground = New-Brush '#2a2140' 1
+    $tb.TextWrapping = [System.Windows.TextWrapping]::Wrap
+    $stackA = New-Object System.Windows.Controls.StackPanel
+    [void]$stackA.Children.Add($tb)
+    $btnCloseA = New-RoundButton '关闭' '#eef0f7' '#2a2140' 28 10
+    $btnCloseA.Tag = $win
+    $btnCloseA.add_MouseLeftButtonUp({ param($sender, $e) try { $sender.Tag.Close(); $e.Handled = $true } catch {} })
+    [void]$stackA.Children.Add($btnCloseA)
+    $border.Child = $stackA
+    $win.Content = $border
+    $win.Left = [double]($st.Win.Left - 340)
+    if ($win.Left -lt 0) { $win.Left = [double]($st.Win.Left + $st.Win.Width + 8) }
+    $win.Top = [double]$st.Win.Top
+    $win.Show()
+    try { $win.Activate() } catch {}
+  } catch {}
+}
 
 function Minimize-ToTray($st) {
   try {
@@ -3905,6 +3984,17 @@ function New-Pet($cfg) {
       $st.PerfAutoTimer = $perfTimer
     }
   } catch {}
+  # 调试：AIHUB_DEBUG_OPEN=menu 时直接打开菜单（验收用）
+  try {
+    if ($env:AIHUB_DEBUG_OPEN -eq 'menu') {
+      $dbgMenu = New-Object System.Windows.Threading.DispatcherTimer
+      $dbgMenu.Interval = [TimeSpan]::FromSeconds(2)
+      $dbgMenu.Tag = $st
+      $dbgMenu.add_Tick({ param($s2, $e2) try { $s2.Stop(); Open-Menu $s2.Tag } catch {} })
+      $dbgMenu.Start()
+    }
+  } catch {}
+
   # 调试：AIHUB_DEBUG_OPEN=sound 时直接打开音效设置（验收用）
   try {
     if ($env:AIHUB_DEBUG_OPEN -eq 'sound') {

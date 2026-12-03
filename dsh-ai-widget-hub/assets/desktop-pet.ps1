@@ -1332,7 +1332,7 @@ function Open-Menu($st) {
     $st.MenuDecor = $menuDecor
 
     $lbl1 = New-Object System.Windows.Controls.TextBlock
-    $lbl1.Text = 'AI娘大小'
+    $lbl1.Text = 'AI最大大小'
     $lbl1.FontSize = 12
     $lbl1.Foreground = New-Brush '#4b4660' 1
     $lbl1.Margin = New-Object System.Windows.Thickness(0, 6, 0, 2)
@@ -1582,6 +1582,10 @@ function Open-Menu($st) {
     $btnVoice.Opacity = 0.75
     [void]$stack.Children.Add($btnVoice)
 
+    $btnLang = New-RoundButton '语言（即将推出）' '#f2f3f7' '#9a96a8' 28 10
+    $btnLang.Opacity = 0.75
+    [void]$stack.Children.Add($btnLang)
+
     $btnMutter = New-RoundButton '表情包（即将推出）' '#f2f3f7' '#9a96a8' 28 10
     $btnMutter.Opacity = 0.75
     [void]$stack.Children.Add($btnMutter)
@@ -1597,7 +1601,7 @@ function Open-Menu($st) {
     $st.ParticlesBtn = $btnParticles
     Layout-StateRow $st
     $st.MenuButtons = @()
-    foreach ($mb in @($btnForm, $btnEsports, $btnParticles, $btnBook, $btnSound, $btnMutterSet, $btnBg, $btnVoice, $btnMutter, $btnClose)) {
+    foreach ($mb in @($btnForm, $btnEsports, $btnParticles, $btnBook, $btnSound, $btnMutterSet, $btnBg, $btnVoice, $btnLang, $btnMutter, $btnClose)) {
       try {
         if ($mb) { [void]$st.MenuButtons.Add(@{ c = $mb; bg = $mb.Background; fg = $mb.Child.Foreground; border = $mb.BorderBrush; thick = $mb.BorderThickness }) }
       } catch {}

@@ -93,12 +93,8 @@ replaceOnce(
   'drop today/turn state fields',
 )
 
-// ── 7. 菜单：删「记账」按钮 ─────────────────────────────────────────────────
-cut(
-  "    $btnBook = New-RoundButton '记账（余额 / 今日消耗）'",
-  "    $btnSound = New-RoundButton '音效设置'",
-  'drop ledger menu button',
-)
+// ── 7. 菜单：保留「记账」按钮（独立版现在也有余额/今日消耗数据）────────────
+// （原来这里会 cut 掉记账按钮；按设计稿恢复）
 
 // ── 8. 菜单：删「切换专属背景」按钮（DSH 页面背景） ────────────────────────
 cut(
@@ -107,33 +103,14 @@ cut(
   'drop wallpaper menu button',
 )
 
-// ── 9. 菜单按钮顺序表：去掉两个已删按钮 ───────────────────────────────────
+// ── 9. 菜单按钮顺序表：去掉已删的「切换背景」，保留记账 ───────────────────
 replaceOnce(
-  '    foreach ($mb in @($btnForm, $btnEsports, $btnParticles, $btnBook, $btnSound, $btnMutterSet, $btnBg, $btnVoice, $btnMutter, $btnClose)) {',
-  '    foreach ($mb in @($btnForm, $btnEsports, $btnParticles, $btnSound, $btnMutterSet, $btnVoice, $btnMutter, $btnClose)) {',
+  '    foreach ($mb in @($btnForm, $btnEsports, $btnParticles, $btnBook, $btnSound, $btnMutterSet, $btnBg, $btnVoice, $btnLang, $btnMutter, $btnClose)) {',
+  '    foreach ($mb in @($btnForm, $btnEsports, $btnParticles, $btnBook, $btnSound, $btnMutterSet, $btnVoice, $btnLang, $btnMutter, $btnClose)) {',
   'menu button order',
 )
 
-// ── 10. 删掉整个记账窗口函数（含 DSH 账本说明） ─────────────────────────────
-{
-  const start = s.indexOf('function Open-Accounting(')
-  must(start >= 0, 'Open-Accounting start')
-  // 从函数名往后按行做花括号配平，找到函数结束（列 0 的 '}'）
-  const lines = s.slice(start).split('\n')
-  let depth = 0
-  let endLine = -1
-  for (let i = 0; i < lines.length; i++) {
-    for (const ch of lines[i]) {
-      if (ch === '{') depth++
-      else if (ch === '}') depth--
-    }
-    if (depth === 0 && lines[i].startsWith('}')) { endLine = i; break }
-  }
-  must(endLine > 0, 'Open-Accounting end')
-  const cutLen = lines.slice(0, endLine + 1).join('\n').length
-  s = s.slice(0, start) + s.slice(start + cutLen + 1)
-  applied.push('drop Open-Accounting function')
-}
+// ── 10. 保留 Open-Accounting（记账窗口），独立版要用 ───────────────────────
 
 // ── 11. 删 DSH 会话预取（authUrl） ─────────────────────────────────────────
 replaceOnce(
@@ -343,6 +320,26 @@ replaceOnce(
   'perf auto open hook',
 )
 
+// 验收用：AIHUB_DEBUG_OPEN=menu 时直接弹出菜单（截图检查用）
+replaceOnce(
+  '  # 调试：AIHUB_DEBUG_OPEN=sound 时直接打开音效设置（验收用）',
+  [
+    '  # 调试：AIHUB_DEBUG_OPEN=menu 时直接打开菜单（验收用）',
+    '  try {',
+    "    if ($env:AIHUB_DEBUG_OPEN -eq 'menu') {",
+    '      $dbgMenu = New-Object System.Windows.Threading.DispatcherTimer',
+    '      $dbgMenu.Interval = [TimeSpan]::FromSeconds(2)',
+    '      $dbgMenu.Tag = $st',
+    '      $dbgMenu.add_Tick({ param($s2, $e2) try { $s2.Stop(); Open-Menu $s2.Tag } catch {} })',
+    '      $dbgMenu.Start()',
+    '    }',
+    '  } catch {}',
+    '',
+    '  # 调试：AIHUB_DEBUG_OPEN=sound 时直接打开音效设置（验收用）',
+  ].join('\n'),
+  'menu debug hook',
+)
+
 // ── 11.992 音效设置里加「音效片段」选择（D1/D2/Ya1/Ya2/其它 wav） ─────────
 replaceOnce(
   '    [void]$stack.Children.Add($presetRow)',
@@ -481,8 +478,8 @@ replaceOnce(
 
 // 菜单按钮列表里也加进去（高亮/布局逻辑要认它）
 replaceOnce(
-  'foreach ($mb in @($btnForm, $btnEsports, $btnParticles, $btnSound, $btnMutterSet, $btnVoice, $btnMutter, $btnClose)) {',
-  'foreach ($mb in @($btnForm, $btnEsports, $btnParticles, $btnBook, $btnSound, $btnMutterSet, $btnBg, $btnVoice, $btnMutter, $btnTray, $btnClose)) {',
+  'foreach ($mb in @($btnForm, $btnEsports, $btnParticles, $btnBook, $btnSound, $btnMutterSet, $btnVoice, $btnLang, $btnMutter, $btnClose)) {',
+  'foreach ($mb in @($btnForm, $btnEsports, $btnParticles, $btnBook, $btnSound, $btnMutterSet, $btnBg, $btnVoice, $btnLang, $btnMutter, $btnTray, $btnClose)) {',
   'menu button list',
 )
 
