@@ -58,6 +58,7 @@ foreach ($id in $widgets) {
 }
 
 # 4) 性能监控依赖：LHM（温度/电压/功耗）+ PresentMon（真实 FPS）+ 采样脚本
+Copy-Item -LiteralPath (Join-Path $hub 'assets\menu-deco') -Destination (Join-Path $OutDir 'menu-deco') -Recurse -Force
 Copy-Item -LiteralPath (Join-Path $hub 'assets\lhm') -Destination (Join-Path $OutDir 'lhm') -Recurse -Force
 Copy-Item -LiteralPath (Join-Path $hub 'assets\presentmon') -Destination (Join-Path $OutDir 'presentmon') -Recurse -Force
 Copy-IfExists (Join-Path $hub 'assets\fps-monitor.ps1') (Join-Path $OutDir 'fps-monitor.ps1') | Out-Null

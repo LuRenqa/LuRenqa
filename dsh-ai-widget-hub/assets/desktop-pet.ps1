@@ -1285,8 +1285,15 @@ function Open-Menu($st) {
     $border.BorderThickness = New-Object System.Windows.Thickness(1.5)
     $border.BorderBrush = New-Brush $accent 0.9
     $border.Padding = New-Object System.Windows.Thickness(12)
+    $decoLayer = New-Object System.Windows.Controls.Grid
+    $decoLayer.IsHitTestVisible = $false
     $stack = New-Object System.Windows.Controls.StackPanel
-    $border.Child = $stack
+    $contentGrid = New-Object System.Windows.Controls.Grid
+    [void]$contentGrid.Children.Add($decoLayer)
+    [void]$contentGrid.Children.Add($stack)
+    $border.Child = $contentGrid
+    $st.MenuDecoLayer = $decoLayer
+    $st.MenuStack = $stack
     $menuPanel = New-Object System.Windows.Controls.Grid
     [void]$menuPanel.Children.Add($border)
     $st.MenuPanel = $menuPanel
@@ -1597,6 +1604,8 @@ function Open-Menu($st) {
     $btnClose.Tag = $st
     $btnClose.add_MouseLeftButtonUp({ param($sender, $e) try { $s2 = $sender.Tag; if ($s2.HwTimer) { $s2.HwTimer.Stop(); $s2.HwTimer = $null }; if ($s2.MenuWin) { $s2.MenuWin.Close() }; $s2.MenuWin = $null; $e.Handled = $true } catch {} })
     [void]$stack.Children.Add($btnClose)
+    # 四角线稿（从设计稿抠的 PNG）：按角色 id 取，缺图就跳过
+    try { Add-MenuDeco $st } catch {}
 
     $st.StateRow = $stateRow
     $st.FormBtn = $btnForm
@@ -1708,7 +1717,15 @@ function Open-SoundMenu($st) {
     $border.BorderThickness = New-Object System.Windows.Thickness(1.5)
     $border.BorderBrush = New-Brush ([string]$st.Cfg.accent) 0.9
     $border.Padding = New-Object System.Windows.Thickness(14)
+    $decoLayer = New-Object System.Windows.Controls.Grid
+    $decoLayer.IsHitTestVisible = $false
     $stack = New-Object System.Windows.Controls.StackPanel
+    $contentGrid = New-Object System.Windows.Controls.Grid
+    [void]$contentGrid.Children.Add($decoLayer)
+    [void]$contentGrid.Children.Add($stack)
+    $border.Child = $contentGrid
+    $st.MenuDecoLayer = $decoLayer
+    $st.MenuStack = $stack
     $border.Child = $stack
     $win.Content = $border
 
@@ -1836,6 +1853,8 @@ function Open-SoundMenu($st) {
     $btnClose.Tag = $win
     $btnClose.add_MouseLeftButtonUp({ param($sender, $e) try { $sender.Tag.Close(); $e.Handled = $true } catch {} })
     [void]$stack.Children.Add($btnClose)
+    # 四角线稿（从设计稿抠的 PNG）：按角色 id 取，缺图就跳过
+    try { Add-MenuDeco $st } catch {}
 
     try { $win.Opacity = 0 } catch {}
     $win.Show()
@@ -2030,7 +2049,15 @@ function Open-MutterMenu($st) {
     $border.BorderThickness = New-Object System.Windows.Thickness(1.5)
     $border.BorderBrush = New-Brush ([string]$st.Cfg.accent) 0.9
     $border.Padding = New-Object System.Windows.Thickness(14)
+    $decoLayer = New-Object System.Windows.Controls.Grid
+    $decoLayer.IsHitTestVisible = $false
     $stack = New-Object System.Windows.Controls.StackPanel
+    $contentGrid = New-Object System.Windows.Controls.Grid
+    [void]$contentGrid.Children.Add($decoLayer)
+    [void]$contentGrid.Children.Add($stack)
+    $border.Child = $contentGrid
+    $st.MenuDecoLayer = $decoLayer
+    $st.MenuStack = $stack
     $border.Child = $stack
     $win.Content = $border
 
@@ -2232,6 +2259,8 @@ function Open-MutterMenu($st) {
     $btnClose.Tag = $win
     $btnClose.add_MouseLeftButtonUp({ param($sender, $e) try { $sender.Tag.Close(); $e.Handled = $true } catch {} })
     [void]$stack.Children.Add($btnClose)
+    # 四角线稿（从设计稿抠的 PNG）：按角色 id 取，缺图就跳过
+    try { Add-MenuDeco $st } catch {}
 
     $wa = [System.Windows.SystemParameters]::WorkArea
     $left = [double]($st.Win.Left - 390)
@@ -2329,6 +2358,68 @@ function Get-MenuRowIcon([string]$text) {
   if ($text -match '关闭菜单') { return '⏻' }
   if ($text -match '背景') { return '🖼' }
   return ''
+}
+
+# 菜单四角装饰：从设计稿里抠出来的线稿 PNG（menu-deco/<id>-tl|tr|bl|br.png）
+function Add-MenuDeco($st) {
+  try {
+    if (-not $st -or -not $st.MenuDecoLayer) { return }
+    $st.MenuDecoLayer.Children.Clear()
+    $id = [string]$st.Cfg.id
+    $root = $PSScriptRoot
+    $spots = @(
+      @('tl', 'Left', 'Top', 0, 0),
+      @('tr', 'Right', 'Top', 0, 0),
+      @('bl', 'Left', 'Bottom', 0, 0),
+      @('br', 'Right', 'Bottom', 0, 0)
+    )
+    foreach ($sp in $spots) {
+      $corner = [string]$sp[0]
+      $file = Join-Path $root ('menu-deco' + $id + '-' + $corner + '.png')
+      if (-not (Test-Path -LiteralPath $file)) { continue }
+      $bmp = New-Object System.Windows.Media.Imaging.BitmapImage
+      $bmp.BeginInit()
+      $bmp.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+      $bmp.UriSource = (New-Object System.Uri($file))
+      $bmp.EndInit()
+      $img = New-Object System.Windows.Controls.Image
+      $img.Source = $bmp
+      $img.Opacity = 0.55
+      $img.Stretch = [System.Windows.Media.Stretch]::Uniform
+      $wmax = 150.0
+      if ($corner -eq 'bl' -or $corner -eq 'br') { $wmax = 190.0 }
+      $ratio = [double]$bmp.PixelHeight / [double][math]::Max(1, $bmp.PixelWidth)
+      $img.Width = $wmax
+      $img.Height = [math]::Round($wmax * $ratio, 0)
+      $img.HorizontalAlignment = [System.Windows.HorizontalAlignment]::$($sp[1])
+      $img.VerticalAlignment = [System.Windows.VerticalAlignment]::$($sp[2])
+      $img.Margin = New-Object System.Windows.Thickness([double]$sp[3], [double]$sp[4], [double]$sp[3], [double]$sp[4])
+      [void]$st.MenuDecoLayer.Children.Add($img)
+    }
+    # 斜纹底纹（设计稿那种细斜线）：用 DrawingBrush 平铺，很轻不会拖慢
+    try {
+      $g = New-Object System.Windows.Media.DrawingGroup
+      $pen = New-Object System.Windows.Media.Pen
+      $pen.Brush = New-Brush '#6ff7ff' 0.10
+      $pen.Thickness = 1
+      $dg = New-Object System.Windows.Media.GeometryDrawing
+      $dg.Brush = $null
+      $dg.Pen = $pen
+      $dg.Geometry = [System.Windows.Media.Geometry]::Parse('M 0,8 L 8,0')
+      $g.Children.Add($dg)
+      $db = New-Object System.Windows.Media.DrawingBrush
+      $db.Drawing = $g
+      $db.TileMode = [System.Windows.Media.TileMode]::Tile
+      $db.Viewport = New-Object System.Windows.Rect(0, 0, 8, 8)
+      $db.ViewportUnits = [System.Windows.Media.BrushMappingMode]::Absolute
+      $db.Opacity = 0.35
+      $hatch = New-Object System.Windows.Controls.Border
+      $hatch.Background = $db
+      $hatch.CornerRadius = New-Object System.Windows.CornerRadius(18)
+      $hatch.IsHitTestVisible = $false
+      [void]$st.MenuDecoLayer.Children.Insert(0, $hatch)
+    } catch {}
+  } catch {}
 }
 
 function Style-Menu-Neon($st) {
