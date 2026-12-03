@@ -961,18 +961,21 @@ function Open-Performance($st) {
     $btnMini = New-RoundButton (T 'miniMode') '#1b2456' '#e6f7ff' 26 9
     $btnMini.Width = 56; $btnMini.Height = 28
     $btnMini.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0)
+    $btnMini.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
     $btnMini.add_MouseLeftButtonUp({ param($sender, $e) try { $e.Handled = $true; Perf-Toggle-Mini } catch { Perf-Log ('btn mini: ' + $_.Exception.Message) } })
     [void]$btnStack.Children.Add($btnMini)
 
     $btnMax = New-RoundButton (T 'maxMode') '#1b2456' '#e6f7ff' 26 9
     $btnMax.Width = 62; $btnMax.Height = 28
     $btnMax.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0)
+    $btnMax.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
     $btnMax.add_MouseLeftButtonUp({ param($sender, $e) try { $e.Handled = $true; Perf-Toggle-Max } catch { Perf-Log ('btn max: ' + $_.Exception.Message) } })
     [void]$btnStack.Children.Add($btnMax)
 
     $btnRecord = New-RoundButton (T 'startRecord') '#1b2456' '#e6f7ff' 26 9
     $btnRecord.Width = 72; $btnRecord.Height = 28
     $btnRecord.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0)
+    $btnRecord.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
     $btnRecord.Visibility = [System.Windows.Visibility]::Collapsed
     $btnRecord.add_MouseLeftButtonDown({ param($sender, $e) try { $e.Handled = $true } catch {} })
     $btnRecord.add_MouseLeftButtonUp({ param($sender, $e) try { $e.Handled = $true; Perf-Record-Toggle $script:PerfUI } catch { Perf-Log ('btn record: ' + $_.Exception.Message) } })
@@ -981,12 +984,15 @@ function Open-Performance($st) {
     $minBtn = New-RoundButton '−' '#1b2456' '#e6f7ff' 28 9
     $minBtn.Width = 34; $minBtn.Height = 28
     $minBtn.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0)
+    $minBtn.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
     try { $minBtn.Child.FontSize = 14; $minBtn.Child.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe UI Symbol') } catch {}
     $minBtn.add_MouseLeftButtonUp({ param($sender, $e) try { $e.Handled = $true; $script:PerfUI.win.WindowState = [System.Windows.WindowState]::Minimized } catch {} })
     [void]$btnStack.Children.Add($minBtn)
 
     $closeBtn = New-RoundButton '✕' '#1b2456' '#e6f7ff' 28 9
     $closeBtn.Width = 34; $closeBtn.Height = 28
+    $closeBtn.Margin = New-Object System.Windows.Thickness(0, 0, 0, 0)
+    $closeBtn.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
     try { $closeBtn.Child.FontSize = 14; $closeBtn.Child.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe UI Symbol') } catch {}
     $closeBtn.add_MouseLeftButtonUp({
       param($sender, $e)
