@@ -700,37 +700,68 @@ function Initialize-Lhm($st) {
   } catch { Perf-Log ('lhm: 兜底初始化失败 ' + $_.Exception.Message) }
 }
 
-# LHM 驱动被系统拦（Win11 把 winring0 列入不兼容驱动黑名单）时的兜底：
-#   GPU 占用 → PDH "\GPU Engine(*)\Utilization Percentage" 求和（任务管理器同源）
-#   CPU 温度 → PDH "\Thermal Zone Information(*)\Temperature"（部分机器有）
-# 每 2 秒最多跑一次，避免拖慢界面
+# LHM 驱动被系统拦（Win11 把 winring0 列入不兼容驱动黑名单）时的兜底。
+# 优先用 CIM 的 Win32_PerfFormattedData_*（与语言/计数器名无关，最稳），
+# 再退到 Get-Counter。每 2 秒最多跑一次，避免拖慢界面。
 function Update-FallbackSensors([bool]$needGpuLoad, [bool]$needCpuTemp) {
   try {
     $now = Get-Date
     if ($script:FbAt -and ($now - $script:FbAt).TotalSeconds -lt 2) { return }
     $script:FbAt = $now
     if ($needGpuLoad) {
+      $got = $false
+      # 1) CIM（推荐）：所有 GPU 引擎实例里最忙的那个
       try {
-        $g = (Get-Counter '\GPU Engine(*)\Utilization Percentage' -ErrorAction Stop).CounterSamples |
-             Measure-Object -Property CookedValue -Maximum
-        $v = [double]$g.Maximum
-        # 取所有引擎里最忙的那个（任务管理器的口径），超过 100 截断
-        if ($v -ge 0) { $script:FbGpuLoad = [math]::Round([math]::Min(100.0, $v), 0) }
+        $eng = @(Get-CimInstance -ClassName Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -ErrorAction Stop)
+        if ($eng.Count -gt 0) {
+          $mx = ($eng | Measure-Object -Property UtilizationPercentage -Maximum).Maximum
+          if ($null -ne $mx) {
+            $script:FbGpuLoad = [int][math]::Min(100, [double]$mx)
+            $got = $true
+          }
+        }
       } catch {}
+      # 2) 退回 PDH
+      if (-not $got) {
+        try {
+          $g = (Get-Counter '\GPU Engine(*)\Utilization Percentage' -ErrorAction Stop).CounterSamples |
+               Measure-Object -Property CookedValue -Maximum
+          if ($null -ne $g.Maximum) {
+            $script:FbGpuLoad = [int][math]::Min(100, [double]$g.Maximum)
+            $got = $true
+          }
+        } catch {}
+      }
+      if (-not $got) { Perf-Log 'fallback: GPU 占用两种方式都没读到' }
     }
-    if ($needCpuTemp -and ($null -eq $script:FbCpuTemp -or $script:FbCpuTemp -le 0)) {
+    if ($needCpuTemp) {
+      # 热区计数器（有则很准，没有就算了）
       try {
-        $samples = (Get-Counter '\Thermal Zone Information(*)\Temperature' -ErrorAction Stop).CounterSamples
+        $tz = @(Get-CimInstance -ClassName Win32_PerfFormattedData_Counters_ThermalZoneInformation -ErrorAction Stop)
         $best = -1
-        foreach ($s in $samples) {
-          $v = [double]$s.CookedValue
+        foreach ($z in $tz) {
+          $v = [double]$z.Temperature
           $c = $v
-          if ($v -gt 200 -and $v -lt 400) { $c = $v - 273.15 }
-          elseif ($v -gt 2000 -and $v -lt 4000) { $c = ($v / 10.0) - 273.15 }
+          if ($v -gt 2000 -and $v -lt 4000) { $c = ($v / 10.0) - 273.15 }
+          elseif ($v -gt 200 -and $v -lt 400) { $c = $v - 273.15 }
           if ($c -gt $best -and $c -gt 5 -and $c -lt 115) { $best = $c }
         }
         if ($best -gt 0) { $script:FbCpuTemp = [math]::Round($best, 1) }
       } catch {}
+      if ($null -eq $script:FbCpuTemp) {
+        try {
+          $samples = (Get-Counter '\Thermal Zone Information(*)\Temperature' -ErrorAction Stop).CounterSamples
+          $best = -1
+          foreach ($s in $samples) {
+            $v = [double]$s.CookedValue
+            $c = $v
+            if ($v -gt 2000 -and $v -lt 4000) { $c = ($v / 10.0) - 273.15 }
+            elseif ($v -gt 200 -and $v -lt 400) { $c = $v - 273.15 }
+            if ($c -gt $best -and $c -gt 5 -and $c -lt 115) { $best = $c }
+          }
+          if ($best -gt 0) { $script:FbCpuTemp = [math]::Round($best, 1) }
+        } catch {}
+      }
     }
   } catch {}
 }
@@ -847,7 +878,8 @@ function Update-LhmTemps($st) {
       if ($null -ne $cbest) { $res.cpuClk = [math]::Round([double]$cbest, 0) }
     }
     $res.gpus = @($gpuT | Where-Object { $_ -gt 0 })
-    $res.loads = @($gpuL | Where-Object { $_ -ge 0 })
+    # 保留 -1 占位，否则没有负载的 GPU 会被过滤掉，导致卡片错位
+    $res.loads = @($gpuL)
     $res.volts = @($gpuV | Where-Object { $_ -gt 0 })
     $res.powers = @($gpuP | Where-Object { $_ -ge 0 })
     $res.mems = @($gpuM | Where-Object { $_ -gt 0 })
