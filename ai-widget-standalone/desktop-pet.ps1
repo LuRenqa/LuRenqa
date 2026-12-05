@@ -2775,7 +2775,9 @@ function Open-Menu($st) {
     $win.Show()
     try { $win.Activate() } catch {}
 
-  } catch {}
+  } catch {
+    try { Add-Content -LiteralPath (Join-Path $env:TEMP 'menu-err.log') -Value ('menu: ' + $_.Exception.Message + ' @ ' + $_.ScriptStackTrace) -Encoding UTF8 } catch {}
+  }
 }
 
 function Open-Accounting($st) {
@@ -2841,6 +2843,7 @@ function Open-Accounting($st) {
     [void]$stackA.Children.Add($btnCloseA)
     $border.Child = $stackA
     $win.Content = $border
+    try { if ($st.Prefs.esports) { Style-Esports-Window $st $win $border $stackA } } catch {}
     $win.Left = [double]($st.Win.Left - 340)
     if ($win.Left -lt 0) { $win.Left = [double]($st.Win.Left + $st.Win.Width + 8) }
     $win.Top = [double]$st.Win.Top
@@ -3115,6 +3118,7 @@ function Open-SoundMenu($st) {
     if (($topS + $hS) -gt $waS.Bottom) { $topS = [double]($waS.Bottom - $hS) }
     $win.Left = $leftS
     $win.Top = $topS
+    try { if ($st.Prefs.esports) { Style-Esports-Window $st $win $border $stack } } catch {}
     try { $win.Opacity = 1 } catch {}
     try { $win.Activate() } catch {}
   } catch { Add-Content -LiteralPath (Join-Path $env:TEMP 'menu-err.log') -Value ('sound: ' + $_.Exception.Message + ' @ ' + $_.ScriptStackTrace) -Encoding UTF8 }
@@ -3508,6 +3512,7 @@ function Open-MutterMenu($st) {
     if (($top + $win.Height) -gt $wa.Bottom) { $top = [double]($wa.Bottom - $win.Height) }
     $win.Left = $left
     $win.Top = $top
+    try { if ($st.Prefs.esports) { Style-Esports-Window $st $win $border $stack } } catch {}
     $win.Show()
     try { $win.Activate() } catch {}
   } catch {}
@@ -3701,6 +3706,47 @@ function Style-Menu-Neon($st) {
           $g.Opacity = 0.35
           $b.Effect = $g
         } catch {}
+      }
+    }
+  } catch {}
+}
+
+# 把小窗口（音效/碎碎念/记账）刷成电竞风：深色渐变面板 + 主色霓虹描边 + 外发光 + 白字
+function Style-Esports-Window($st, $win, $border, $stack) {
+  try {
+    if (-not $border) { return }
+    $accent = '#6ff7ff'
+    try { if ($st -and $st.Cfg.accent) { $accent = [string]$st.Cfg.accent } } catch {}
+    $border.CornerRadius = New-Object System.Windows.CornerRadius(18)
+    $border.Background = New-Menu-EsportsBrush
+    $border.BorderBrush = New-Brush $accent 0.95
+    $border.BorderThickness = New-Object System.Windows.Thickness(2)
+    try {
+      $glow = New-Object System.Windows.Media.Effects.DropShadowEffect
+      $glow.Color = [System.Windows.Media.ColorConverter]::ConvertFromString('#6ff7ff')
+      $glow.BlurRadius = 18
+      $glow.ShadowDepth = 0
+      $glow.Opacity = 0.75
+      $border.Effect = $glow
+    } catch {}
+    # 所有文字转浅色
+    try { Set-MenuTextColor $border '#e6f7ff' } catch {}
+    # 所有按钮 / 行：深色底 + 霓虹边 + 白字
+    if ($stack) {
+      foreach ($ch in $stack.Children) {
+        $targets = @()
+        if ($ch -is [System.Windows.Controls.Border]) { $targets += $ch }
+        elseif ($ch -is [System.Windows.Controls.Panel]) {
+          foreach ($c2 in $ch.Children) { if ($c2 -is [System.Windows.Controls.Border]) { $targets += $c2 } }
+        }
+        foreach ($b in $targets) {
+          try {
+            $b.Background = New-Brush '#1b2456' 0.92
+            $b.BorderBrush = New-Brush '#6ff7ff' 0.85
+            $b.BorderThickness = New-Object System.Windows.Thickness(1.2)
+            if ($b.Child -is [System.Windows.Controls.TextBlock]) { $b.Child.Foreground = New-Brush '#e6f7ff' 1 }
+          } catch {}
+        }
       }
     }
   } catch {}
@@ -4350,7 +4396,7 @@ function New-Pet($cfg) {
       $dbgMenu = New-Object System.Windows.Threading.DispatcherTimer
       $dbgMenu.Interval = [TimeSpan]::FromSeconds(2)
       $dbgMenu.Tag = $st
-      $dbgMenu.add_Tick({ param($s2, $e2) try { $s2.Stop(); Open-Menu $s2.Tag } catch {} })
+      $dbgMenu.add_Tick({ param($s2, $e2) try { $s2.Stop(); Open-Menu $s2.Tag } catch { Add-Content -LiteralPath (Join-Path $env:TEMP 'menu-err.log') -Value ('menu-open: ' + $_.Exception.Message + ' @ ' + $_.ScriptStackTrace) -Encoding UTF8 } })
       $dbgMenu.Start()
     }
   } catch {}

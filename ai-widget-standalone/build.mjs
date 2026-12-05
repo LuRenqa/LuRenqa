@@ -330,7 +330,7 @@ replaceOnce(
     '      $dbgMenu = New-Object System.Windows.Threading.DispatcherTimer',
     '      $dbgMenu.Interval = [TimeSpan]::FromSeconds(2)',
     '      $dbgMenu.Tag = $st',
-    '      $dbgMenu.add_Tick({ param($s2, $e2) try { $s2.Stop(); Open-Menu $s2.Tag } catch {} })',
+    "      $dbgMenu.add_Tick({ param($s2, $e2) try { $s2.Stop(); Open-Menu $s2.Tag } catch { Add-Content -LiteralPath (Join-Path $env:TEMP 'menu-err.log') -Value ('menu-open: ' + $_.Exception.Message + ' @ ' + $_.ScriptStackTrace) -Encoding UTF8 } })",
     '      $dbgMenu.Start()',
     '    }',
     '  } catch {}',
