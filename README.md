@@ -8,6 +8,63 @@ DeepSeek Harness（DSH）Web 界面右下角的一只常驻桌宠：**Gemini娘*
 
 ![Gemini娘](assets/neko1.png)
 
+## 独立版（桌面 App，不需要 DSH）
+
+> **「AI娘集中营 · 独立版」可以直接装在 Windows 上用，不依赖 DeepSeek Harness。**
+> 九只 AI 娘桌宠 + 性能监控 + 可交互性能报告，全部打包成一个安装程序。
+
+### 下载
+
+| 版本 | 说明 | 下载 |
+|---|---|---|
+| **v0.1.0-beta** | 当前测试版（Win11 / Win10 均可） | [**AI-Niang-Ji-Zhong-Ying-Setup-v0.1.0-beta.exe**](https://github.com/LuRenqa/LuRenqa/releases/download/v0.1.0-beta/AI-Niang-Ji-Zhong-Ying-Setup-v0.1.0-beta.exe) · [Release 说明](https://github.com/LuRenqa/LuRenqa/releases/tag/v0.1.0-beta) |
+
+全部版本见 [Releases](https://github.com/LuRenqa/LuRenqa/releases)。
+
+### 安装
+
+1. 下载上面的 `.exe`（约 44 MB），双击运行；
+2. 按提示选择安装位置（默认装到 `D:\AI娘集中营`，没有 D 盘会落到用户目录）；
+3. 启动后程序常驻**托盘**，右键托盘图标可以打开设置、开关桌宠、退出；
+4. 首次运行会生成配置：`%LOCALAPPDATA%\AI娘集中营\pet-config.json`（设置、余额、桌宠位置都在里面）。
+
+> Windows 10 / 11 均可运行。**不需要**安装 .NET SDK、Node 或 DSH。
+
+### 功能
+
+- **九只桌宠**：DeepSeek / Gemini / GLM / Grok / Claude / GPT / Kimi / 千问 / MIMO，各自独立开关，支持双形态切换
+- **余额与峰谷**：气泡显示余额、今日消耗、峰谷时段（填 DeepSeek API Key 后自动获取）
+- **电竞模式**：九张专属电竞立绘 + 深色霓虹菜单（每只娘跟随自己的主色）
+- **性能监控**（独立窗口）：标准 / 最大化 / 小窗三态
+  - 帧率与 **1% Low**（PresentMon 采集，支持 DX11/DX12/Vulkan/OpenGL，例如我的世界）
+  - CPU / GPU：占用、温度、频率、功耗（LibreHardwareMonitor + 系统计数器兜底）
+  - 内存、网络上下行、**指定硬盘的读写速度**、显示器信息
+- **性能报告**：点「开始记录」自动采样，结束后生成**自包含 HTML**（十几条曲线、鼠标悬停看逐秒数据、CPU/GPU 功耗、磁盘读写、1% Low），可分享
+- **液态玻璃界面**：设置窗口 Win11 走 DWM 亚克力（真·实时磨砂），Win10 用分层透明 + 模块磨砂
+- **笔记本适配**：按屏幕尺寸开窗、显示器分辨率兜底、GPU 占用走系统 GPU 引擎计数器
+
+### 截图
+
+电竞菜单（霓虹风格，跟随每只娘的主色）：
+
+![电竞菜单](docs/standalone/menu.png)
+
+性能监控（最大化模式）：
+
+![性能监控](docs/standalone/monitor.png)
+
+九张电竞立绘：
+
+![电竞立绘](docs/standalone/esports.png)
+
+### 已知问题
+
+- **Win10 没有系统级亚克力**：`DWMWA_SYSTEMBACKDROP_TYPE` 只在 Win11 22H2+ 存在，Win10 上「透明」是纯透明（不模糊）
+- **部分笔记本 CPU 温度显示「—」**：新版 Windows 把 LibreHardwareMonitor 的内核驱动列入不兼容黑名单，读不到 CPU 温度/功耗时程序会用系统计数器兜底，仍读不到就显示「—」
+- 性能监控的录制上限为 1 小时，到点自动结束并出报告
+
+---
+
 ## AI娘集中营（本仓库插件，自包含）
 
 本仓库还带一个**自包含**的管理插件 [`dsh-ai-widget-hub/`](dsh-ai-widget-hub/README.md)：
