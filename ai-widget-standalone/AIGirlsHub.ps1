@@ -918,8 +918,12 @@ function Refresh-GlassPanels {
       } elseif ($on -and ($ubg -eq 'white')) {
         $p.Background = New-Brush '#ffffff' 0.78
         $p.BorderBrush = New-Brush '#c9d2df' 0.95
+      } elseif ($on -and ($ubg -eq 'none') -and $acry) {
+        # Win11 vibrancy：后面是 DWM 实时磨砂，面板只要一层很薄的白色玻璃
+        $p.Background = New-Brush '#ffffff' 0.22
+        $p.BorderBrush = New-Brush '#ffffff' 0.75
       } elseif ($on -and ($ubg -eq 'none')) {
-        # 透明底：模块只留一层磨砂白（桌面实时模糊在 Win10 上做不到，见说明）
+        # Win10：真透明到桌面，面板用磨砂白保证可读
         $p.Background = New-Brush '#ffffff' 0.46
         $p.BorderBrush = New-Brush '#ffffff' 0.92
       } elseif ($on -and $acry) {
@@ -1124,6 +1128,13 @@ function Update-UiBackground {
   try {
     if (-not $script:BgImage) { return }
     $ui = [string]$script:Settings.uiBackground
+    if ($script:AcrylicOn -and $ui -eq 'none') {
+      # vibrancy：窗口本身是磨砂玻璃，背景层全部不画
+      try { if ($script:BgImage) { $script:BgImage.Source = $null; $script:BgImage.Visibility = [System.Windows.Visibility]::Collapsed } } catch {}
+      try { if ($script:BgSolid) { $script:BgSolid.Visibility = [System.Windows.Visibility]::Collapsed } } catch {}
+      Refresh-GlassPanels
+      return
+    }
     # 背景一律不模糊：模糊只发生在模块身上
     try { if ($script:BgSolid) { $script:BgSolid.Visibility = [System.Windows.Visibility]::Collapsed } } catch {}
     if ($ui -eq 'none') {
@@ -1168,13 +1179,21 @@ function Build-SettingsWindow {
   # 自绘外壳：WindowChrome 把客户区做成"玻璃"，再由 DWM acrylic 提供实时模糊
   $win.WindowStyle = [System.Windows.WindowStyle]::None
   $win.ResizeMode = [System.Windows.ResizeMode]::CanResize
-  # 只有"透明"背景才需要分层窗口；其它背景用不透明窗，缩放窗口才不卡
-  $layered = $false
-  try { $layered = ([string]$script:Settings.uiBackground -eq 'none') } catch {}
+  # 背景模式：
+  #   Win11 + 透明 → 不透明窗口 + DWM 亚克力（iOS 那种实时磨砂 vibrancy）
+  #   Win10 + 透明 → 分层窗口（真透明，但不模糊）
+  #   其它背景     → 不透明窗（缩放最流畅）
+  $ui0 = 'none'
+  try { $ui0 = [string]$script:Settings.uiBackground } catch {}
+  $winBuild = 0
+  try { $winBuild = [int][System.Environment]::OSVersion.Version.Build } catch {}
+  $wantVib = ($ui0 -eq 'none') -and ($winBuild -ge 22000)
+  $layered = ($ui0 -eq 'none') -and (-not $wantVib)
+  $script:WinVibrancy = $wantVib
   $script:WinLayered = $layered
-  if ($layered) {
+  if ($wantVib -or $layered) {
     $win.Background = [System.Windows.Media.Brushes]::Transparent
-    $win.AllowsTransparency = $true
+    $win.AllowsTransparency = $layered
   } else {
     $win.Background = New-Brush '#f4f6fb' 1
     $win.AllowsTransparency = $false
@@ -1670,8 +1689,30 @@ function Build-SettingsWindow {
       $helper = New-Object System.Windows.Interop.WindowInteropHelper($s)
       $script:WinHwnd = $helper.Handle
       $script:AcrylicOn = $false
-      Log 'acrylic: 分层窗口模式，不启用 DWM 亚克力（避免黑窗）'
+      if ($script:WinVibrancy) {
+        # Win11 22H2+：DWMWA_SYSTEMBACKDROP_TYPE = 3（Transient / Acrylic）
+        $hr = -1
+        try { [void][AiGirlsDwm]::SetRounded($script:WinHwnd) } catch {}
+        try { [void][AiGirlsDwm]::Extend($script:WinHwnd) } catch {}
+        try { $hr = [AiGirlsDwm]::SetBackdrop($script:WinHwnd, 3) } catch {}
+        if ($hr -eq 0) {
+          $script:AcrylicOn = $true
+          $script:WinLayered = $false
+          try { $s.Background = [System.Windows.Media.Brushes]::Transparent } catch {}
+          try { if ($script:BgImage) { $script:BgImage.Visibility = [System.Windows.Visibility]::Collapsed } } catch {}
+          try { if ($script:BgSolid) { $script:BgSolid.Visibility = [System.Windows.Visibility]::Collapsed } } catch {}
+          try { if ($script:ScrimRect) { $script:ScrimRect.Visibility = [System.Windows.Visibility]::Collapsed } } catch {}
+          Log 'vibrancy: Win11 亚克力已启用（HRESULT=0）'
+        } else {
+          # 开不起来 → 退成浅色实底，绝不留透明黑窗
+          $s.Background = New-Brush '#f4f6fb' 1
+          Log ('vibrancy: 失败 HRESULT=' + [string]$hr + '，退回浅色实底')
+        }
+      } else {
+        Log 'vibrancy: 非 Win11 或背景不是透明，不启用 DWM 亚克力'
+      }
     } catch {}
+    try { Refresh-GlassPanels } catch {}
   })
 
   Update-UiBackground

@@ -728,19 +728,37 @@ function Update-LhmTemps($st) {
         }
       } elseif ($ht -like '*Gpu*') {
         $tv = 0; $lv = -1; $vv = -1; $pv = -1; $mv = 0; $ck = -1
+        $loadCands = @(); $loadOther = @()
         foreach ($sen in $hw.Sensors) {
           try {
             $stype = [string]$sen.SensorType
             $nm = [string]$sen.Name
             if ($null -eq $sen.Value) { continue }
             $val = [double]$sen.Value
-            if ($stype -eq 'Temperature' -and $nm -eq 'GPU Core') { $tv = $val }
-            elseif ($stype -eq 'Load' -and $nm -eq 'GPU Core') { $lv = $val }
-            elseif ($stype -eq 'Voltage' -and $nm -eq 'GPU Core') { $vv = $val }
+            if ($stype -eq 'Temperature') {
+              if ($nm -match 'GPU Core|GPU Hot Spot|GPU Diode') { if ($nm -eq 'GPU Core') { $tv = $val } elseif ($tv -le 0) { $tv = $val } }
+              elseif ($tv -le 0 -and $nm -match 'GPU') { $tv = $val }
+            } elseif ($stype -eq 'Load') {
+              # 负载：不同驱动/笔记本叫法不同，先收集再挑
+              if ($nm -eq 'GPU Core') { $loadCands += [double]$val }
+              elseif ($nm -match 'Core|D3D|3D') { $loadCands += [double]$val }
+              elseif ($nm -match 'Memory|Bus|Video|Encoder|Decoder|Power|Fan') { }
+              else { $loadOther += [double]$val }
+            } elseif ($stype -eq 'Voltage' -and $nm -eq 'GPU Core') { $vv = $val }
             elseif ($stype -eq 'Power' -and $nm -like 'GPU Package*') { $pv = $val }
             elseif ($stype -eq 'SmallData' -and $nm -eq 'GPU Memory Total') { $mv = $val }
             elseif ($stype -eq 'Clock' -and $nm -eq 'GPU Core') { $ck = $val }
           } catch {}
+        }
+        if ($loadCands.Count -gt 0) {
+          $lv = [double](($loadCands | Measure-Object -Maximum).Maximum)
+        } elseif ($loadOther.Count -gt 0) {
+          $lv = [double](($loadOther | Measure-Object -Maximum).Maximum)
+        }
+        if ($tv -le 0) {
+          $allT = @()
+          foreach ($sen in $hw.Sensors) { try { if ([string]$sen.SensorType -eq 'Temperature' -and $null -ne $sen.Value) { $allT += [double]$sen.Value } } catch {} }
+          if ($allT.Count -gt 0) { $tv = [double](($allT | Where-Object { $_ -gt 0 } | Measure-Object -Maximum).Maximum) }
         }
         $gpuT += $tv; $gpuL += $lv; $gpuV += $vv; $gpuP += $pv; $gpuM += $mv; $gpuC += $ck
       }
@@ -748,6 +766,25 @@ function Update-LhmTemps($st) {
     if ($cpuVals.Count -gt 0) {
       $best = ($cpuVals | Where-Object { $_ -gt 0 } | Measure-Object -Maximum).Maximum
       if ($null -ne $best) { $res.cpu = [math]::Round([double]$best, 1) }
+    }
+    # LHM 驱动加载失败（Win11 开了内存完整性时常见）→ CPU 温度为空，用 WMI 热区兜底
+    if ($res.cpu -le 0) {
+      try {
+        $nowT = Get-Date
+        if (-not $script:WmiThermalAt -or ($nowT - $script:WmiThermalAt).TotalSeconds -ge 15) {
+          $script:WmiThermalAt = $nowT
+          $tz = @(Get-CimInstance -Namespace 'root/WMI' -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction SilentlyContinue)
+          $bestT = -1
+          foreach ($z in $tz) {
+            try {
+              $c2 = ([double]$z.CurrentTemperature - 2732.0) / 10.0
+              if ($c2 -gt $bestT -and $c2 -lt 115) { $bestT = $c2 }
+            } catch {}
+          }
+          $script:WmiThermal = $bestT
+        }
+        if ($script:WmiThermal -gt 0) { $res.cpu = [math]::Round([double]$script:WmiThermal, 1) }
+      } catch {}
     }
     if ($cpuPkgPow -gt 0) { $res.cpuPow = [math]::Round($cpuPkgPow, 1) }
     elseif ($cpuPows.Count -gt 0) {
