@@ -241,6 +241,41 @@ function Initialize-Lhm($st) {
   } catch { Perf-Log ('lhm: 兜底初始化失败 ' + $_.Exception.Message) }
 }
 
+# LHM 驱动被系统拦（Win11 把 winring0 列入不兼容驱动黑名单）时的兜底：
+#   GPU 占用 → PDH "\GPU Engine(*)\Utilization Percentage" 求和（任务管理器同源）
+#   CPU 温度 → PDH "\Thermal Zone Information(*)\Temperature"（部分机器有）
+# 每 2 秒最多跑一次，避免拖慢界面
+function Update-FallbackSensors([bool]$needGpuLoad, [bool]$needCpuTemp) {
+  try {
+    $now = Get-Date
+    if ($script:FbAt -and ($now - $script:FbAt).TotalSeconds -lt 2) { return }
+    $script:FbAt = $now
+    if ($needGpuLoad) {
+      try {
+        $g = (Get-Counter '\GPU Engine(*)\Utilization Percentage' -ErrorAction Stop).CounterSamples |
+             Measure-Object -Property CookedValue -Maximum
+        $v = [double]$g.Maximum
+        # 取所有引擎里最忙的那个（任务管理器的口径），超过 100 截断
+        if ($v -ge 0) { $script:FbGpuLoad = [math]::Round([math]::Min(100.0, $v), 0) }
+      } catch {}
+    }
+    if ($needCpuTemp -and ($null -eq $script:FbCpuTemp -or $script:FbCpuTemp -le 0)) {
+      try {
+        $samples = (Get-Counter '\Thermal Zone Information(*)\Temperature' -ErrorAction Stop).CounterSamples
+        $best = -1
+        foreach ($s in $samples) {
+          $v = [double]$s.CookedValue
+          $c = $v
+          if ($v -gt 200 -and $v -lt 400) { $c = $v - 273.15 }
+          elseif ($v -gt 2000 -and $v -lt 4000) { $c = ($v / 10.0) - 273.15 }
+          if ($c -gt $best -and $c -gt 5 -and $c -lt 115) { $best = $c }
+        }
+        if ($best -gt 0) { $script:FbCpuTemp = [math]::Round($best, 1) }
+      } catch {}
+    }
+  } catch {}
+}
+
 function Update-LhmTemps($st) {
   $res = @{ cpu = -1; cpuClk = -1; cpuPow = -1; gpus = @(); loads = @(); volts = @(); powers = @(); mems = @(); clks = @() }
   try {
@@ -1208,6 +1243,23 @@ function Perf-Tick($u) {
       $gpuPowers = @($temps.powers)
       try { $cpuClkMHz = [double]$temps.cpuClk } catch {}
       try { $cpuPowW = [double]$temps.cpuPow } catch {}
+    # LHM 读不到时用 PDH 兜底（GPU 占用 / CPU 温度）
+    try {
+      $needL = ($gpuLoads.Count -lt 1) -or (@($gpuLoads | Where-Object { $_ -ge 0 }).Count -lt 1)
+      $needT = ([double]$cpuTemp -le 0)
+      if ($needL -or $needT) {
+        Update-FallbackSensors $needL $needT
+        if ($needL -and $null -ne $script:FbGpuLoad) {
+          $gpuLoads = @([double]$script:FbGpuLoad)
+          if ($needT -and $gpuTemps.Count -lt 1) { $gpuTemps = @(0) }
+        }
+        if ($needT -and $null -ne $script:FbCpuTemp -and [double]$script:FbCpuTemp -gt 0) {
+          $cpuTemp = [double]$script:FbCpuTemp
+        }
+      }
+    } catch {}
+
+
       try { if ($temps.clks.Count -gt 0) { $gpuClkMHz = [double]$temps.clks[0] } } catch {}
     }
     $u.cpuTemp = $cpuTemp
