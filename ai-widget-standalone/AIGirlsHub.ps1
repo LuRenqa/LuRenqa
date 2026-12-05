@@ -1713,6 +1713,8 @@ function Build-SettingsWindow {
         try { [void][AiGirlsDwm]::SetRounded($script:WinHwnd) } catch {}
         try { [void][AiGirlsDwm]::Extend($script:WinHwnd) } catch {}
         try { $hr = [AiGirlsDwm]::SetBackdrop($script:WinHwnd, 3) } catch {}
+        # Acrylic(3) 不行就依次试 Tabbed(4) / Mica(2)，新版本系统上各不相同
+        if ($hr -ne 0) { try { $hr4 = [AiGirlsDwm]::SetBackdrop($script:WinHwnd, 4); if ($hr4 -eq 0) { $hr = 0 } else { try { $hr2 = [AiGirlsDwm]::SetBackdrop($script:WinHwnd, 2); if ($hr2 -eq 0) { $hr = 0 } } catch {} } } catch {} }
         if ($hr -eq 0) {
           $script:AcrylicOn = $true
           $script:WinLayered = $false
