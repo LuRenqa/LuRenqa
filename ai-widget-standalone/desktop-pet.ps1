@@ -763,6 +763,22 @@ function Update-LhmTemps($st) {
         $gpuT += $tv; $gpuL += $lv; $gpuV += $vv; $gpuP += $pv; $gpuM += $mv; $gpuC += $ck
       }
     }
+    if (-not $script:LhmDiagDone) {
+      $script:LhmDiagDone = $true
+      try {
+        $cntT = 0; $cntP = 0; $cntL = 0; $hwList = @()
+        foreach ($hw2 in $st.Lhm.Hardware) {
+          $hwList += ([string]$hw2.HardwareType + '/' + [string]$hw2.Name)
+          foreach ($s2 in $hw2.Sensors) {
+            $tp = [string]$s2.SensorType
+            if ($tp -eq 'Temperature') { $cntT++ }
+            elseif ($tp -eq 'Power') { $cntP++ }
+            elseif ($tp -eq 'Load') { $cntL++ }
+          }
+        }
+        Perf-Log ('lhm diag: hw=' + ($hwList -join ' | ') + ' temps=' + [string]$cntT + ' powers=' + [string]$cntP + ' loads=' + [string]$cntL)
+      } catch {}
+    }
     if ($cpuVals.Count -gt 0) {
       $best = ($cpuVals | Where-Object { $_ -gt 0 } | Measure-Object -Maximum).Maximum
       if ($null -ne $best) { $res.cpu = [math]::Round([double]$best, 1) }
@@ -1571,14 +1587,24 @@ function Perf-Apply-Facts($u, $facts) {
       $u.gpuCards[$i].info = '显存 ' + [string]$vram + 'GB   ' + [string]$g.w + '×' + [string]$g.h + '  ' + [string]$g.rate + 'Hz  驱动 ' + [string]$g.driver
       $u.gpuCards[$i].detail.Text = '占用 —   温度 —   ' + [string]$vram + 'GB  ' + [string]$g.rate + 'Hz'
     }
-    # 显示器
-    $mons = @($facts.mons)
+    # 显示器：WMI 的 Win32_DesktopMonitor 在笔记本/核显混合输出上经常是空或 0，
+    # 用 Screen API 兜底（物理像素，进程已 DPI-aware）
+    $mons = @($facts.mons | Where-Object { $_ -and [int]$_.w -gt 0 -and [int]$_.h -gt 0 })
+    if ($mons.Count -eq 0) {
+      try {
+        Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+        $mons = @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object { @{ w = [int]$_.Bounds.Width; h = [int]$_.Bounds.Height } })
+      } catch {}
+    }
     if ($mons.Count -gt 0) {
       $lines = @()
       for ($i = 0; $i -lt $mons.Count; $i++) {
         $lines += ([string]($i + 1) + ': ' + [string]$mons[$i].w + '×' + [string]$mons[$i].h)
       }
       $u.dispText.Text = ('共 ' + [string]$mons.Count + ' 台 · ' + ($lines -join '   '))
+      Perf-Log ('disp: ' + ($lines -join ' / '))
+    } else {
+      $u.dispText.Text = '未读到显示器信息'
     }
     Perf-Log ('facts: applied (' + [string]$gpus.Count + ' gpu)')
   } catch { Perf-Log ('facts: 应用失败 ' + $_.Exception.Message) }

@@ -1173,8 +1173,16 @@ function Update-UiBackground {
 function Build-SettingsWindow {
   $win = New-Object System.Windows.Window
   $win.Title = (T 'winTitle')
-  $win.Width = 840
-  $win.Height = 920
+  # 窗口尺寸按屏幕来：小屏/笔记本上别开得比工作区还宽，否则右上角按钮会被切掉
+  $wa0 = [System.Windows.SystemParameters]::WorkArea
+  $wantW = 840.0
+  $wantH = 920.0
+  $maxW = [math]::Max(520, [double]$wa0.Width - 40)
+  $maxH = [math]::Max(420, [double]$wa0.Height - 40)
+  $win.Width = [math]::Min($wantW, $maxW)
+  $win.Height = [math]::Min($wantH, $maxH)
+  $win.MinWidth = [math]::Min(520, $maxW)
+  $win.MinHeight = [math]::Min(420, $maxH)
   $win.WindowStartupLocation = [System.Windows.WindowStartupLocation]::CenterScreen
   # 自绘外壳：WindowChrome 把客户区做成"玻璃"，再由 DWM acrylic 提供实时模糊
   $win.WindowStyle = [System.Windows.WindowStyle]::None
@@ -1601,8 +1609,14 @@ function Build-SettingsWindow {
   } catch {}
   $head.Margin = New-Object System.Windows.Thickness(10, 4, 10, 4)
   $headPanel.Child = $head
-  [System.Windows.Controls.Grid]::SetRow($headPanel, 1)
-  [void]$rootGrid.Children.Add($headPanel)
+  # 头部那几行（报告目录 + 按钮 + 说明文字）在小屏/笔记本上会比窗口还宽，
+  # 直接塞进 Grid 会被切掉（右上角标题栏按钮也会连带看不见）→ 套一层可横向滚动的容器
+  $headScroll = New-Object System.Windows.Controls.ScrollViewer
+  $headScroll.HorizontalScrollBarVisibility = [System.Windows.Controls.ScrollBarVisibility]::Hidden
+  $headScroll.VerticalScrollBarVisibility = [System.Windows.Controls.ScrollBarVisibility]::Disabled
+  $headScroll.Content = $headPanel
+  [System.Windows.Controls.Grid]::SetRow($headScroll, 1)
+  [void]$rootGrid.Children.Add($headScroll)
 
   # 卡片区
   $scroll = New-Object System.Windows.Controls.ScrollViewer
