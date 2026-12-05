@@ -2642,8 +2642,16 @@ function Open-Menu($st) {
           if ($s2.Prefs.esports) { $s2.FormBtn.Visibility = [System.Windows.Visibility]::Collapsed } else { $s2.FormBtn.Visibility = [System.Windows.Visibility]::Visible }
         }
         Layout-StateRow $s2
-        Start-MenuSweep $s2 ($s2.Prefs.esports -eq $true)
         $e.Handled = $true
+        # 直接重建菜单：主题/图标一次性按新状态重新生成，
+        # 之前是原地改样式，切换两次就会出现"深底浅字"这种混搭 bug
+        try {
+          if ($s2.MenuWin) { $s2.MenuWin.Close() }
+          $s2.MenuWin = $null
+          Open-Menu $s2
+        } catch {
+          Start-MenuSweep $s2 ($s2.Prefs.esports -eq $true)
+        }
       } catch {}
     })
     [void]$stateRow.Children.Add($btnEsports)
@@ -2893,7 +2901,6 @@ function Open-SoundMenu($st) {
     $border.Child = $contentGrid
     $st.MenuDecoLayer = $decoLayer
     $st.MenuStack = $stack
-    $border.Child = $stack
     $win.Content = $border
 
     $title = New-Object System.Windows.Controls.TextBlock
@@ -3110,7 +3117,7 @@ function Open-SoundMenu($st) {
     $win.Top = $topS
     try { $win.Opacity = 1 } catch {}
     try { $win.Activate() } catch {}
-  } catch {}
+  } catch { Add-Content -LiteralPath (Join-Path $env:TEMP 'menu-err.log') -Value ('sound: ' + $_.Exception.Message + ' @ ' + $_.ScriptStackTrace) -Encoding UTF8 }
 }
 
 # 预留：语音
@@ -3290,7 +3297,6 @@ function Open-MutterMenu($st) {
     $border.Child = $contentGrid
     $st.MenuDecoLayer = $decoLayer
     $st.MenuStack = $stack
-    $border.Child = $stack
     $win.Content = $border
 
     $title = New-Object System.Windows.Controls.TextBlock
