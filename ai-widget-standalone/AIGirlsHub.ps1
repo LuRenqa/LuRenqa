@@ -1194,7 +1194,11 @@ function Build-SettingsWindow {
   $ui0 = 'none'
   try { $ui0 = [string]$script:Settings.uiBackground } catch {}
   $winBuild = 0
-  try { $winBuild = [int][System.Environment]::OSVersion.Version.Build } catch {}
+  # 注意：Windows PowerShell 的 [Environment]::OSVersion 受清单影响，
+  # 在 Win11 上照样报 10.0.19045，判断操作系统必须读注册表
+  try { $winBuild = [int](Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name CurrentBuildNumber -ErrorAction Stop).CurrentBuildNumber } catch {}
+  if ($winBuild -le 0) { try { $winBuild = [int][System.Environment]::OSVersion.Version.Build } catch {} }
+  try { Log ('os: build=' + [string]$winBuild) } catch {}
   $wantVib = ($ui0 -eq 'none') -and ($winBuild -ge 22000)
   $layered = ($ui0 -eq 'none') -and (-not $wantVib)
   $script:WinVibrancy = $wantVib
