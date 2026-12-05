@@ -17,7 +17,8 @@ DeepSeek Harness（DSH）Web 界面右下角的一只常驻桌宠：**Gemini娘*
 
 | 版本 | 说明 | 下载 |
 |---|---|---|
-| **v0.1.0-beta** | 当前测试版（Win11 / Win10 均可） | [**AI-Niang-Ji-Zhong-Ying-Setup-v0.1.0-beta.exe**](https://github.com/LuRenqa/LuRenqa/releases/download/v0.1.0-beta/AI-Niang-Ji-Zhong-Ying-Setup-v0.1.0-beta.exe) · [Release 说明](https://github.com/LuRenqa/LuRenqa/releases/tag/v0.1.0-beta) |
+| **v0.1.1-beta** | 当前测试版（Win11 / Win10 均可） | [**AI-Niang-Ji-Zhong-Ying-Setup-v0.1.1-beta.exe**](https://github.com/LuRenqa/LuRenqa/releases/download/v0.1.1-beta/AI-Niang-Ji-Zhong-Ying-Setup-v0.1.1-beta.exe) · [Release 说明](https://github.com/LuRenqa/LuRenqa/releases/tag/v0.1.1-beta) |
+| v0.1.0-beta | 上一版 | [下载](https://github.com/LuRenqa/LuRenqa/releases/download/v0.1.0-beta/AI-Niang-Ji-Zhong-Ying-Setup-v0.1.0-beta.exe) |
 
 全部版本见 [Releases](https://github.com/LuRenqa/LuRenqa/releases)。
 
