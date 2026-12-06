@@ -59,17 +59,25 @@ DeepSeek Harness（DSH）Web 界面右下角的一只常驻桌宠：**Gemini娘*
 
 ### 截图
 
-电竞菜单（霓虹风格，跟随每只娘的主色）：
+**桌宠 + 余额/峰谷气泡**
 
-![电竞菜单](docs/standalone/menu.png)
+![桌宠](docs/standalone/pet.jpg)
 
-性能监控（最大化模式）：
+**设置界面**（液态玻璃、启动方式、温度提示、九只角色开关）
+
+![设置界面](docs/standalone/settings.jpg)
+
+**性能监控**（最大化：占用曲线 + 温度 + 功耗 + 风扇/热点 + 帧率 / 1% Low）
 
 ![性能监控](docs/standalone/monitor.png)
 
-九张电竞立绘：
+**电竞菜单**（霓虹风格，跟随每只娘的主色）
 
-![电竞立绘](docs/standalone/esports.png)
+![电竞菜单](docs/standalone/menu.png)
+
+**九张电竞立绘**
+
+![电竞立绘](docs/standalone/esports.jpg)
 
 ### 已知问题
 
