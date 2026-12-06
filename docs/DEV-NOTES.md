@@ -211,3 +211,19 @@ tick 卡住时整个窗口无响应，所以“切换/关闭”感觉卡——�
 - `assets/lhm/NOTICE.md`：LibreHardwareMonitor **0.9.4.0**，MPL-2.0。
 - `assets/presentmon/NOTICE.md`：PresentMon **2.6.0**，MIT（exe 本身没嵌版本号）。
 - 两个文件都会被 `pack.ps1` 原样带进 `dist`，安装包里也能看到。
+
+## 13. 「⚡ 优化」按钮（性能监控标题栏）
+
+**做了什么**（只做真的有效、可解释的部分）：
+
+1. `GC.Collect` 回收托管内存，再对 `desktop-pet.ps1` / `AIGirlsHub.ps1` 这两个进程调 `EmptyWorkingSet`（psapi），把闲置页还给系统；
+2. 按钮上直接回显「✓ 释放 NNN MB」，6 秒后恢复；同时桌宠冒气泡、写 `optimize:` 日志；
+3. 若当前进程是管理员，额外 `NtSetSystemInformation(80, 4)` 清系统待命缓存（否则只提示“管理员模式可额外清理”，**不会弹 UAC**）。
+
+**实测**：pet 进程 255.7 → 24.0 MB（释放 231.7 MB），耗时约 600 ms。
+
+**必须知道的代价**（也写进了按钮 tooltip）：工作集被收走不等于内存真正变少——应用下次操作会缺页重新读盘，**切换/打开会略慢一点**；这是这类“一键加速”通病，所以做成手动按钮而不是自动定时。
+
+**做不到的**（别对外承诺）：我们无法降低其它程序的 CPU/GPU 占用；只能收自己这两个 PowerShell 进程的闲置内存。性能监控里显示的其它软件占用只能看，不能动。
+
+**验收钩子**：`AIHUB_OPT_TEST=1`（配合 `AIHUB_PERF_AUTO=1`）→ 窗口打开 5 秒后自动点一次「优化」，日志里看 `optimize:` 行。
