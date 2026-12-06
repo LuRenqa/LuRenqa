@@ -17,10 +17,21 @@ DeepSeek Harness（DSH）Web 界面右下角的一只常驻桌宠：**Gemini娘*
 
 | 版本 | 说明 | 下载 |
 |---|---|---|
-| **v0.1.1-beta** | 当前测试版（Win11 / Win10 均可） | [**AI-Niang-Ji-Zhong-Ying-Setup-v0.1.1-beta.exe**](https://github.com/LuRenqa/LuRenqa/releases/download/v0.1.1-beta/AI-Niang-Ji-Zhong-Ying-Setup-v0.1.1-beta.exe) · [Release 说明](https://github.com/LuRenqa/LuRenqa/releases/tag/v0.1.1-beta) |
-| v0.1.0-beta | 上一版 | [下载](https://github.com/LuRenqa/LuRenqa/releases/download/v0.1.0-beta/AI-Niang-Ji-Zhong-Ying-Setup-v0.1.0-beta.exe) |
+| **v0.1.2-beta** | 当前测试版（Win11 / Win10 均可）· 性能监控与隐私修复 | [**AI-Niang-Ji-Zhong-Ying-Setup-v0.1.2-beta.exe**](https://github.com/LuRenqa/LuRenqa/releases/download/v0.1.2-beta/AI-Niang-Ji-Zhong-Ying-Setup-v0.1.2-beta.exe) · [Release 说明](https://github.com/LuRenqa/LuRenqa/releases/tag/v0.1.2-beta) |
+| v0.1.1-beta | 上一版 | [下载](https://github.com/LuRenqa/LuRenqa/releases/download/v0.1.1-beta/AI-Niang-Ji-Zhong-Ying-Setup-v0.1.1-beta.exe) |
+| v0.1.0-beta | 首个测试版 | [下载](https://github.com/LuRenqa/LuRenqa/releases/download/v0.1.0-beta/AI-Niang-Ji-Zhong-Ying-Setup-v0.1.0-beta.exe) |
 
 全部版本见 [Releases](https://github.com/LuRenqa/LuRenqa/releases)。
+
+### v0.1.2-beta 更新内容
+
+- **性能监控不再卡顿**：传感器/网卡/磁盘采样移到后台线程，切最大化/小窗、关窗不再卡住（修复前每秒 tick 会卡 2~4 秒）
+- **温度提示**：设置里可选 CPU/GPU 提醒温度（65~95°C），超过时桌宠冒一句；开关与台词在「碎碎念设置 → 性能提醒」
+- **隐私**：API Key 改用 Windows DPAPI 加密保存，`settings.json` 里不再有明文；旧版明文会自动迁移
+- **内存**：设置窗默认只驻留托盘、关掉即释放，常驻内存 508 MB → 385 MB（-24%）
+- **监控数据**：新增 GPU 热点温度；录制结束除 HTML 报告外，额外导出逐秒 CSV
+- **启动反馈**：升级后第一次启动弹一次设置窗；每次启动桌宠会亮一次信息卡
+- **合规**：补充 LibreHardwareMonitor / PresentMon 的版本与许可说明
 
 > 想改这个项目？先看 [开发与维护笔记](docs/DEV-NOTES.md)：构建/发布流程、数据源、编码坑、已知问题都在里面。
 
