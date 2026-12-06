@@ -100,6 +100,27 @@ $script:PosFile = Join-Path $script:DataDir 'pet-pos.json'
 # 构建标记：升级后第一次启动会弹一次设置窗（让用户知道它起来了），之后就托盘常驻
 $script:BuildTag = '0.1.2'
 
+# API Key 加密（Windows DPAPI，CurrentUser）：settings.json 里不再出现明文 key
+function Protect-Key([string]$plain) {
+  try {
+    if ([string]::IsNullOrEmpty($plain)) { return '' }
+    Add-Type -AssemblyName System.Security -ErrorAction SilentlyContinue
+    $raw = [System.Text.Encoding]::UTF8.GetBytes($plain)
+    $enc = [System.Security.Cryptography.ProtectedData]::Protect($raw, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
+    return [Convert]::ToBase64String($enc)
+  } catch { try { Log ('dpapi: 加密失败 ' + $_.Exception.Message) } catch {}; return '' }
+}
+
+function Unprotect-Key([string]$b64) {
+  try {
+    if ([string]::IsNullOrEmpty($b64)) { return '' }
+    Add-Type -AssemblyName System.Security -ErrorAction SilentlyContinue
+    $enc = [Convert]::FromBase64String($b64)
+    $raw = [System.Security.Cryptography.ProtectedData]::Unprotect($enc, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
+    return [System.Text.Encoding]::UTF8.GetString($raw)
+  } catch { return '' }
+}
+
 # ── 9 只 AI娘 ───────────────────────────────────────────────────────────────
 # ── 语言 / Language ─────────────────────────────────────────────────────────
 function Detect-DefaultLang {
@@ -281,10 +302,17 @@ function Load-Settings() {
   $def = Default-Settings
   if (-not $s) { return $def }
   try {
-    if ($s.apiKey) {
+    # API Key：优先读 DPAPI 密文；兼容旧版明文并当场迁移（下次 Save-Settings 就只剩密文）
+    $encK = ''
+    try { $encK = [string]$s.apiKeyEnc } catch {}
+    if ($encK) {
+      $plainK = Unprotect-Key $encK
+      if ($plainK) { $def.apiKey = $plainK }
+      else { Log 'apiKey: DPAPI 解密失败（换了用户或机器），需要重新填写' }
+    } elseif ($s.apiKey) {
       # 老版本可能把掩码存进了配置（sk-••••••f216），这种值一律丢掉，让用户重新填
       $k0 = [string]$s.apiKey
-      if ($k0 -notmatch '•') { $def.apiKey = $k0 }
+      if ($k0 -and $k0 -notmatch '•') { $def.apiKey = $k0; $script:KeyNeedsMigrate = $true }
     }
     if ($s.lastRunVersion) { $def | Add-Member -NotePropertyName lastRunVersion -NotePropertyValue ([string]$s.lastRunVersion) -Force }
     if ($s.enabled) {
@@ -330,7 +358,7 @@ function Save-Settings() {
     if (@('none', 'auto', 'ui') -notcontains $v) { $v = 'auto' }
     $bg[$w.id] = $v
   }
-  $obj = [pscustomobject]@{ version = 8; apiKey = [string]$script:Settings.apiKey; enabled = $enabled; autoStartPet = [bool]$script:Settings.autoStartPet; lang = [string]$script:Lang; uiBackground = [string]$script:Settings.uiBackground; glass = [bool]$script:Settings.glass; openOnStart = [bool]$script:Settings.openOnStart; lastRunVersion = [string]$script:BuildTag; reportDir = [string]$script:Settings.reportDir; bg = $bg }
+  $obj = [pscustomobject]@{ version = 9; apiKeyEnc = (Protect-Key ([string]$script:Settings.apiKey)); enabled = $enabled; autoStartPet = [bool]$script:Settings.autoStartPet; lang = [string]$script:Lang; uiBackground = [string]$script:Settings.uiBackground; glass = [bool]$script:Settings.glass; openOnStart = [bool]$script:Settings.openOnStart; lastRunVersion = [string]$script:BuildTag; reportDir = [string]$script:Settings.reportDir; bg = $bg }
   Write-Json $script:SettingsFile $obj | Out-Null
 }
 
@@ -1925,6 +1953,7 @@ Log ('pet started: ' + (Test-PetAlive))
 $isFirstRun = -not (Test-Path -LiteralPath $script:SettingsFile)
 if ($isFirstRun) { Save-Settings; Log 'settings.json created (defaults)' }
 Save-Settings   # 把合并后的默认值（界面背景 / 每只的背景）持久化
+if ($script:KeyNeedsMigrate) { Log 'apiKey: 已从明文迁移为 DPAPI 密文（settings.json 里不再有明文 key）' }
 Init-Tray
 Log ('tray: ' + ($null -ne $script:Tray))
 # 启动气泡：托盘常驻时也要有"我起来了"的可见反馈

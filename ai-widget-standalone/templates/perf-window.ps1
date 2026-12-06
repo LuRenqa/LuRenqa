@@ -18,6 +18,8 @@ $script:PerfSensorAsync = $null
 $script:PerfFallbackPs = $null
 $script:PerfFallbackAsync = $null
 
+$script:AlertAt = @{}
+$script:AlertEnabled = $true
 function Perf-Log([string]$msg) {
   try {
     $p = Join-Path $env:TEMP 'aihub-perf.log'
@@ -993,6 +995,7 @@ function Open-Performance($st) {
             $t.i = $t.i + 1
             Perf-Log ('debug: 执行 ' + $m)
             if ($m -eq 'close') { try { $script:PerfUI.win.Close() } catch { Perf-Log ('debug close: ' + $_.Exception.Message) } }
+            elseif ($m -eq 'record') { try { Perf-Record-Toggle $t.u } catch { Perf-Log ('debug record: ' + $_.Exception.Message) } }
             elseif ($m -eq 'open') { try { Open-Performance $t.st } catch { Perf-Log ('debug open: ' + $_.Exception.Message) } }
             else { Perf-Set-Mode $m }
           } catch { Perf-Log ('debug: ' + $_.Exception.Message) }
@@ -1170,6 +1173,7 @@ function Start-PerfSensorSampler($st) {
         try {
           $cpu = -1; $cpuClk = -1; $cpuPow = -1
           $gpus = @(); $loads = @(); $powers = @(); $clks = @()
+          $cpuFan = -1; $fansG = @(); $hotG = @()
           foreach ($hw in $lhm.Hardware) {
             try { $hw.Update() } catch {}
             $ht = [string]$hw.HardwareType
@@ -1179,6 +1183,7 @@ function Start-PerfSensorSampler($st) {
                 if ($null -eq $sen.Value) { continue }
                 $t = [string]$sen.SensorType; $v = [double]$sen.Value
                 if ($t -eq "Temperature") { $vals += $v }
+                elseif ($t -eq "Fan") { if ($v -gt $cpuFan) { $cpuFan = $v } }
                 elseif ($t -eq "Clock") { $cl += $v }
                 elseif ($t -eq "Power") { $pw += $v; if ([string]$sen.Name -like "*Package*") { $pkg = $v } }
               }
@@ -1187,18 +1192,22 @@ function Start-PerfSensorSampler($st) {
               if ($pkg -gt 0) { $cpuPow = $pkg } elseif ($pw.Count -gt 0) { $cpuPow = ($pw | Measure-Object -Sum).Sum }
             } elseif ($ht -like "*Gpu*") {
               $gT = -1; $gL = -1; $gP = -1; $gC = -1
+              $gF = -1; $gH = -1
               foreach ($sen in $hw.Sensors) {
                 if ($null -eq $sen.Value) { continue }
                 $t = [string]$sen.SensorType; $v = [double]$sen.Value
                 if ($t -eq "Temperature" -and $v -gt $gT) { $gT = $v }
+                if ($t -eq "Fan" -and $v -gt $gF) { $gF = $v }
+                if ($t -eq "Temperature" -and ([string]$sen.Name -match "Hot|hot|热点")) { if ($v -gt $gH) { $gH = $v } }
                 elseif ($t -eq "Load" -and $v -gt $gL) { $gL = $v }
                 elseif ($t -eq "Power" -and $v -gt $gP) { $gP = $v }
                 elseif ($t -eq "Clock" -and $v -gt $gC) { $gC = $v }
               }
               $gpus += $gT; $loads += $gL; $powers += $gP; $clks += $gC
+              $fansG += $gF; $hotG += $gH
             }
           }
-          $shared.temps = @{ cpu = $cpu; cpuClk = $cpuClk; cpuPow = $cpuPow; gpus = $gpus; loads = $loads; powers = $powers; volts = @(); mems = @(); clks = $clks }
+          $shared.temps = @{ cpu = $cpu; cpuClk = $cpuClk; cpuPow = $cpuPow; gpus = $gpus; loads = $loads; powers = $powers; volts = @(); mems = @(); clks = $clks; cpuFan = $cpuFan; gpuFans = $fansG; gpuHot = $hotG }
           $shared.at = [DateTimeOffset]::Now.ToUnixTimeMilliseconds()
           $shared.seq = [int]$shared.seq + 1
           $shared.err = ""
@@ -1450,7 +1459,48 @@ function Perf-Tick($u) {
       try { if ($temps.clks.Count -gt 0) { $gpuClkMHz = [double]$temps.clks[0] } } catch {}
     }
     $u.cpuTemp = $cpuTemp
+    $cpuFanRpm = -1; $gpuFanRpms = @(); $gpuHots = @()
+    try { if ($temps) { $cpuFanRpm = [double]$temps.cpuFan; $gpuFanRpms = @($temps.gpuFans); $gpuHots = @($temps.gpuHot) } } catch {}
 
+    # 3.5) 告警：温度/内存超阈值 → 桌宠冒一句（同类告警有冷却，测试用 AIHUB_ALERT_TEST=1）
+    try {
+      $cpuTh = 85; $gpuTh = 85; $memTh = 90; $coolS = 300
+      try { if ($env:AIHUB_ALERT_CPU) { $cpuTh = [double]$env:AIHUB_ALERT_CPU } } catch {}
+      try { if ($env:AIHUB_ALERT_GPU) { $gpuTh = [double]$env:AIHUB_ALERT_GPU } } catch {}
+      try { if ($env:AIHUB_ALERT_MEM) { $memTh = [double]$env:AIHUB_ALERT_MEM } } catch {}
+      try { if ($env:AIHUB_ALERT_COOLDOWN) { $coolS = [int]$env:AIHUB_ALERT_COOLDOWN } } catch {}
+      $nowA = [DateTime]::Now
+      $alertMsg = ""
+      if ($env:AIHUB_ALERT_TEST -eq "1") {
+        $tv = -1; try { $tv = [double]($gpuTemps[0]) } catch {}
+        $tvTxt = if ($tv -gt 0) { "（" + [string][math]::Round($tv) + "°C）" } else { "" }
+        if (-not $script:AlertAt["test"] -or ($nowA - $script:AlertAt["test"]).TotalSeconds -ge 30) {
+          $script:AlertAt["test"] = $nowA
+          $alertMsg = "主人，显卡有点热啦" + $tvTxt + "，注意散热哦！"
+        }
+      } elseif ($cpuTemp -ge $cpuTh) {
+        if (-not $script:AlertAt["cpu"] -or ($nowA - $script:AlertAt["cpu"]).TotalSeconds -ge $coolS) {
+          $script:AlertAt["cpu"] = $nowA
+          $alertMsg = "主人，CPU 有点烫啦（" + [string][int]$cpuTemp + "°C），要不要先歇一会儿？"
+        }
+      }
+      if (-not $alertMsg -and $gpuTemps.Count -gt 0) {
+        $gHot = ($gpuTemps | Measure-Object -Maximum).Maximum
+        if ([double]$gHot -ge $gpuTh -and (-not $script:AlertAt["gpu"] -or ($nowA - $script:AlertAt["gpu"]).TotalSeconds -ge $coolS)) {
+          $script:AlertAt["gpu"] = $nowA
+          $gHotTxt = if ($gHot -gt 0) { "（" + [string][int]$gHot + "°C）" } else { "" }
+          $alertMsg = "主人，显卡有点热啦" + $gHotTxt + "，注意散热哦！"
+        }
+      }
+      if (-not $alertMsg -and $memPct -ge $memTh -and (-not $script:AlertAt["mem"] -or ($nowA - $script:AlertAt["mem"]).TotalSeconds -ge $coolS)) {
+        $script:AlertAt["mem"] = $nowA
+        $alertMsg = "内存快用满啦（" + [string][int]$memPct + "%），要不要关掉点东西？"
+      }
+      if ($alertMsg) {
+        try { Show-PetAlert $u.st $alertMsg 10 } catch {}
+        Perf-Log ("alert: " + $alertMsg)
+      }
+    } catch {}
     # 4) OpenGL 场景（java 进程）——每 5 秒查一次就够
     if (($u.ticks % 5) -eq 1) {
       try { $u.glMode = (@(Get-Process -Name java, javaw -ErrorAction SilentlyContinue).Count -gt 0) } catch { $u.glMode = $false }
@@ -1493,7 +1543,7 @@ function Perf-Tick($u) {
     $cpuT = if ($cpuTemp -gt 0) { [string][math]::Round($cpuTemp) + '°C' } else { '—' }
     $cpuP = if ($cpuPct -ge 0) { [string]$cpuPct + '%' } else { '—' }
     $cpuW = if ($cpuPowW -gt 0) { '   ' + [string][math]::Round($cpuPowW) + ' W' } else { '' }
-    if ($u.cpuDetail) { $u.cpuDetail.Text = '占用 ' + $cpuP + '   温度 ' + $cpuT + $cpuW }
+    if ($u.cpuDetail) { $u.cpuDetail.Text = '占用 ' + $cpuP + '   温度 ' + $cpuT + $cpuW + $(if ($cpuFanRpm -gt 0) { '   风扇 ' + [string][math]::Round($cpuFanRpm) + ' RPM' } else { '' }) }
 
     # 7) GPU 卡片
     for ($i = 0; $i -lt $u.gpuCards.Count; $i++) {
@@ -1507,7 +1557,7 @@ function Perf-Tick($u) {
       $glT = if ($gl -gt 0) { [string][math]::Round($gl) + '%' } else { '—' }
       $gtT = if ($gt -gt 0) { [string][math]::Round($gt) + '°C' } else { '—' }
       $pw = if ($i -lt $gpuPowers.Count) { [string][math]::Round([double]$gpuPowers[$i]) + 'W' } else { '' }
-      if ($u.gpuCards[$i].detail) { $u.gpuCards[$i].detail.Text = '占用 ' + $glT + '   温度 ' + $gtT + $(if ($pw) { '   功耗 ' + $pw } else { '' }) }
+      if ($u.gpuCards[$i].detail) { $u.gpuCards[$i].detail.Text = '占用 ' + $glT + '   温度 ' + $gtT + $(if ($pw) { '   功耗 ' + $pw } else { '' }) + $(if ($i -lt $gpuFanRpms.Count -and $gpuFanRpms[$i] -gt 0) { '   风扇 ' + [string][math]::Round($gpuFanRpms[$i]) + ' RPM' } else { '' }) + $(if ($i -lt $gpuHots.Count -and $gpuHots[$i] -gt 0) { '   热点 ' + [string][math]::Round($gpuHots[$i]) + '°C' } else { '' }) }
     }
 
     # 8) 内存
@@ -2100,6 +2150,37 @@ function Perf-Write-Report($rec, $u) {
     [void]$sb.Append('<footer>由 AI娘集中营 · 性能监控生成 · ' + (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + '　·　曲线可鼠标悬停查看逐秒数据</footer>')
     [void]$sb.Append('</div></body></html>')
 
+    # CSV 导出：和 HTML 放在一起，方便丢进 Excel 或自己的分析脚本
+    try {
+      $csvPath = [System.IO.Path]::ChangeExtension($path, ".csv")
+      $n = 0
+      try { $n = $rec.t.Count } catch {}
+      $rows = New-Object System.Collections.Generic.List[string]
+      [void]$rows.Add("t_s,cpu_pct,cpu_temp_c,cpu_power_w,cpu_clk_mhz,gpu0_load_pct,gpu0_temp_c,gpu0_power_w,gpu0_clk_mhz,mem_pct,rx_kb_s,tx_kb_s,power_w,fps,1pct_low,disk_read_mb_s,disk_write_mb_s")
+      for ($ci = 0; $ci -lt $n; $ci++) {
+        $v = New-Object System.Collections.Generic.List[string]
+        [void]$v.Add([string]$rec.t[$ci])
+        [void]$v.Add(([string][math]::Round([double]($rec.cpu[$ci]), 1)))
+        [void]$v.Add(([string][math]::Round([double]($rec.cpuT[$ci]), 1)))
+        [void]$v.Add(([string][math]::Round([double]($rec.cpuPow[$ci]), 1)))
+        [void]$v.Add(([string][math]::Round([double]($rec.cpuClk[$ci]), 0)))
+        [void]$v.Add(([string][math]::Round([double]($rec.gpuL[$ci]), 1)))
+        [void]$v.Add(([string][math]::Round([double]($rec.gpuT[$ci]), 1)))
+        [void]$v.Add(([string][math]::Round([double]($rec.gpuPow[$ci]), 1)))
+        [void]$v.Add(([string][math]::Round([double]($rec.gpuClk[$ci]), 0)))
+        [void]$v.Add(([string][math]::Round([double]($rec.mem[$ci]), 1)))
+        [void]$v.Add(([string][math]::Round([double]($rec.rx[$ci]), 1)))
+        [void]$v.Add(([string][math]::Round([double]($rec.tx[$ci]), 1)))
+        [void]$v.Add(([string][math]::Round([double]($rec.pow[$ci]), 1)))
+        [void]$v.Add(([string][math]::Round([double]($rec.fps[$ci]), 0)))
+        [void]$v.Add(([string]$rec.low1[$ci]))
+        [void]$v.Add(([string][math]::Round([double]($rec.diskR[$ci]), 2)))
+        [void]$v.Add(([string][math]::Round([double]($rec.diskW[$ci]), 2)))
+        [void]$rows.Add(($v -join ","))
+      }
+      [System.IO.File]::WriteAllLines($csvPath, $rows, (New-Object System.Text.UTF8Encoding($false)))
+      Perf-Log ("report: csv " + $csvPath + " (" + [string]$n + " 行)")
+    } catch { Perf-Log ("report csv: " + $_.Exception.Message) }
     [System.IO.File]::WriteAllText($path, $sb.ToString(), (New-Object System.Text.UTF8Encoding($true)))
     return $path
   } catch {

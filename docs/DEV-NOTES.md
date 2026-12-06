@@ -16,7 +16,7 @@
 | `ai-widget-standalone/build.mjs` | **补丁链**：把 hub 的 desktop-pet.ps1 打补丁成独立版 `desktop-pet.ps1` |
 | `ai-widget-standalone/AIGirlsHub.ps1` | 独立版的「设置 / 管理」窗口 |
 | `ai-widget-standalone/templates/perf-window.ps1` | 性能监控窗口（整段注入独立版） |
-| `ai-widget-standalone/templates/perf-record.ps1frag` | 录制 / 报告片段，构建时注入 perf-window.ps1 |
+| `ai-widget-standalone/templates/perf-record.ps1frag` | **已废弃**：build.mjs 不注入它，录制/报告代码在 perf-window.ps1 里（改 frag 不生效） |
 | `ai-widget-standalone/installer/` | 单文件安装程序（build-exe.ps1） |
 | `docs/standalone/` | README 用的截图 |
 | `dist/AI娘集中营/` | 打包产物（不入库） |
@@ -58,11 +58,11 @@ git push origin vX.Y.Z-beta
 | 菜单电竞主题 | `Apply-Menu-Theme` / `Style-Menu-Buttons` / `New-Menu-EsportsBrush` / `Style-Menu-Neon` |
 | 音效/碎碎念/记账窗口的电竞皮肤 | `Style-Esports-Window`（在 hub 里，`New-Menu-EsportsBrush` 上方） |
 | 性能监控窗口（三态/卡片/采样） | `templates/perf-window.ps1`（`Perf-Tick` 是每秒主循环） |
-| 报告（HTML + 曲线 + hover） | `templates/perf-record.ps1frag` → 构建时注入 perf-window.ps1 的 `# ── 8.5 性能记录` 段 |
+| 报告（HTML + CSV + 曲线 + hover） | `templates/perf-window.ps1` 的 `Perf-Write-Report`（frag 已废弃） |
 | 设置窗口（背景/玻璃/卡片） | `AIGirlsHub.ps1`：`Build-SettingsWindow` / `Use-Glass` / `Refresh-GlassPanels` / `Update-UiBackground` |
 | 亚克力 / vibrancy | `AIGirlsHub.ps1` 的 `[AiGirlsAcrylic]`、`[AiGirlsDwm]` 类 + `SourceInitialized` 分支 |
 
-> 改 `perf-record.ps1frag` 后**必须**重新注入模板（`build.mjs` 会做），单独改 frag 不生效。
+> 改报告/录制请直接改 `templates/perf-window.ps1`；`perf-record.ps1frag` 是历史遗留，不参与构建。
 
 ## 4. 数据源与坑
 
@@ -178,3 +178,32 @@ tick 卡住时整个窗口无响应，所以“切换/关闭”感觉卡——�
 - 关窗前先 `timer.Stop()` 并置 `$script:PerfSensor.stop`，不再和 tick 撞车。
 
 **验收**：`AIHUB_PERF_AUTO=1` + `AIHUB_PERF_MODES=max,mini,normal,max,close` + `AIHUB_PERF_MODES_MS=1500`；日志里 `tick slow` 应消失（修复前稳定 2–4 s），`mode: redraw/rendered` 保持个位数~十几 ms。
+
+## 12. 安全 / 告警 / 数据导出（v0.1.2 之后）
+
+**API Key 加密（DPAPI）**
+
+- `settings.json` 不再有明文 key：只存 `apiKeyEnc`（`ProtectedData` + `CurrentUser`，Base64）。
+- 旧版明文 `apiKey` 在加载时读取并**自动迁移**，下一次保存就只剩密文；含 `•` 的掩码值直接丢弃。
+- 换用户 / 换机器后密文解不开 → 记日志「需要重新填写」，不会崩。
+- 日志里从不输出 key 本体（只有掩码提示）。
+
+**温度 / 内存告警**
+
+- 性能监控每秒判定：CPU ≥ 85°C、GPU ≥ 85°C、内存 ≥ 90%（可用 `AIHUB_ALERT_CPU/GPU/MEM/COOLDOWN` 覆盖）。
+- 触发时调用桌宠的 `Show-PetAlert`，信息框只显示「名字 + 一句话」，10 秒后收起；同类告警默认 5 分钟冷却。
+- 前提：**性能监控窗开着**才判定（不常驻采样，避免又一份后台开销）。
+- 验收：`AIHUB_ALERT_TEST=1` 强制触发一条（30 秒冷却），配合 `AIHUB_PERF_AUTO=1` 截图。
+- 已知限制：性能窗**最大化**时会盖住桌宠，气泡看不见（桌宠是 Topmost，但被铺满屏幕的监控窗挡住）。要看得见就切回小窗/标准模式。
+
+**风扇 / 热点 / CSV**
+
+- 后台采样额外读 LHM 的 `Fan` 传感器与名字含 `Hot/热点` 的温度；桌宠的 CPU/GPU 明细行会追加「风扇 xxx RPM」「热点 xx°C」。
+- **本机实测**：热点能读到（GPU 47°C），风扇读不到——这两块 AMD 卡 LHM 不暴露风扇，属硬件/驱动支持问题，不是代码问题。
+- 录制结束除了 HTML，会写一份同名 `.csv`（逐秒 17 列：CPU/GPU 占用·温度·功耗·频率、内存、网速、功耗、FPS、1% Low、磁盘读写）。
+
+**第三方组件**
+
+- `assets/lhm/NOTICE.md`：LibreHardwareMonitor **0.9.4.0**，MPL-2.0。
+- `assets/presentmon/NOTICE.md`：PresentMon **2.6.0**，MIT（exe 本身没嵌版本号）。
+- 两个文件都会被 `pack.ps1` 原样带进 `dist`，安装包里也能看到。

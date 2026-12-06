@@ -1900,6 +1900,25 @@ function Show-PetMutter($st) {
   return
 }
 
+# 告警气泡：性能监控发现温度/内存异常时，让桌宠冒一句（独立版专用，构建时也注入）
+function Show-PetAlert($st, [string]$text, [int]$seconds = 10) {
+  try {
+    if (-not $st -or -not $st.InfoBorder) { return }
+    if ($st.TxtName) { $st.TxtName.Visibility = [System.Windows.Visibility]::Visible }
+    if ($st.TxtBalance) { $st.TxtBalance.Visibility = [System.Windows.Visibility]::Collapsed }
+    if ($st.TxtPeak) { $st.TxtPeak.Visibility = [System.Windows.Visibility]::Collapsed }
+    if ($st.TxtToday) { $st.TxtToday.Visibility = [System.Windows.Visibility]::Collapsed }
+    if ($st.TxtTurn) { $st.TxtTurn.Visibility = [System.Windows.Visibility]::Collapsed }
+    if ($st.TxtMutter) { $st.TxtMutter.Text = $text; $st.TxtMutter.Visibility = [System.Windows.Visibility]::Visible }
+    $st.InfoBorder.Visibility = [System.Windows.Visibility]::Visible
+    if ($st.InfoTimer) { $st.InfoTimer.Stop() }
+    $st.InfoTimer = New-Object System.Windows.Threading.DispatcherTimer
+    $st.InfoTimer.Interval = [TimeSpan]::FromSeconds([math]::Max(3, $seconds))
+    $st.InfoTimer.add_Tick({ try { $st.InfoBorder.Visibility = [System.Windows.Visibility]::Collapsed; $st.InfoTimer.Stop(); $st.InfoTimer = $null } catch {} }.GetNewClosure())
+    $st.InfoTimer.Start()
+  } catch {}
+}
+
 function Show-Info($st, [int]$seconds = 8, [bool]$mutterOnly = $false) {
   try {
     Update-PetInfo $st
