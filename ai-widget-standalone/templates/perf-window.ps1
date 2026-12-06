@@ -1390,6 +1390,8 @@ function Perf-Tick($u) {
               if ($tmp -gt 0) { $u.gameFps = $tmp }
               elseif ($u.gameFps -gt 0) { $u.gameFps = 0 }
             }
+            if ($parts.Count -ge 3) { $u.fpsSrc = [string]$parts[2] }
+            if ($parts.Count -ge 4) { $u.fpsNote = [string]$parts[3] }
           }
         }
       } catch {}
@@ -1531,7 +1533,10 @@ function Perf-Tick($u) {
     $tgtMissing = ($script:PerfLock -and $u.rec -and [int]$u.rec.target -gt 0 -and $u.gameFps -le 0)
     if ($tgtMissing) {
       $nm = [string]$u.rec.targetName
-      if ($u.fpsText) { $u.fpsText.Text = '未读到 ' + $nm + ' 的帧率' }
+      $why = ''
+      try { if ($u.fpsNote -eq 'noframes') { $why = '（PresentMon 没有捕获到帧）' } elseif ($u.fpsNote -eq 'gone') { $why = '（进程已退出）' } } catch {}
+      if ($why -and $u.fpsNote -ne $u.lastFpsNote) { $u.lastFpsNote = $u.fpsNote; Perf-Log ('fps: ' + $nm + ' note=' + $u.fpsNote + ' src=' + [string]$u.fpsSrc) }
+      if ($u.fpsText) { $u.fpsText.Text = '未读到 ' + $nm + ' 的帧率' + $why }
       try { $u.fpsText.Foreground = New-Brush '#ffb86b' 1 } catch {}
     } else {
       if ($u.fpsText) { $u.fpsText.Text = $fpsLabel + $lowTxt; try { $u.fpsText.Foreground = New-Brush '#6ff7ff' 1 } catch {} }
