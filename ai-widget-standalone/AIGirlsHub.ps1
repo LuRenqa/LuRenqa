@@ -1550,7 +1550,7 @@ function Build-SettingsWindow {
   $keyRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
   $keyLabel = New-Text (T 'apiKey') 13 '#2a2140' $true
   $keyLabel.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
-  $keyLabel.Width = 64
+  $keyLabel.Width = $(if ($script:Lang -eq 'en') { 96 } else { 64 })
   [void]$keyRow.Children.Add($keyLabel)
   $box = New-Object System.Windows.Controls.TextBox
   $box.Width = 330
@@ -1605,7 +1605,7 @@ function Build-SettingsWindow {
   $langRow.Margin = New-Object System.Windows.Thickness(0, 8, 0, 0)
   $langLabel = New-Text (T 'langLabel') 13 '#2a2140' $true
   $langLabel.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
-  $langLabel.Width = 64
+  $langLabel.Width = $(if ($script:Lang -eq 'en') { 96 } else { 64 })
   [void]$langRow.Children.Add($langLabel)
   $langBox = New-Object System.Windows.Controls.ComboBox
   $langBox.Width = 180
@@ -1661,7 +1661,7 @@ function Build-SettingsWindow {
   $uiRow.Margin = New-Object System.Windows.Thickness(0, 8, 0, 0)
   $uiLabel = New-Text (T 'uiBg') 13 '#2a2140' $true
   $uiLabel.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
-  $uiLabel.Width = 64
+  $uiLabel.Width = $(if ($script:Lang -eq 'en') { 96 } else { 64 })
   [void]$uiRow.Children.Add($uiLabel)
   $uiBox = New-Object System.Windows.Controls.ComboBox
   $uiBox.Width = 180
