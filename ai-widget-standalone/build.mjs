@@ -292,6 +292,8 @@ replaceOnce(
 const PERF_HOOK = [
   '  Update-PetInfo $st',
   '  Reset-MutterTimer $st',
+  '  # 启动时亮一次信息卡：让用户一眼确认「已经起来了」（独立版；不依赖系统通知）',
+  '  try { Show-Info $st 8 } catch {}',
   '  try {',
   "    if ($env:AIHUB_PERF_AUTO -eq '1') {",
   '      $perfTimer = New-Object System.Windows.Threading.DispatcherTimer',

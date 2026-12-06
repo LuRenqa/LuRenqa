@@ -97,6 +97,8 @@ function Log([string]$msg) {
 $script:SettingsFile = Join-Path $script:DataDir 'settings.json'
 $script:PetConfigFile = Join-Path $script:DataDir 'pet-config.json'
 $script:PosFile = Join-Path $script:DataDir 'pet-pos.json'
+# 构建标记：升级后第一次启动会弹一次设置窗（让用户知道它起来了），之后就托盘常驻
+$script:BuildTag = '0.1.2'
 
 # ── 9 只 AI娘 ───────────────────────────────────────────────────────────────
 # ── 语言 / Language ─────────────────────────────────────────────────────────
@@ -156,6 +158,7 @@ $script:Str = @{
   switchOn      = @{ 'zh-CN' = '开'; 'zh-TW' = '開'; en = 'ON' }
   switchOff     = @{ 'zh-CN' = '关'; 'zh-TW' = '關'; en = 'OFF' }
   trayTip       = @{ 'zh-CN' = 'AI娘集中营（独立版）'; 'zh-TW' = 'AI娘集中營（獨立版）'; en = 'AI Girls Hub (Standalone)' }
+  startBalloon  = @{ 'zh-CN' = '已启动：桌宠在桌面上，双击托盘图标打开设置（右键可退出）'; 'zh-TW' = '已啟動：桌寵在桌面上，雙擊托盤圖示開啟設定（右鍵可退出）'; en = 'Running: pet is on your desktop. Double-click the tray icon for settings.' }
   trayOpen      = @{ 'zh-CN' = '打开设置'; 'zh-TW' = '開啟設定'; en = 'Settings' }
   bottomTip     = @{ 'zh-CN' = '提示：桌宠在主屏幕上，拖动可移动；点击桌宠上的菜单按钮可切换形态、开电竞模式、调音效与碎碎念。关闭本窗口不会退出程序，程序在托盘里。';
                      'zh-TW' = '提示：桌寵在主螢幕上，拖曳可移動；點擊桌寵上的選單按鈕可切換形態、開電競模式、調音效與碎念。關閉本視窗不會結束程式，程式在系統匣裡。';
@@ -283,6 +286,7 @@ function Load-Settings() {
       $k0 = [string]$s.apiKey
       if ($k0 -notmatch '•') { $def.apiKey = $k0 }
     }
+    if ($s.lastRunVersion) { $def | Add-Member -NotePropertyName lastRunVersion -NotePropertyValue ([string]$s.lastRunVersion) -Force }
     if ($s.enabled) {
       foreach ($w in $script:Widgets) {
         $v = $s.enabled.($w.id)
@@ -313,6 +317,8 @@ function Load-Settings() {
 }
 
 $script:Settings = Load-Settings
+# 是不是"升级后第一次启动"（要在 Save-Settings 把版本写回去之前判断）
+$script:WasUpgrade = ([string]$script:Settings.lastRunVersion) -ne $script:BuildTag
 
 function Save-Settings() {
   $enabled = @{}
@@ -324,7 +330,7 @@ function Save-Settings() {
     if (@('none', 'auto', 'ui') -notcontains $v) { $v = 'auto' }
     $bg[$w.id] = $v
   }
-  $obj = [pscustomobject]@{ version = 8; apiKey = [string]$script:Settings.apiKey; enabled = $enabled; autoStartPet = [bool]$script:Settings.autoStartPet; lang = [string]$script:Lang; uiBackground = [string]$script:Settings.uiBackground; glass = [bool]$script:Settings.glass; openOnStart = [bool]$script:Settings.openOnStart; reportDir = [string]$script:Settings.reportDir; bg = $bg }
+  $obj = [pscustomobject]@{ version = 8; apiKey = [string]$script:Settings.apiKey; enabled = $enabled; autoStartPet = [bool]$script:Settings.autoStartPet; lang = [string]$script:Lang; uiBackground = [string]$script:Settings.uiBackground; glass = [bool]$script:Settings.glass; openOnStart = [bool]$script:Settings.openOnStart; lastRunVersion = [string]$script:BuildTag; reportDir = [string]$script:Settings.reportDir; bg = $bg }
   Write-Json $script:SettingsFile $obj | Out-Null
 }
 
@@ -1921,6 +1927,17 @@ if ($isFirstRun) { Save-Settings; Log 'settings.json created (defaults)' }
 Save-Settings   # 把合并后的默认值（界面背景 / 每只的背景）持久化
 Init-Tray
 Log ('tray: ' + ($null -ne $script:Tray))
+# 启动气泡：托盘常驻时也要有"我起来了"的可见反馈
+try {
+  if ($script:Tray) {
+    $tipTitle = (T 'appTitle')
+    $tipText = (T 'startBalloon')
+    $script:Tray.BalloonTipTitle = $tipTitle
+    $script:Tray.BalloonTipText = $tipText
+    $script:Tray.BalloonTipIcon = [System.Windows.Forms.ToolTipIcon]::Info
+    $script:Tray.ShowBalloonTip(5000)
+  }
+} catch {}
 
 $script:Timer = New-Object System.Windows.Threading.DispatcherTimer
 $script:Timer.Interval = [TimeSpan]::FromSeconds(2)
@@ -1966,6 +1983,8 @@ $script:App.Add_Startup({
     $open = $false
     try { $open = [bool]$script:Settings.openOnStart } catch {}
     if ($isFirstRun) { $open = $true }
+    # 升级后第一次启动：把设置窗弹一次，别让用户以为没打开
+    if ($script:WasUpgrade) { $open = $true }
     if ($open) { Show-Settings } else { Log 'startup: 托盘常驻（设置窗按需打开）' }
     # 验收钩子：AIHUB_DEBUG_OPEN=settings 时 2 秒后按需打开设置窗（测懒加载重建）
     if ($env:AIHUB_DEBUG_OPEN -eq 'settings') {

@@ -116,6 +116,8 @@ Release 用 Python 直接打 API（机器上没有 `gh`），token 从 `~/.git-c
    `Specified element is already the logical child of another element`，整个函数被 catch 吞掉 → 窗口打不开
 4. 桌宠有**单实例互斥**：测试前先杀掉 `AIGirlsHub.ps1` 和所有 `desktop-pet.ps1` 进程，否则新实例静默退出（表现为“菜单/窗口打不开”）
 5. 用 `Get-CimInstance ... -like '*desktop-pet.ps1*'` 杀进程时，**自己的命令行也含这个字符串**会被一起杀掉 → 用 `'desktop-' + 'pet.ps1'` 拼接，或排除 `$PID`
+6. **DPI 175% 的坑**：WPF 的 `Left/Top` 是 DIP，`GetWindowRect`/截图是物理像素，差 1.75 倍。用 DIP 坐标去裁图会裁到别处（这轮就因此误判"桌宠不显示"，其实它一直好着，在屏幕右侧）。
+7. 从命令行"起进程测界面"必须**分离启动**（`explorer.exe 启动.bat` 或 `wscript`）；直接 `Start-Process` 的子进程会随命令行任务结束被回收，截到的图是"进程已死"的假象。
 
 ## 9. 已知问题 / 待办
 
@@ -144,6 +146,10 @@ Release 用 Python 直接打 API（机器上没有 `gh`），token 从 `~/.git-c
 - 设置端**默认只驻留托盘**，不再每次启动弹设置窗；需要时点托盘打开。
 - 设置窗关闭 = **真关闭并断开所有全局引用 + GC**（旧做法是 `Hide()`，可视化树一直挂着）。注意：Windows 不一定会把工作集还给系统，所以这一条主要是「不再累积」而不是「立省」。
 - 设置里的 `openOnStart`（启动打开设置）可切回老行为；老配置默认 `false`。
+- **启动可见反馈**（托盘常驻最容易被误会成"没打开"，所以补了两层）：
+  - **升级/首次启动**弹一次设置窗（`$script:BuildTag` 与 `settings.json` 的 `lastRunVersion` 不一致就触发，见 §10 末）；
+  - **每次启动**桌宠会亮一次信息卡（8 秒，显示名字/余额/峰谷）——这层不依赖系统通知，最可靠；
+  - 托盘气泡 `ShowBalloonTip` 也在发，但 Win10 的通知策略可能直接吞掉，别指望它。
 - 实测：完整启动从 **508 MB → 385 MB**（−24%），设置窗打开时约 510 MB（与旧版持平）。
 - 验收钩子：`AIHUB_DEBUG_OPEN=settings` → 托盘模式启动 2 秒后按需打开设置窗（测懒加载重建）。
 
