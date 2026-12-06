@@ -119,6 +119,8 @@ $script:Str = @{
                      en = 'Nine desktop pets, each with its own switch. Balance and peak hours come from the official DeepSeek API and need an API key.' }
     apiKey        = @{ 'zh-CN' = 'API Key'; 'zh-TW' = 'API Key'; en = 'API Key' }
   glassMode     = @{ 'zh-CN' = '液态玻璃'; 'zh-TW' = '液態玻璃'; en = 'Liquid glass' }
+  openOnStart   = @{ 'zh-CN' = '启动打开设置'; 'zh-TW' = '啟動開啟設定'; en = 'Open on start' }
+  openOnStartHint = @{ 'zh-CN' = '关掉时只驻留托盘，点托盘再打开（省内存）'; 'zh-TW' = '關掉時只駐留托盤，點托盤再開啟（省記憶體）'; en = 'Off = tray only; open from the tray (saves RAM)' }
   uiBgTransparent = @{ 'zh-CN' = '透明（直接看到后面）'; 'zh-TW' = '透明（直接看到後面）'; en = 'Transparent' }
   uiBgBlack     = @{ 'zh-CN' = '纯黑'; 'zh-TW' = '純黑'; en = 'Black' }
   uiBgWhite     = @{ 'zh-CN' = '纯白'; 'zh-TW' = '純白'; en = 'White' }
@@ -264,6 +266,8 @@ function Default-Settings() {
     lang = (Detect-DefaultLang)
     uiBackground = 'mimo'
     glass = $true
+    # 启动时是否直接弹出设置窗；默认只驻留托盘（设置窗很重，打开才建、关掉就释放）
+    openOnStart = $false
     reportDir = ''
     bg = (New-BgMap 'auto')
   }
@@ -274,7 +278,11 @@ function Load-Settings() {
   $def = Default-Settings
   if (-not $s) { return $def }
   try {
-    if ($s.apiKey) { $def.apiKey = [string]$s.apiKey }
+    if ($s.apiKey) {
+      # 老版本可能把掩码存进了配置（sk-••••••f216），这种值一律丢掉，让用户重新填
+      $k0 = [string]$s.apiKey
+      if ($k0 -notmatch '•') { $def.apiKey = $k0 }
+    }
     if ($s.enabled) {
       foreach ($w in $script:Widgets) {
         $v = $s.enabled.($w.id)
@@ -288,6 +296,7 @@ function Load-Settings() {
     }
     if ($s.uiBackground) { $def.uiBackground = [string]$s.uiBackground }
     if ($null -ne $s.glass) { $def.glass = [bool]$s.glass }
+    if ($null -ne $s.openOnStart) { $def.openOnStart = [bool]$s.openOnStart }
     if ($null -ne $s.reportDir) { $def.reportDir = [string]$s.reportDir }
     # v3：改回清晰壁纸 + 模块玻璃；老配置一次性迁到 MIMO
     try { if ([int]$s.version -lt 5) { $def.uiBackground = 'mimo' } } catch {}
@@ -315,7 +324,7 @@ function Save-Settings() {
     if (@('none', 'auto', 'ui') -notcontains $v) { $v = 'auto' }
     $bg[$w.id] = $v
   }
-  $obj = [pscustomobject]@{ version = 7; apiKey = [string]$script:Settings.apiKey; enabled = $enabled; autoStartPet = [bool]$script:Settings.autoStartPet; lang = [string]$script:Lang; uiBackground = [string]$script:Settings.uiBackground; glass = [bool]$script:Settings.glass; reportDir = [string]$script:Settings.reportDir; bg = $bg }
+  $obj = [pscustomobject]@{ version = 8; apiKey = [string]$script:Settings.apiKey; enabled = $enabled; autoStartPet = [bool]$script:Settings.autoStartPet; lang = [string]$script:Lang; uiBackground = [string]$script:Settings.uiBackground; glass = [bool]$script:Settings.glass; openOnStart = [bool]$script:Settings.openOnStart; reportDir = [string]$script:Settings.reportDir; bg = $bg }
   Write-Json $script:SettingsFile $obj | Out-Null
 }
 
@@ -1347,6 +1356,39 @@ function Build-SettingsWindow {
   [void]$glassRow.Children.Add($glassHint)
   [void]$head.Children.Add($glassRow)
 
+  # 启动行为：常驻托盘 or 直接弹设置窗（设置窗很重，默认只在需要时打开）
+  $openRow = New-Object System.Windows.Controls.StackPanel
+  $openRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+  $openRow.Margin = New-Object System.Windows.Thickness(0, 0, 0, 10)
+  $openLabel = New-Text (T 'openOnStart') 13 '#2a2140' $true
+  $openLabel.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+  $openLabel.Width = 88
+  [void]$openRow.Children.Add($openLabel)
+  $openTg = New-Object System.Windows.Controls.Primitives.ToggleButton
+  try { $openTg.Template = [System.Windows.Markup.XamlReader]::Parse($glassXaml) } catch {}
+  $openTg.Width = 52; $openTg.Height = 26
+  $openTg.FontSize = 12
+  $openTg.BorderThickness = New-Object System.Windows.Thickness(1)
+  $openTg.BorderBrush = New-Brush '#ffffff' 0.9
+  $openTg.Cursor = [System.Windows.Input.Cursors]::Hand
+  $openTg.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+  Update-Switch $openTg ([bool]$script:Settings.openOnStart)
+  $openTg.add_Click({
+    param($sender, $e)
+    try {
+      $script:Settings.openOnStart = [bool]$sender.IsChecked
+      Update-Switch $sender $script:Settings.openOnStart
+      Save-Settings
+      $e.Handled = $true
+    } catch {}
+  })
+  [void]$openRow.Children.Add($openTg)
+  $openHint = New-Text (T 'openOnStartHint') 11 '#6b7280'
+  $openHint.Margin = New-Object System.Windows.Thickness(10, 0, 0, 0)
+  $openHint.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+  [void]$openRow.Children.Add($openHint)
+  [void]$head.Children.Add($openRow)
+
   # 报告目录：显示当前路径 + 选择 + 恢复默认
   $repRow = New-Object System.Windows.Controls.StackPanel
   $repRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
@@ -1445,7 +1487,13 @@ function Build-SettingsWindow {
   $btnSaveKey.add_Click({
     param($sender, $e)
     try {
-      $script:Settings.apiKey = [string]$script:KeyBox.Text
+      $typed = [string]$script:KeyBox.Text
+      # 输入框里显示的可能是掩码（用户没点进去改过）—— 千万别把掩码当 key 存进去
+      if ($typed -match '•') {
+        Log 'apiKey: 输入框是掩码，保持原 key 不变'
+      } else {
+        $script:Settings.apiKey = $typed.Trim()
+      }
       Save-Settings
       Start-BalanceFetch
       $e.Handled = $true
@@ -1741,9 +1789,36 @@ function Build-SettingsWindow {
     try {
       if ($script:Exiting) { $e.Cancel = $false; return }
       if ($script:Recreating) { $script:Recreating = $false; $e.Cancel = $false; return }
-      # 关窗=收进托盘，不退出程序
-      $e.Cancel = $true; $script:Win.Hide()
+      # 关窗 = 真的关掉并释放（旧做法是 Hide，等于把整棵可视化树和窗口内存一直留着）
+      $e.Cancel = $false
+      Log 'settings window closing (释放窗口)'
     } catch {}
+  })
+  # 关窗后把窗口相关的全局引用全部断开，让 GC 能真的回收；下次点托盘时重建
+  $win.Add_Closed({
+    param($sender, $e)
+    try {
+      $script:Win = $null
+      $script:HostGrid = $null
+      $script:BgImage = $null
+      $script:BgSolid = $null
+      $script:ScrimRect = $null
+      $script:GlassPanels = New-Object System.Collections.ArrayList
+      $script:CardToggles = @{}
+      $script:BalanceText = $null
+      $script:StatusText = $null
+      $script:KeyBox = $null
+      $script:UiBgBox = $null
+      $script:BlurBmp = $null
+      $script:BlurCache = @{}
+      $script:AcrylicOn = $false
+      try { $sender.Content = $null } catch {}
+      [GC]::Collect()
+      [GC]::WaitForPendingFinalizers()
+      [GC]::Collect()
+      $mb = [math]::Round([System.Diagnostics.Process]::GetCurrentProcess().WorkingSet64 / 1MB, 1)
+      Log ('settings window released, ws=' + [string]$mb + 'MB')
+    } catch { Log ('release err: ' + $_.Exception.Message) }
   })
   $script:KeyBox = $box
   $script:BalanceText = $bal
@@ -1841,7 +1916,8 @@ Log ('pet-config written: ' + $script:PetConfigFile)
 Start-BalanceFetch
 Start-Pet
 Log ('pet started: ' + (Test-PetAlive))
-if (-not (Test-Path -LiteralPath $script:SettingsFile)) { Save-Settings; Log 'settings.json created (defaults)' }
+$isFirstRun = -not (Test-Path -LiteralPath $script:SettingsFile)
+if ($isFirstRun) { Save-Settings; Log 'settings.json created (defaults)' }
 Save-Settings   # 把合并后的默认值（界面背景 / 每只的背景）持久化
 Init-Tray
 Log ('tray: ' + ($null -ne $script:Tray))
@@ -1885,5 +1961,20 @@ if ($SmokeSeconds -gt 0) {
   $script:SmokeTimer.Start()
 }
 
-$script:App.Add_Startup({ try { Show-Settings } catch {} })
+$script:App.Add_Startup({
+  try {
+    $open = $false
+    try { $open = [bool]$script:Settings.openOnStart } catch {}
+    if ($isFirstRun) { $open = $true }
+    if ($open) { Show-Settings } else { Log 'startup: 托盘常驻（设置窗按需打开）' }
+    # 验收钩子：AIHUB_DEBUG_OPEN=settings 时 2 秒后按需打开设置窗（测懒加载重建）
+    if ($env:AIHUB_DEBUG_OPEN -eq 'settings') {
+      $dbgWin = New-Object System.Windows.Threading.DispatcherTimer
+      $dbgWin.Interval = [TimeSpan]::FromSeconds(2)
+      $dbgWin.add_Tick({ param($s2, $e2) try { $s2.Stop(); Show-Settings } catch {} })
+      $dbgWin.Start()
+      $script:DebugWinTimer = $dbgWin
+    }
+  } catch {}
+})
 [void]$script:App.Run()

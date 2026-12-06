@@ -27,10 +27,18 @@
 ```bash
 cd ai-widget-standalone
 node build.mjs                 # hub 脚本 → 独立版 desktop-pet.ps1（补丁链，锚点缺失会直接报错）
-powershell -File check-ps1.ps1 # 解析检查（三个脚本必须全 OK）
+powershell -File ..\tools\check-ps1.ps1   # 解析检查（含 BOM 规则；缺 BOM 直接判失败）
 powershell -File pack.ps1      # 打成 dist/AI娘集中营（含 assets/esports、menu-deco、lhm、presentmon）
 powershell -File installer/build-exe.ps1   # 生成单文件安装程序 + 复制到桌面
 robocopy ..\dist\AI娘集中营 D:\AI娘集中营 /E   # 本机部署
+```
+
+**内存测量**（改任何与图片/窗口相关的东西前先跑一遍基线）：
+
+```bash
+powershell -File tools\measure-mem.ps1                 # 完整启动（托盘 + 桌宠）
+powershell -File tools\measure-mem.ps1 -Mode pet       # 只测桌宠进程
+powershell -File tools\measure-mem.ps1 -Settle 10 -Sample 30
 ```
 
 **发布新版本**：
@@ -116,3 +124,27 @@ Release 用 Python 直接打 API（机器上没有 `gh`），token 从 `~/.git-c
 - [ ] 菜单逐模块「实时模糊」未实现：Win32 没有 backdrop-filter，只能用「整窗模糊图按卡片裁剪」模拟（做过，未调通，已回退）
 - [ ] `menu-deco/` 四角装饰已抠好但未启用（调用处已注释），要恢复就把 `Add-MenuDeco` 的调用放开
 - [ ] 录制上限硬编码 1 小时
+- [ ] **内存还差最后一大截**：单进程约 150MB 是 PowerShell 5.1 + WPF 的硬成本（实测：空窗口就要 154MB，第二个窗口几乎不要钱）。现在是「设置端 + 桌宠」两个进程 = 两份框架成本。要进 250MB 只能把托盘/看护并进桌宠进程，让设置窗变成按需子进程（见 §10）。
+
+## 10. 内存与启动策略（v0.1.2 之后）
+
+`PowerShell 5.1 + WPF` 的实测成本（同机同口径，`tools/measure-mem.ps1`）：
+
+| 状态 | 工作集 |
+|---|---|
+| 空 powershell 进程 | ~60 MB |
+| + 加载 WPF 程序集 | ~65 MB |
+| + 一个小 WPF 窗口 | **~155 MB**（窗口本身吃 90MB，且同一进程里**第二个窗口几乎免费**）|
+| 解析 4500 行脚本 | ~+16 MB |
+
+所以「进程数」才是内存的第一变量，图片解码是第二变量（一张 1024×1536 RGBA = 6MB，九张立绘 = 54MB）。
+
+**启动策略**（v0.1.2 起）：
+
+- 设置端**默认只驻留托盘**，不再每次启动弹设置窗；需要时点托盘打开。
+- 设置窗关闭 = **真关闭并断开所有全局引用 + GC**（旧做法是 `Hide()`，可视化树一直挂着）。注意：Windows 不一定会把工作集还给系统，所以这一条主要是「不再累积」而不是「立省」。
+- 设置里的 `openOnStart`（启动打开设置）可切回老行为；老配置默认 `false`。
+- 实测：完整启动从 **508 MB → 385 MB**（−24%），设置窗打开时约 510 MB（与旧版持平）。
+- 验收钩子：`AIHUB_DEBUG_OPEN=settings` → 托盘模式启动 2 秒后按需打开设置窗（测懒加载重建）。
+
+**顺手修的真 bug**：API Key 输入框显示的是掩码（`sk-••••f216`），点「保存并测试」会把**掩码本身**写进 `settings.json`，之后余额永远 401。现在：保存时遇到 `•` 就忽略；读配置时丢弃含 `•` 的旧值（用户需重填一次）。
