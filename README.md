@@ -17,7 +17,7 @@ DeepSeek Harness（DSH）Web 界面右下角的一只常驻桌宠：**Gemini娘*
 
 [![演示视频](docs/standalone/demo-poster.jpg)](https://github.com/LuRenqa/LuRenqa/releases/download/v0.1.2-beta/AI-Niang-Demo-v0.1.2-beta.mp4)
 
-> 点击封面播放（2560×1440 · 90 秒）：阴阳同盟片头 → 桌宠 → 电竞菜单 → 设置 → 性能监控 → 我的世界实机 60 帧 → 性能报告 → 片尾。
+> 点击封面播放（2560×1440 · 90 秒，全程 16:9）：桌宠 → 电竞菜单 → 设置 → 性能监控 → 我的世界实机 60 帧 → 性能报告 → 片尾（阴阳同盟）。素材均来自实机录屏。
 
 ### 下载
 
