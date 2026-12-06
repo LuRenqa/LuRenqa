@@ -1034,81 +1034,6 @@ function Perf-Mini-Mode { Perf-Set-Mode 'mini' }
 function Perf-Max-Mode { Perf-Set-Mode 'max' }
 
 # ── 5. 打开窗口（先出窗口，数据后到）────────────────────────────────────────
-# ── 一键优化：收工作集 / 清缓存 / （管理员时）清系统待命缓存 ──────────────
-if (-not ('PerfTrim' -as [type])) {
-  Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public class PerfTrim {
-  [DllImport("psapi.dll", SetLastError = true)] static extern bool EmptyWorkingSet(IntPtr hProcess);
-  [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(int access, bool inherit, int pid);
-  [DllImport("kernel32.dll", SetLastError = true)] static extern bool CloseHandle(IntPtr h);
-  [DllImport("ntdll.dll")] static extern int NtSetSystemInformation(int cls, ref int info, int len);
-  public static bool Trim(int pid) {
-    IntPtr h = OpenProcess(0x0100 | 0x1000, false, pid);
-    if (h == IntPtr.Zero) { return false; }
-    try { return EmptyWorkingSet(h); } finally { CloseHandle(h); }
-  }
-  public static bool ClearStandby() {
-    try { int cmd = 4; return NtSetSystemInformation(80, ref cmd, 4) == 0; } catch { return false; }
-  }
-}
-'@
-}
-
-function Perf-FreeMB() {
-  try {
-    $ms = [PerfNative]::MemStatus()
-    if ($ms) { return [math]::Round([double]$ms[1] * (1.0 - ([double]$ms[0] / 100.0)), 0) }
-  } catch {}
-  return -1
-}
-
-function Perf-Optimize($u) {
-  try {
-    $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    $wsBefore = [math]::Round((Get-Process -Id $PID).WorkingSet64 / 1MB, 1)
-    $freeBefore = Perf-FreeMB
-    # 1) 先回收托管内存（GC），再把工作集还给系统
-    try { [GC]::Collect(); [GC]::WaitForPendingFinalizers(); [GC]::Collect() } catch {}
-    $dead = 0; $hit = 0
-    try {
-      $me = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -and ($_.CommandLine -match 'desktop-pet.ps1' -or $_.CommandLine -match 'AIGirlsHub.ps1') }
-      foreach ($pr in @($me)) {
-        try { if ([PerfTrim]::Trim([int]$pr.ProcessId)) { $hit++ } else { $dead++ } } catch { $dead++ }
-      }
-    } catch {}
-    # 2) 系统待命缓存（需要管理员；普通权限就跳过，不弹 UAC）
-    $isAdmin = $false
-    try { $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) } catch {}
-    $standbyOk = $false
-    if ($isAdmin) { try { $standbyOk = [PerfTrim]::ClearStandby() } catch {} }
-    Start-Sleep -Milliseconds 450
-    $wsAfter = [math]::Round((Get-Process -Id $PID).WorkingSet64 / 1MB, 1)
-    $freeAfter = Perf-FreeMB
-    $freed = [math]::Round($wsBefore - $wsAfter, 1)
-    if ($freed -lt 0) { $freed = 0 }
-    $msg = "优化完成：本工具内存 " + [string]$wsBefore + " → " + [string]$wsAfter + " MB（释放 " + [string]$freed + " MB）"
-    if ($freeBefore -gt 0 -and $freeAfter -gt 0) {
-      $msg = $msg + "；系统可用 " + [string][math]::Round($freeBefore / 1024.0, 1) + " → " + [string][math]::Round($freeAfter / 1024.0, 1) + " GB"
-    }
-    if ($standbyOk) { $msg = $msg + "；已清理系统待命缓存" }
-    elseif (-not $isAdmin) { $msg = $msg + "（管理员模式可额外清理系统缓存）" }
-    try { Show-PetAlert $u.st $msg 12 } catch {}
-    try {
-      if ($u -and $u.btnOpt) {
-        $u.btnOpt.Content = "✓ 释放 " + [string][int]$freed + " MB"
-        $tBtn = New-Object System.Windows.Threading.DispatcherTimer
-        $tBtn.Interval = [TimeSpan]::FromSeconds(6)
-        $tBtn.Tag = $u.btnOpt
-        $tBtn.add_Tick({ param($s2, $e2) try { $s2.Stop(); $s2.Tag.Content = "⚡ 优化" } catch {} })
-        $tBtn.Start()
-      }
-    } catch {}
-    Perf-Log ("optimize: " + $msg + "  trimmed=" + [string]$hit + " skipped=" + [string]$dead + " admin=" + [string]$isAdmin + " " + [string]$sw.ElapsedMilliseconds + "ms")
-  } catch { Perf-Log ("optimize: 失败 " + $_.Exception.Message) }
-}
-
 function Open-Performance($st) {
   try {
     if ($script:PerfUI -and $script:PerfUI.win) {
@@ -1186,14 +1111,6 @@ function Open-Performance($st) {
     $btnMax.add_MouseLeftButtonUp({ param($sender, $e) try { $e.Handled = $true; Perf-Toggle-Max } catch { Perf-Log ('btn max: ' + $_.Exception.Message) } })
     [void]$btnStack.Children.Add($btnMax)
 
-    $btnOpt = New-RoundButton '⚡ 优化' '#1b2456' '#e6f7ff' 26 9
-    $btnOpt.Width = 64; $btnOpt.Height = 28
-    $btnOpt.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0)
-    $btnOpt.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
-    $btnOpt.ToolTip = "把本工具闲置的内存还给系统；下次切换/打开会略慢一点（管理员模式还会顺手清理系统待命缓存）"
-    $btnOpt.add_MouseLeftButtonDown({ param($sender, $e) try { $e.Handled = $true } catch {} })
-    $btnOpt.add_MouseLeftButtonUp({ param($sender, $e) try { $e.Handled = $true; Perf-Optimize $script:PerfUI } catch { Perf-Log ('btn opt: ' + $_.Exception.Message) } })
-    [void]$btnStack.Children.Add($btnOpt)
     $btnRecord = New-RoundButton (T 'startRecord') '#1b2456' '#e6f7ff' 26 9
     $btnRecord.Width = 72; $btnRecord.Height = 28
     $btnRecord.Margin = New-Object System.Windows.Thickness(0, 0, 6, 0)
@@ -1399,7 +1316,6 @@ function Open-Performance($st) {
       diskList = @($drvList)
       targetList = @(@{ pid = 0; name = '' })
       btnMin = $minBtn
-      btnOpt = $btnOpt
       btnClose = $closeBtn
       rec = $null
       btnStack = $btnStack
@@ -1518,16 +1434,6 @@ function Open-Performance($st) {
     $boot.add_Tick({ param($sender, $e) try { $sender.Stop(); Perf-Bootstrap $sender.Tag } catch { Perf-Log ('bootstrap: ' + $_.Exception.Message) } })
     $boot.Start()
     $ui.boot = $boot
-    # 验收用：AIHUB_OPT_TEST=1 时窗口出来后自动点一次「优化」
-    try {
-      if ($env:AIHUB_OPT_TEST -eq '1') {
-        $optT = New-Object System.Windows.Threading.DispatcherTimer
-        $optT.Interval = [TimeSpan]::FromSeconds(5)
-        $optT.Tag = $ui
-        $optT.add_Tick({ param($s2, $e2) try { $s2.Stop(); Perf-Optimize $s2.Tag } catch { Perf-Log ('opt test: ' + $_.Exception.Message) } })
-        $optT.Start()
-      }
-    } catch {}
     $timer.Start()
 
     # 验收用：AIHUB_PERF_MODES=mini,max,normal 时每 2.5 秒按顺序切模式
