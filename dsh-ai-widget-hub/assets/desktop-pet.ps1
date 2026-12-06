@@ -74,6 +74,8 @@ function Load-Prefs() {
         if ($null -ne $v.mutterOn) { $mutterOn = ($v.mutterOn -ne $false) }
         if ($null -ne $v.mutterDefault) { $mutterDefault = ($v.mutterDefault -ne $false) }
         if ($null -ne $v.mutterOwn) { $mutterOwn = ($v.mutterOwn -ne $false) }
+        $alertOn = $true
+        if ($null -ne $v.alertOn) { $alertOn = ($v.alertOn -ne $false) }
         if ($null -ne $v.mutterWait) { $mutterWait = [double]$v.mutterWait }
         if ($mutterWait -lt 10) { $mutterWait = 60 }
         if ($mutterWait -gt 600) { $mutterWait = 600 }
@@ -83,7 +85,7 @@ function Load-Prefs() {
         $mutterOffOwn = @()
         try { if ($v.mutterOffDefault) { $mutterOffDefault = @($v.mutterOffDefault) } } catch {}
         try { if ($v.mutterOffOwn) { $mutterOffOwn = @($v.mutterOffOwn) } } catch {}
-        $script:Prefs[$p.Name] = @{ size = $size; textScale = $ts; form2 = $form2; soundOn = $soundOn; volume = $vol; turns = $turns; mutterOn = $mutterOn; mutterDefault = $mutterDefault; mutterOwn = $mutterOwn; mutterWait = $mutterWait; mutterFont = $mutterFont; esports = $esports; particles = $particles; mutterOffDefault = $mutterOffDefault; mutterOffOwn = $mutterOffOwn }
+        $script:Prefs[$p.Name] = @{ size = $size; textScale = $ts; form2 = $form2; soundOn = $soundOn; volume = $vol; turns = $turns; mutterOn = $mutterOn; mutterDefault = $mutterDefault; mutterOwn = $mutterOwn; mutterWait = $mutterWait; mutterFont = $mutterFont; esports = $esports; particles = $particles; mutterOffDefault = $mutterOffDefault; mutterOffOwn = $mutterOffOwn; alertOn = $alertOn }
       }
     } catch {}
   }
@@ -91,7 +93,7 @@ function Load-Prefs() {
 
 function Get-Prefs([string]$id) {
   if (-not $script:Prefs.ContainsKey($id)) {
-    $script:Prefs[$id] = @{ size = 340; textScale = 1.0; form2 = $false; soundOn = $true; volume = 0.8; turns = @(); mutterOn = $true; mutterDefault = $true; mutterOwn = $true; mutterWait = 60; mutterFont = ''; esports = $false; particles = $true; mutterOffDefault = @(); mutterOffOwn = @() }
+    $script:Prefs[$id] = @{ size = 340; textScale = 1.0; form2 = $false; soundOn = $true; volume = 0.8; turns = @(); mutterOn = $true; mutterDefault = $true; mutterOwn = $true; mutterWait = 60; mutterFont = ''; esports = $false; particles = $true; mutterOffDefault = @(); mutterOffOwn = @(); alertOn = $true }
   }
   return $script:Prefs[$id]
 }
@@ -2062,6 +2064,12 @@ function Reset-MutterTimer($st) {
   } catch {}
 }
 
+# 性能提醒的台词模板（{t}=温度、{v}=百分比；真正发出去时替换成实时值）
+$script:AlertTemplates = @(
+  '主人，CPU 有点烫啦（{t}°C），要不要先歇一会儿？',
+  '主人，显卡有点热啦（{t}°C），注意散热哦！',
+  '内存快用满啦（{v}%），要不要关掉点东西？'
+)
 function Open-MutterMenu($st) {
   try {
     Load-MutterLines
@@ -2275,9 +2283,46 @@ function Open-MutterMenu($st) {
       return $b
     }
 
+    [void]$list.Children.Add((& $mkHeader '性能提醒'))
+    $alertBox = New-Object System.Windows.Controls.Border
+    $alertBox.CornerRadius = New-Object System.Windows.CornerRadius(8)
+    $alertBox.Background = New-Brush '#eef7ee' 1
+    $alertBox.Padding = New-Object System.Windows.Thickness(8, 5, 8, 5)
+    $alertBox.Margin = New-Object System.Windows.Thickness(0, 3, 0, 0)
+    $alertBox.Cursor = [System.Windows.Input.Cursors]::Hand
+    $alertTb = New-Object System.Windows.Controls.TextBlock
+    $alertTb.FontSize = 11
+    $alertTb.Foreground = New-Brush '#2a2140' 1
+    if ($st.Prefs.alertOn -eq $false) { $alertTb.Text = '⬜ 温度提醒：关闭' } else { $alertTb.Text = '✅ 温度提醒：开启' }
+    $alertBox.Child = $alertTb
+    $alertBox.Tag = @{ st = $st; tb = $alertTb }
+    $alertBox.add_MouseLeftButtonUp({
+      param($sender, $e)
+      try {
+        $tagA = $sender.Tag
+        $tagA.st.Prefs.alertOn = (-not $tagA.st.Prefs.alertOn)
+        if ($tagA.st.Prefs.alertOn) { $tagA.tb.Text = '✅ 温度提醒：开启' } else { $tagA.tb.Text = '⬜ 温度提醒：关闭' }
+        Save-Prefs
+        $e.Handled = $true
+      } catch {}
+    })
+    [void]$list.Children.Add($alertBox)
+    foreach ($tpl in @($script:AlertTemplates)) {
+      $pv = New-Object System.Windows.Controls.TextBlock
+      $disp = ([string]$tpl).Replace('{t}', '…').Replace('{v}', '…')
+      $pv.Text = '· ' + $disp
+      $pv.FontSize = 10.5
+      $pv.Foreground = New-Brush '#8a84a0' 1
+      $pv.TextWrapping = [System.Windows.TextWrapping]::Wrap
+      $pv.Margin = New-Object System.Windows.Thickness(6, 2, 0, 0)
+      [void]$list.Children.Add($pv)
+    }
+
     [void]$list.Children.Add((& $mkHeader '默认台词'))
     $offDef = @($st.Prefs.mutterOffDefault)
     foreach ($ln in @($script:MutterDefault)) { [void]$list.Children.Add((& $mkRow ([string]$ln) 'default' $offDef)) }
+
+
 
     $ownLines = @($script:MutterByPet[([string]$st.Cfg.id)])
     [void]$list.Children.Add((& $mkHeader ([string]$st.Cfg.name + ' 专属台词')))

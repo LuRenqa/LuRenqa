@@ -1465,38 +1465,45 @@ function Perf-Tick($u) {
     # 3.5) 告警：温度/内存超阈值 → 桌宠冒一句（同类告警有冷却，测试用 AIHUB_ALERT_TEST=1）
     try {
       $cpuTh = 85; $gpuTh = 85; $memTh = 90; $coolS = 300
+      $alertOn = $true
+      try { if ($u.st -and $u.st.Prefs -and $null -ne $u.st.Prefs.alertOn) { $alertOn = [bool]$u.st.Prefs.alertOn } } catch {}
+      try { if ($u.st -and $u.st.Cfg -and $u.st.Cfg.alert) { $cpuTh = [double]$u.st.Cfg.alert.cpu; $gpuTh = [double]$u.st.Cfg.alert.gpu } } catch {}
       try { if ($env:AIHUB_ALERT_CPU) { $cpuTh = [double]$env:AIHUB_ALERT_CPU } } catch {}
       try { if ($env:AIHUB_ALERT_GPU) { $gpuTh = [double]$env:AIHUB_ALERT_GPU } } catch {}
       try { if ($env:AIHUB_ALERT_MEM) { $memTh = [double]$env:AIHUB_ALERT_MEM } } catch {}
       try { if ($env:AIHUB_ALERT_COOLDOWN) { $coolS = [int]$env:AIHUB_ALERT_COOLDOWN } } catch {}
+      if ($u.ticks -eq 3) { Perf-Log ("alert: 阈值 cpu=" + [string]$cpuTh + " gpu=" + [string]$gpuTh + " on=" + [string]$alertOn) }
       $nowA = [DateTime]::Now
       $alertMsg = ""
-      if ($env:AIHUB_ALERT_TEST -eq "1") {
+      $alertGapOk = $true
+      try { if ($script:AlertAt["last"] -and ($nowA - $script:AlertAt["last"]).TotalSeconds -lt 60) { $alertGapOk = $false } } catch {}
+      if ($alertOn -and $alertGapOk -and ($env:AIHUB_ALERT_TEST -eq "1")) {
         $tv = -1; try { $tv = [double]($gpuTemps[0]) } catch {}
         $tvTxt = if ($tv -gt 0) { "（" + [string][math]::Round($tv) + "°C）" } else { "" }
         if (-not $script:AlertAt["test"] -or ($nowA - $script:AlertAt["test"]).TotalSeconds -ge 30) {
           $script:AlertAt["test"] = $nowA
           $alertMsg = "主人，显卡有点热啦" + $tvTxt + "，注意散热哦！"
         }
-      } elseif ($cpuTemp -ge $cpuTh) {
+      } elseif ($alertOn -and $alertGapOk -and $cpuTemp -ge $cpuTh) {
         if (-not $script:AlertAt["cpu"] -or ($nowA - $script:AlertAt["cpu"]).TotalSeconds -ge $coolS) {
           $script:AlertAt["cpu"] = $nowA
-          $alertMsg = "主人，CPU 有点烫啦（" + [string][int]$cpuTemp + "°C），要不要先歇一会儿？"
+          $alertMsg = ([string]$script:AlertTemplates[0]).Replace("{t}", [string][int]$cpuTemp)
         }
       }
-      if (-not $alertMsg -and $gpuTemps.Count -gt 0) {
+      if ($alertOn -and $alertGapOk -and -not $alertMsg -and $gpuTemps.Count -gt 0) {
         $gHot = ($gpuTemps | Measure-Object -Maximum).Maximum
         if ([double]$gHot -ge $gpuTh -and (-not $script:AlertAt["gpu"] -or ($nowA - $script:AlertAt["gpu"]).TotalSeconds -ge $coolS)) {
           $script:AlertAt["gpu"] = $nowA
           $gHotTxt = if ($gHot -gt 0) { "（" + [string][int]$gHot + "°C）" } else { "" }
-          $alertMsg = "主人，显卡有点热啦" + $gHotTxt + "，注意散热哦！"
+          $alertMsg = ([string]$script:AlertTemplates[1]).Replace("{t}", [string][int]$gHot)
         }
       }
-      if (-not $alertMsg -and $memPct -ge $memTh -and (-not $script:AlertAt["mem"] -or ($nowA - $script:AlertAt["mem"]).TotalSeconds -ge $coolS)) {
+      if ($alertOn -and $alertGapOk -and -not $alertMsg -and $memPct -ge $memTh -and (-not $script:AlertAt["mem"] -or ($nowA - $script:AlertAt["mem"]).TotalSeconds -ge $coolS)) {
         $script:AlertAt["mem"] = $nowA
-        $alertMsg = "内存快用满啦（" + [string][int]$memPct + "%），要不要关掉点东西？"
+        $alertMsg = ([string]$script:AlertTemplates[2]).Replace("{v}", [string][int]$memPct)
       }
       if ($alertMsg) {
+        try { $script:AlertAt["last"] = $nowA } catch {}
         try { Show-PetAlert $u.st $alertMsg 10 } catch {}
         Perf-Log ("alert: " + $alertMsg)
       }

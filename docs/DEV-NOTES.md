@@ -190,10 +190,14 @@ tick 卡住时整个窗口无响应，所以“切换/关闭”感觉卡——�
 
 **温度 / 内存告警**
 
-- 性能监控每秒判定：CPU ≥ 85°C、GPU ≥ 85°C、内存 ≥ 90%（可用 `AIHUB_ALERT_CPU/GPU/MEM/COOLDOWN` 覆盖）。
+- 阈值来源：**设置窗口 → 「温度提示」**（CPU/GPU 各一个下拉，65~95°C，存 settings.json 的 `alertCpu/alertGpu`），
+  由设置端写进 pet-config 的每只 `alert = @{ cpu; gpu }`；性能监控从 `.st.Cfg.alert` 读。
+- 开关来源：**碎碎念设置 → 「性能提醒」** 里的「✅ 温度提醒」，存 pet prefs 的 `alertOn`（默认开）。
+- 台词模板在 `:AlertTemplates`（`{t}`=温度、`{v}`=百分比），碎碎念设置里原样预览，发送时替换成实时值。
+- 节流：同类告警 5 分钟冷却 + **全局 60 秒间隔**（避免 CPU/GPU 同一秒连冒两条）；环境变量 `AIHUB_ALERT_CPU/GPU/MEM/COOLDOWN` 可临时覆盖。
 - 触发时调用桌宠的 `Show-PetAlert`，信息框只显示「名字 + 一句话」，10 秒后收起；同类告警默认 5 分钟冷却。
 - 前提：**性能监控窗开着**才判定（不常驻采样，避免又一份后台开销）。
-- 验收：`AIHUB_ALERT_TEST=1` 强制触发一条（30 秒冷却），配合 `AIHUB_PERF_AUTO=1` 截图。
+- 验收：`AIHUB_ALERT_TEST=1` 强制触发一条（30 秒冷却），配合 `AIHUB_PERF_AUTO=1` 截图；`AIHUB_DEBUG_OPEN=mutter` 直接打开碎碎念设置。
 - 已知限制：性能窗**最大化**时会盖住桌宠，气泡看不见（桌宠是 Topmost，但被铺满屏幕的监控窗挡住）。要看得见就切回小窗/标准模式。
 
 **风扇 / 热点 / CSV**

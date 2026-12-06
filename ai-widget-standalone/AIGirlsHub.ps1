@@ -144,6 +144,8 @@ $script:Str = @{
   glassMode     = @{ 'zh-CN' = '液态玻璃'; 'zh-TW' = '液態玻璃'; en = 'Liquid glass' }
   openOnStart   = @{ 'zh-CN' = '启动打开设置'; 'zh-TW' = '啟動開啟設定'; en = 'Open on start' }
   openOnStartHint = @{ 'zh-CN' = '关掉时只驻留托盘，点托盘再打开（省内存）'; 'zh-TW' = '關掉時只駐留托盤，點托盤再開啟（省記憶體）'; en = 'Off = tray only; open from the tray (saves RAM)' }
+  alertTemp     = @{ 'zh-CN' = '温度提示'; 'zh-TW' = '溫度提示'; en = 'Temp alert' }
+  alertTempHint = @{ 'zh-CN' = '超过这个温度让桌宠提醒（只在性能监控开着时生效）'; 'zh-TW' = '超過這個溫度讓桌寵提醒（只在效能監控開著時生效）'; en = 'Pet warns above this temp (only while the monitor window is open)' }
   uiBgTransparent = @{ 'zh-CN' = '透明（直接看到后面）'; 'zh-TW' = '透明（直接看到後面）'; en = 'Transparent' }
   uiBgBlack     = @{ 'zh-CN' = '纯黑'; 'zh-TW' = '純黑'; en = 'Black' }
   uiBgWhite     = @{ 'zh-CN' = '纯白'; 'zh-TW' = '純白'; en = 'White' }
@@ -292,6 +294,9 @@ function Default-Settings() {
     glass = $true
     # 启动时是否直接弹出设置窗；默认只驻留托盘（设置窗很重，打开才建、关掉就释放）
     openOnStart = $false
+    # 温度提示阈值（性能监控里超过就让桌宠提醒）
+    alertCpu = 85
+    alertGpu = 85
     reportDir = ''
     bg = (New-BgMap 'auto')
   }
@@ -329,6 +334,8 @@ function Load-Settings() {
     if ($s.uiBackground) { $def.uiBackground = [string]$s.uiBackground }
     if ($null -ne $s.glass) { $def.glass = [bool]$s.glass }
     if ($null -ne $s.openOnStart) { $def.openOnStart = [bool]$s.openOnStart }
+    if ($null -ne $s.alertCpu) { $def.alertCpu = [int]$s.alertCpu }
+    if ($null -ne $s.alertGpu) { $def.alertGpu = [int]$s.alertGpu }
     if ($null -ne $s.reportDir) { $def.reportDir = [string]$s.reportDir }
     # v3：改回清晰壁纸 + 模块玻璃；老配置一次性迁到 MIMO
     try { if ([int]$s.version -lt 5) { $def.uiBackground = 'mimo' } } catch {}
@@ -358,7 +365,7 @@ function Save-Settings() {
     if (@('none', 'auto', 'ui') -notcontains $v) { $v = 'auto' }
     $bg[$w.id] = $v
   }
-  $obj = [pscustomobject]@{ version = 9; apiKeyEnc = (Protect-Key ([string]$script:Settings.apiKey)); enabled = $enabled; autoStartPet = [bool]$script:Settings.autoStartPet; lang = [string]$script:Lang; uiBackground = [string]$script:Settings.uiBackground; glass = [bool]$script:Settings.glass; openOnStart = [bool]$script:Settings.openOnStart; lastRunVersion = [string]$script:BuildTag; reportDir = [string]$script:Settings.reportDir; bg = $bg }
+  $obj = [pscustomobject]@{ version = 9; apiKeyEnc = (Protect-Key ([string]$script:Settings.apiKey)); enabled = $enabled; autoStartPet = [bool]$script:Settings.autoStartPet; lang = [string]$script:Lang; uiBackground = [string]$script:Settings.uiBackground; glass = [bool]$script:Settings.glass; openOnStart = [bool]$script:Settings.openOnStart; alertCpu = [int]$script:Settings.alertCpu; alertGpu = [int]$script:Settings.alertGpu; lastRunVersion = [string]$script:BuildTag; reportDir = [string]$script:Settings.reportDir; bg = $bg }
   Write-Json $script:SettingsFile $obj | Out-Null
 }
 
@@ -613,6 +620,7 @@ function Write-PetConfig {
         sound1 = $sound
         bg = ''
         reportDir = [string]$script:Settings.reportDir
+        alert = @{ cpu = [int]$script:Settings.alertCpu; gpu = [int]$script:Settings.alertGpu }
         data = $data
       }
       [void]$pets.Add($pet)
@@ -1422,6 +1430,53 @@ function Build-SettingsWindow {
   $openHint.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
   [void]$openRow.Children.Add($openHint)
   [void]$head.Children.Add($openRow)
+
+  # 温度提示：性能监控里 CPU/GPU 超过这个温度就让桌宠冒一句（开关在「碎碎念设置」里）
+  $alertRow = New-Object System.Windows.Controls.StackPanel
+  $alertRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+  $alertRow.Margin = New-Object System.Windows.Thickness(0, 0, 0, 10)
+  $alertLabel = New-Text (T 'alertTemp') 13 '#2a2140' $true
+  $alertLabel.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+  $alertLabel.Width = 88
+  [void]$alertRow.Children.Add($alertLabel)
+  $alertValues = @(65, 70, 75, 80, 85, 90, 95)
+  $script:AlertBusy = $true
+  $cpuBox = New-Object System.Windows.Controls.ComboBox
+  $cpuBox.Width = 112; $cpuBox.Height = 26; $cpuBox.FontSize = 12
+  foreach ($tv in $alertValues) { [void]$cpuBox.Items.Add('CPU ≥ ' + [string]$tv + '°C') }
+  $cpuSel = 4
+  for ($ai = 0; $ai -lt $alertValues.Count; $ai++) { if ([int]$alertValues[$ai] -eq [int]$script:Settings.alertCpu) { $cpuSel = $ai; break } }
+  $cpuBox.SelectedIndex = $cpuSel
+  [void]$alertRow.Children.Add($cpuBox)
+  $gpuBox = New-Object System.Windows.Controls.ComboBox
+  $gpuBox.Width = 112; $gpuBox.Height = 26; $gpuBox.FontSize = 12
+  $gpuBox.Margin = New-Object System.Windows.Thickness(8, 0, 0, 0)
+  foreach ($tv in $alertValues) { [void]$gpuBox.Items.Add('GPU ≥ ' + [string]$tv + '°C') }
+  $gpuSel = 4
+  for ($ai = 0; $ai -lt $alertValues.Count; $ai++) { if ([int]$alertValues[$ai] -eq [int]$script:Settings.alertGpu) { $gpuSel = $ai; break } }
+  $gpuBox.SelectedIndex = $gpuSel
+  [void]$alertRow.Children.Add($gpuBox)
+  $script:AlertCpuBox = $cpuBox
+  $script:AlertGpuBox = $gpuBox
+  $applyAlert = {
+    try {
+      if ($script:AlertBusy) { return }
+      $ci = [int]$script:AlertCpuBox.SelectedIndex
+      $gi = [int]$script:AlertGpuBox.SelectedIndex
+      if ($ci -ge 0 -and $ci -lt $alertValues.Count) { $script:Settings.alertCpu = [int]$alertValues[$ci] }
+      if ($gi -ge 0 -and $gi -lt $alertValues.Count) { $script:Settings.alertGpu = [int]$alertValues[$gi] }
+      Save-Settings
+      Write-PetConfig | Out-Null
+    } catch {}
+  }.GetNewClosure()
+  $cpuBox.add_SelectionChanged({ param($s, $e) try { & $applyAlert } catch {} })
+  $gpuBox.add_SelectionChanged({ param($s, $e) try { & $applyAlert } catch {} })
+  $alertHint = New-Text (T 'alertTempHint') 11 '#6b7280'
+  $alertHint.Margin = New-Object System.Windows.Thickness(10, 0, 0, 0)
+  $alertHint.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+  [void]$alertRow.Children.Add($alertHint)
+  $script:AlertBusy = $false
+  [void]$head.Children.Add($alertRow)
 
   # 报告目录：显示当前路径 + 选择 + 恢复默认
   $repRow = New-Object System.Windows.Controls.StackPanel
