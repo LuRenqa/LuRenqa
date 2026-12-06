@@ -1568,7 +1568,7 @@ function Perf-Tick($u) {
       Perf-Draw $m.temp 100 0
       $glT = if ($gl -gt 0) { [string][math]::Round($gl) + '%' } else { '—' }
       $gtT = if ($gt -gt 0) { [string][math]::Round($gt) + '°C' } else { '—' }
-      $pw = if ($i -lt $gpuPowers.Count) { [string][math]::Round([double]$gpuPowers[$i]) + 'W' } else { '' }
+      $pw = if ($i -lt $gpuPowers.Count -and [double]$gpuPowers[$i] -gt 0) { [string][math]::Round([double]$gpuPowers[$i]) + 'W' } else { '' }
       if ($u.gpuCards[$i].detail) { $u.gpuCards[$i].detail.Text = '占用 ' + $glT + '   温度 ' + $gtT + $(if ($pw) { '   功耗 ' + $pw } else { '' }) + $(if ($i -lt $gpuFanRpms.Count -and $gpuFanRpms[$i] -gt 0) { '   风扇 ' + [string][math]::Round($gpuFanRpms[$i]) + ' RPM' } else { '' }) + $(if ($i -lt $gpuHots.Count -and $gpuHots[$i] -gt 0) { '   热点 ' + [string][math]::Round($gpuHots[$i]) + '°C' } else { '' }) }
     }
 
@@ -1618,9 +1618,10 @@ function Perf-Tick($u) {
 
     # 10) 功耗
     $powTotal = 0.0
-    if ($gpuPowers.Count -gt 0) {
+    $validPow = @($gpuPowers | Where-Object { $null -ne $_ -and [double]$_ -gt 0 })
+    if ($validPow.Count -gt 0 -or $cpuPowW -gt 0) {
       $tot = 0.0
-      foreach ($p in $gpuPowers) { $tot += [double]$p }
+      foreach ($p in $validPow) { $tot += [double]$p }
       $powTotal = $tot
       if ($tot -gt $u.powPeak) { $u.powPeak = $tot }
       $cpuPart = 0.0
@@ -1631,6 +1632,9 @@ function Perf-Tick($u) {
       }
       Perf-Push $u.powPlot $tot 40
       Perf-Draw $u.powPlot ([math]::Max(100, $u.powPeak + 40)) 0
+    } elseif ($u.powText) {
+      # 传感器/驱动不给功耗（笔记本常见）→ 明确说不可用，而不是显示 -1W
+      $u.powText.Text = '功耗 — （这台机器/驱动没有提供功耗读数）'
     }
 
     # 磁盘读写（MB/s）

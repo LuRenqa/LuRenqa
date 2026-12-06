@@ -134,6 +134,8 @@ function Detect-DefaultLang {
 }
 
 $script:Lang = Detect-DefaultLang
+# Win11 上 DWM 亚克力不可用时，退到分层亚克力（建窗时定，改这个值要重建窗口）
+$script:ForceLayered = $false
 $script:Str = @{
   appTitle      = @{ 'zh-CN' = 'AI娘集中营 · 独立版'; 'zh-TW' = 'AI娘集中營 · 獨立版'; en = 'AI Girls Hub · Standalone' }
   winTitle      = @{ 'zh-CN' = 'AI娘集中营 · 设置（独立版）'; 'zh-TW' = 'AI娘集中營 · 設定（獨立版）'; en = 'AI Girls Hub · Settings (Standalone)' }
@@ -820,6 +822,12 @@ public class AiGirlsDwm
         try { int v = kind; return DwmSetWindowAttribute(hwnd, 38, ref v, 4); } catch { return -1; }
     }
 
+    // Win11 21H2/22H2 旧版 Mica 属性（1029），SYSTEMBACKDROP_TYPE 不支持时兜底
+    public static int SetMicaLegacy(IntPtr hwnd)
+    {
+        try { int v = 1; return DwmSetWindowAttribute(hwnd, 1029, ref v, 4); } catch { return -1; }
+    }
+
     // DWMWA_WINDOW_CORNER_PREFERENCE(33): 2 = round
     public static int SetRounded(IntPtr hwnd)
     {
@@ -1250,7 +1258,7 @@ function Build-SettingsWindow {
   try { $winBuild = [int](Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name CurrentBuildNumber -ErrorAction Stop).CurrentBuildNumber } catch {}
   if ($winBuild -le 0) { try { $winBuild = [int][System.Environment]::OSVersion.Version.Build } catch {} }
   try { Log ('os: build=' + [string]$winBuild) } catch {}
-  $wantVib = ($ui0 -eq 'none') -and ($winBuild -ge 22000)
+  $wantVib = ($ui0 -eq 'none') -and ($winBuild -ge 22000) -and (-not $script:ForceLayered)
   $layered = ($ui0 -eq 'none') -and (-not $wantVib)
   $script:WinVibrancy = $wantVib
   $script:WinLayered = $layered
@@ -1628,6 +1636,14 @@ function Build-SettingsWindow {
       Stop-Pet
       Start-Sleep -Milliseconds 300
       Start-Pet
+      # 设置界面自身的文案也是创建时取的，重建一次才会跟着变
+      try {
+        $wOld = $script:Win
+        $script:Recreating = $true
+        $script:Win = $null
+        if ($wOld) { $wOld.Close() }
+        Show-Settings
+      } catch {}
       $script:LastFetchAt = 0
       Update-BalanceText
       $e.Handled = $true
@@ -1852,6 +1868,7 @@ function Build-SettingsWindow {
         try { $hr = [AiGirlsDwm]::SetBackdrop($script:WinHwnd, 3) } catch {}
         # Acrylic(3) 不行就依次试 Tabbed(4) / Mica(2)，新版本系统上各不相同
         if ($hr -ne 0) { try { $hr4 = [AiGirlsDwm]::SetBackdrop($script:WinHwnd, 4); if ($hr4 -eq 0) { $hr = 0 } else { try { $hr2 = [AiGirlsDwm]::SetBackdrop($script:WinHwnd, 2); if ($hr2 -eq 0) { $hr = 0 } } catch {} } } catch {} }
+        if ($hr -ne 0) { try { $hrM = [AiGirlsDwm]::SetMicaLegacy($script:WinHwnd); if ($hrM -eq 0) { $hr = 0; Log 'vibrancy: legacy Mica(1029) 生效' } } catch {} }
         if ($hr -eq 0) {
           $script:AcrylicOn = $true
           $script:WinLayered = $false
@@ -1861,11 +1878,31 @@ function Build-SettingsWindow {
           try { if ($script:ScrimRect) { $script:ScrimRect.Visibility = [System.Windows.Visibility]::Collapsed } } catch {}
           Log 'vibrancy: Win11 亚克力已启用（HRESULT=0）'
         } else {
-          # 开不起来 → 退成浅色实底，绝不留透明黑窗
-          $s.Background = New-Brush '#f4f6fb' 1
-          Log ('vibrancy: 失败 HRESULT=' + [string]$hr + '，退回浅色实底')
+          if (-not $script:ForceLayered) {
+            # DWM 系统背景不支持 → 改用分层窗口 + SWCA 亚克力（Win10/11 都支持）
+            $script:ForceLayered = $true
+            Log ('vibrancy: DWM 失败 HRESULT=' + [string]$hr + '，改用分层亚克力重建')
+            try {
+              $w0 = $s
+              $w0.Dispatcher.BeginInvoke([Action]{
+                try {
+                  $script:Recreating = $true
+                  $script:Win = $null
+                  $w0.Close()
+                  Show-Settings
+                } catch {}
+              }) | Out-Null
+            } catch {}
+          } else {
+            # 分层也起不来 → 浅色实底，绝不留透明黑窗
+            $s.Background = New-Brush '#f4f6fb' 1
+            Log ('vibrancy: 分层也失败 HRESULT=' + [string]$hr + '，退回浅色实底')
+          }
         }
       } else {
+        if ($script:WinLayered -and ([string]$script:Settings.uiBackground -eq 'none')) {
+          try { Set-WindowBlur $script:WinHwnd $true; Log 'vibrancy: 分层亚克力已启用' } catch {}
+        }
         Log 'vibrancy: 非 Win11 或背景不是透明，不启用 DWM 亚克力'
       }
     } catch {}
