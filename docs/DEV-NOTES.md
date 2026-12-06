@@ -1,0 +1,118 @@
+# 开发与维护笔记（独立版）
+
+> 这份文件是给「未来的自己 / 换一个会话的 AI」看的：接手时先读这里，能省掉大量上下文。
+> 最后更新：2026-12-06（对应 v0.1.1-beta 之后）
+
+## 1. 目录结构
+
+| 路径 | 说明 |
+|---|---|
+| `dsh-ai-widget-hub/` | DSH 插件版（AI娘集中营 hub），**独立版的构建输入** |
+| `dsh-ai-widget-hub/assets/desktop-pet.ps1` | 桌宠主脚本（CRLF + UTF-8 **BOM**，约 4500 行，独立版由它派生） |
+| `dsh-ai-widget-hub/assets/fps-monitor.ps1` | PresentMon 帧率采集（ASCII） |
+| `dsh-ai-widget-hub/assets/esports/` | 九张电竞立绘（已抠白底，RGBA） |
+| `dsh-ai-widget-hub/assets/menu-deco/` | 从设计稿抠的菜单四角装饰（当前未使用，代码里调用已注释） |
+| `ai-widget-standalone/` | 独立版构建目录 |
+| `ai-widget-standalone/build.mjs` | **补丁链**：把 hub 的 desktop-pet.ps1 打补丁成独立版 `desktop-pet.ps1` |
+| `ai-widget-standalone/AIGirlsHub.ps1` | 独立版的「设置 / 管理」窗口 |
+| `ai-widget-standalone/templates/perf-window.ps1` | 性能监控窗口（整段注入独立版） |
+| `ai-widget-standalone/templates/perf-record.ps1frag` | 录制 / 报告片段，构建时注入 perf-window.ps1 |
+| `ai-widget-standalone/installer/` | 单文件安装程序（build-exe.ps1） |
+| `docs/standalone/` | README 用的截图 |
+| `dist/AI娘集中营/` | 打包产物（不入库） |
+| 各 `dsh-*-widget/` | 早期独立挂件包，**不参与独立版构建** |
+
+## 2. 构建与发布
+
+```bash
+cd ai-widget-standalone
+node build.mjs                 # hub 脚本 → 独立版 desktop-pet.ps1（补丁链，锚点缺失会直接报错）
+powershell -File check-ps1.ps1 # 解析检查（三个脚本必须全 OK）
+powershell -File pack.ps1      # 打成 dist/AI娘集中营（含 assets/esports、menu-deco、lhm、presentmon）
+powershell -File installer/build-exe.ps1   # 生成单文件安装程序 + 复制到桌面
+robocopy ..\dist\AI娘集中营 D:\AI娘集中营 /E   # 本机部署
+```
+
+**发布新版本**：
+
+```bash
+git tag -a vX.Y.Z-beta -m "说明"
+git push origin main
+git push origin vX.Y.Z-beta
+# 再用 python + GitHub API 建 Release 并上传 exe（见 §7）
+```
+
+## 3. 关键实现位置
+
+| 想改什么 | 去哪 |
+|---|---|
+| 桌宠菜单（内容/顺序） | hub `desktop-pet.ps1` → `Open-Menu` |
+| 菜单电竞主题 | `Apply-Menu-Theme` / `Style-Menu-Buttons` / `New-Menu-EsportsBrush` / `Style-Menu-Neon` |
+| 音效/碎碎念/记账窗口的电竞皮肤 | `Style-Esports-Window`（在 hub 里，`New-Menu-EsportsBrush` 上方） |
+| 性能监控窗口（三态/卡片/采样） | `templates/perf-window.ps1`（`Perf-Tick` 是每秒主循环） |
+| 报告（HTML + 曲线 + hover） | `templates/perf-record.ps1frag` → 构建时注入 perf-window.ps1 的 `# ── 8.5 性能记录` 段 |
+| 设置窗口（背景/玻璃/卡片） | `AIGirlsHub.ps1`：`Build-SettingsWindow` / `Use-Glass` / `Refresh-GlassPanels` / `Update-UiBackground` |
+| 亚克力 / vibrancy | `AIGirlsHub.ps1` 的 `[AiGirlsAcrylic]`、`[AiGirlsDwm]` 类 + `SourceInitialized` 分支 |
+
+> 改 `perf-record.ps1frag` 后**必须**重新注入模板（`build.mjs` 会做），单独改 frag 不生效。
+
+## 4. 数据源与坑
+
+| 指标 | 来源 | 坑 |
+|---|---|---|
+| 帧率 / 1% Low | `presentmon/PresentMon.exe`（2.6.0） | 监视器被强杀会留下 `PresentMon` ETW 会话，之后采集全空 → 调用必须带 `--stop_existing_session`；OpenGL（如我的世界）能读 |
+| CPU/GPU 占用·温度·频率·功耗 | LibreHardwareMonitor | Win11 把 winring0 驱动列入黑名单，很多笔记本**读不到 CPU 温度/功耗** |
+| GPU 占用兜底 | `Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine`（CIM，优先）→ `Get-Counter '\GPU Engine(*)\Utilization Percentage'` | 取所有引擎最大值 = 任务管理器口径 |
+| CPU 温度兜底 | `Win32_PerfFormattedData_Counters_ThermalZoneInformation` → `\Thermal Zone Information(*)\Temperature` | 很多机器根本没有这个计数器 |
+| 硬盘读写 | PDH `LogicalDisk` 计数器（后台 runspace 建好，主线程只 NextValue） | 实例名 `C:` 这种 |
+| 显示器分辨率 | `Win32_DesktopMonitor` → `Screen.AllScreens` 兜底 | 笔记本核显混合输出时 WMI 常为空 |
+
+## 5. 平台差异
+
+- **Win11 22H2+**：`DWMWA_SYSTEMBACKDROP_TYPE`（38）= 3/4/2 依次尝试，成功即「整窗实时磨砂」（vibrancy）。**必须非分层窗口**（`AllowsTransparency=false`）
+- **Win10**：没有该 API，`SetWindowCompositionAttribute` 只会得到一层纯色 → 透明背景走分层窗口（真透明、不模糊）
+- **判断系统版本必须读注册表** `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\CurrentBuildNumber`；`[Environment]::OSVersion` 在 Win11 上会返回 19045
+
+## 6. 调试钩子
+
+| 环境变量 | 作用 |
+|---|---|
+| `AIHUB_DEBUG_OPEN=menu` / `sound` | 启动 2 秒后自动打开菜单 / 音效窗口（截图验收用） |
+| `AIHUB_PERF_AUTO=1` | 自动打开性能监控窗 |
+| `AIHUB_PERF_MODES=max,mini` + `AIHUB_PERF_MODES_MS` | 自动循环切换三态（测卡顿） |
+| `AIHUB_PERF_RECORD_SECONDS` | 缩短录制上限（测报告用） |
+
+日志：
+
+- `%TEMP%\aihub-perf.log` — 性能窗口（含 `lhm diag:` 传感器清单、`mode: applied` 耗时）
+- `%TEMP%\menu-err.log` — 菜单/音效/碎碎念窗口的异常（顶层 catch 记录）
+- `%LOCALAPPDATA%\AI娘集中营\app.log` — 设置端（含 `os: build=` / `vibrancy:`）
+
+## 7. GitHub 发布脚本
+
+Release 用 Python 直接打 API（机器上没有 `gh`），token 从 `~/.git-credentials` 读：
+
+```python
+# 建 release：POST /repos/LuRenqa/LuRenqa/releases  {tag_name, name, body, prerelease:true}
+# 传附件：POST https://uploads.github.com/repos/<repo>/releases/<id>/assets?name=<名>
+```
+
+- **附件名要用 ASCII**（用中文名会被 GitHub 吃掉，变成 `AI.-Setup...`）
+- 本机仓库已 `git config credential.helper store`，token 在 `C:\Users\Administrator\.git-credentials`（明文，用完全局可 Revoke）
+
+## 8. 编码与脚本陷阱（踩过很多次）
+
+1. PowerShell 5.1 读 **无 BOM 的 UTF-8** 会把中文当乱码 → 所有含中文的 `.ps1` 必须带 BOM；用工具改完记得补 `EF BB BF`
+2. hub 的 `desktop-pet.ps1` 是 **CRLF**；`build.mjs` 的锚点按 CRLF 写，改来源时别转成 LF
+3. WPF 元素**不能有两个父容器**：`$border.Child = $contentGrid` 之后再来一句 `= $stack` 会抛
+   `Specified element is already the logical child of another element`，整个函数被 catch 吞掉 → 窗口打不开
+4. 桌宠有**单实例互斥**：测试前先杀掉 `AIGirlsHub.ps1` 和所有 `desktop-pet.ps1` 进程，否则新实例静默退出（表现为“菜单/窗口打不开”）
+5. 用 `Get-CimInstance ... -like '*desktop-pet.ps1*'` 杀进程时，**自己的命令行也含这个字符串**会被一起杀掉 → 用 `'desktop-' + 'pet.ps1'` 拼接，或排除 `$PID`
+
+## 9. 已知问题 / 待办
+
+- [ ] 笔记本（如天选2 / i5-11400H）CPU 温度仍可能显示「—」：LHM 驱动被拦 + 热区计数器缺失，无合法来源
+- [ ] Win10 无系统级亚克力，「透明」= 纯透明不模糊
+- [ ] 菜单逐模块「实时模糊」未实现：Win32 没有 backdrop-filter，只能用「整窗模糊图按卡片裁剪」模拟（做过，未调通，已回退）
+- [ ] `menu-deco/` 四角装饰已抠好但未启用（调用处已注释），要恢复就把 `Add-MenuDeco` 的调用放开
+- [ ] 录制上限硬编码 1 小时

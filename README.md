@@ -22,6 +22,8 @@ DeepSeek Harness（DSH）Web 界面右下角的一只常驻桌宠：**Gemini娘*
 
 全部版本见 [Releases](https://github.com/LuRenqa/LuRenqa/releases)。
 
+> 想改这个项目？先看 [开发与维护笔记](docs/DEV-NOTES.md)：构建/发布流程、数据源、编码坑、已知问题都在里面。
+
 ### 安装
 
 1. 下载上面的 `.exe`（约 44 MB），双击运行；
