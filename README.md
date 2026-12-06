@@ -13,11 +13,11 @@ DeepSeek Harness（DSH）Web 界面右下角的一只常驻桌宠：**Gemini娘*
 > **「AI娘集中营 · 独立版」可以直接装在 Windows 上用，不依赖 DeepSeek Harness。**
 > 九只 AI 娘桌宠 + 性能监控 + 可交互性能报告，全部打包成一个安装程序。
 
-### 演示视频（60 秒）
+### 演示视频（60 秒 · 2K）
 
 [![演示视频](docs/standalone/demo-poster.jpg)](https://github.com/LuRenqa/LuRenqa/releases/download/v0.1.2-beta/AI-Niang-Demo-v0.1.2-beta.mp4)
 
-> 点击封面播放：桌宠 → 电竞菜单 → 设置 → 性能监控 → 原神实机 60 帧（含监控放大窗）→ 报告/下载。
+> 点击封面播放（2560×1440）：桌宠 → 电竞菜单 → 设置 → 性能监控 → 我的世界实机 60 帧 → 下载。
 
 ### 下载
 
