@@ -129,7 +129,6 @@ Release 用 Python 直接打 API（机器上没有 `gh`），token 从 `~/.git-c
 - [ ] **内存还差最后一大截**：单进程约 150MB 是 PowerShell 5.1 + WPF 的硬成本（实测：空窗口就要 154MB，第二个窗口几乎不要钱）。现在是「设置端 + 桌宠」两个进程 = 两份框架成本。要进 250MB 只能把托盘/看护并进桌宠进程，让设置窗变成按需子进程（见 §10）。
 
 ## 10. 内存与启动策略（v0.1.2 之后）
-
 `PowerShell 5.1 + WPF` 的实测成本（同机同口径，`tools/measure-mem.ps1`）：
 
 | 状态 | 工作集 |
@@ -154,3 +153,28 @@ Release 用 Python 直接打 API（机器上没有 `gh`），token 从 `~/.git-c
 - 验收钩子：`AIHUB_DEBUG_OPEN=settings` → 托盘模式启动 2 秒后按需打开设置窗（测懒加载重建）。
 
 **顺手修的真 bug**：API Key 输入框显示的是掩码（`sk-••••f216`），点「保存并测试」会把**掩码本身**写进 `settings.json`，之后余额永远 401。现在：保存时遇到 `•` 就忽略；读配置时丢弃含 `•` 的旧值（用户需重填一次）。
+
+## 11. 性能监控窗卡顿（v0.1.2 修复）
+
+现象：切最大化/小窗、关窗都卡，运行一段时间后更明显。
+
+**根因**：`Perf-Tick`（每秒一次）在 **UI 线程**上做重活，单次实测：
+
+| 重活 | 单次耗时 |
+|---|---|
+| LHM `$hw.Update()`（54 个负载传感器） | 100–160 ms |
+| 兜底 CIM `GPUEngine` / 热区查询 | **2–4 s** |
+| `NetworkInterface.GetAllNetworkInterfaces()`（有 VPN/虚拟网卡时） | 2–4 s |
+| PDH `PerformanceCounter.NextValue()`（计数器在后台 runspace 创建、却在 UI 线程调用） | **2–3 s** |
+
+tick 卡住时整个窗口无响应，所以“切换/关闭”感觉卡——其实切换本身只要 2–15 ms。
+
+**修法**（`templates/perf-window.ps1`）：
+
+- 传感器采样搬到**两个后台 runspace**：`Start-PerfSensorSampler`（LHM）、`Start-PerfFallbackSampler`（CIM 兜底 + 网卡累计字节 + 磁盘 PDH），结果写进 `$script:PerfSensor`（Synchronized hashtable），UI 只读快照。
+- **LHM 归后台独占**：UI 侧不再调用 `Update-LhmTemps`，避免两线程抢驱动（抢了反而 3.7 s）。
+- 磁盘计数器在**创建它的线程**里 `NextValue()`，跨线程会卡。
+- tick 加重入保护（`$u.busy`）+ 慢 tick 日志（>120 ms 写 `%TEMP%\aihub-perf.log`）。
+- 关窗前先 `timer.Stop()` 并置 `$script:PerfSensor.stop`，不再和 tick 撞车。
+
+**验收**：`AIHUB_PERF_AUTO=1` + `AIHUB_PERF_MODES=max,mini,normal,max,close` + `AIHUB_PERF_MODES_MS=1500`；日志里 `tick slow` 应消失（修复前稳定 2–4 s），`mode: redraw/rendered` 保持个位数~十几 ms。

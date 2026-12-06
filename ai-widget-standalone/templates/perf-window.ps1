@@ -1,4 +1,4 @@
-# ============================================================================
+﻿# ============================================================================
 # 性能监控窗（独立模板）—— desktop-pet.ps1 的这一整段由 build.mjs 从本文件注入
 # 本文件是性能监控窗的唯一真源：改这里、node build.mjs 重新生成即可。
 # 依赖主脚本里的：New-Brush / New-RoundButton / T
@@ -11,6 +11,13 @@
 # ============================================================================
 
 # ── 0. 日志 ──────────────────────────────────────────────────────────────────
+# 后台传感器采样槽：LHM 的 $hw.Update() 单次 100ms~3s，网卡枚举可达数秒，全部放后台线程
+$script:PerfSensor = [hashtable]::Synchronized(@{ stop = $false; seq = 0; temps = $null; fb = $null; net = $null; err = ""; at = 0 })
+$script:PerfSensorPs = $null
+$script:PerfSensorAsync = $null
+$script:PerfFallbackPs = $null
+$script:PerfFallbackAsync = $null
+
 function Perf-Log([string]$msg) {
   try {
     $p = Join-Path $env:TEMP 'aihub-perf.log'
@@ -668,6 +675,8 @@ function Open-Performance($st) {
       try {
         $e.Handled = $true
         if ($script:PerfLock) { Perf-Log 'close: 记录中，先点「结束记录」'; return }
+        try { $uu = $script:PerfUI; if ($uu -and $uu.timer) { $uu.timer.Stop() } } catch {}
+        try { $script:PerfSensor.stop = $true } catch {}
         $script:PerfUI.win.Close()
       } catch {}
     })
@@ -932,6 +941,7 @@ function Open-Performance($st) {
         try { Set-Content -LiteralPath (Join-Path $env:TEMP 'dsh-ai-hub-fps.stop') -Value 'stop' -Encoding ASCII } catch {}
         $script:PerfUI = $null
         $script:PerfMode = 'normal'
+        try { $script:PerfSensor.stop = $true } catch {}
         Perf-Log 'closed'
       } catch {}
     })
@@ -946,7 +956,7 @@ function Open-Performance($st) {
     $timer = New-Object System.Windows.Threading.DispatcherTimer
     $timer.Interval = [TimeSpan]::FromSeconds(1)
     $timer.Tag = $ui
-    $timer.add_Tick({ param($sender, $e) try { Perf-Tick $sender.Tag } catch { Perf-Log ('tick: ' + $_.Exception.Message) } })
+    $timer.add_Tick({ param($sender, $e) try { $tt = $sender.Tag; if ($tt.busy) { return }; $tt.busy = $true; $swTk = [System.Diagnostics.Stopwatch]::StartNew(); try { Perf-Tick $tt } finally { $tt.busy = $false; if ($swTk.ElapsedMilliseconds -gt 120) { Perf-Log ('tick slow: ' + [string]$swTk.ElapsedMilliseconds + ' ms mode=' + [string]$script:PerfMode) } } } catch { Perf-Log ('tick: ' + $_.Exception.Message) } })
     $ui.timer = $timer
 
     Perf-Log ('open: before show ' + $t0.ElapsedMilliseconds)
@@ -1087,6 +1097,7 @@ function Perf-Bootstrap($u) {
         $u2.bgBusy = $false
         $res = @($u2.bg.EndInvoke($u2.bgAsync))
         if ($res.Count -gt 0 -and $res[0]) { Perf-Apply-Facts $u2 $res[0] }
+    try { Start-PerfFallbackSampler } catch {}
         Perf-Log 'bootstrap: done'
       } catch { Perf-Log ('bootstrap poll: ' + $_.Exception.Message) }
     })
@@ -1145,6 +1156,139 @@ function Perf-Start-FpsMonitor($u, [int]$targetPid = 0, [bool]$force = $false) {
 }
 
 # ── 7. 后台结果落到界面 ─────────────────────────────────────────────────────
+# ── 后台采样（LHM / 兜底 CIM / 网卡）───────────────────────────────────────
+function Start-PerfSensorSampler($st) {
+  try {
+    if ($script:PerfSensorPs) { return }
+    if (-not $st -or -not $st.Lhm) { return }
+    $shared = $script:PerfSensor
+    $shared.stop = $false
+    $shared.temps = $null
+    $sb = {
+      param($shared, $lhm)
+      while (-not $shared.stop) {
+        try {
+          $cpu = -1; $cpuClk = -1; $cpuPow = -1
+          $gpus = @(); $loads = @(); $powers = @(); $clks = @()
+          foreach ($hw in $lhm.Hardware) {
+            try { $hw.Update() } catch {}
+            $ht = [string]$hw.HardwareType
+            if ($ht -like "*Cpu*") {
+              $vals = @(); $cl = @(); $pw = @(); $pkg = -1
+              foreach ($sen in $hw.Sensors) {
+                if ($null -eq $sen.Value) { continue }
+                $t = [string]$sen.SensorType; $v = [double]$sen.Value
+                if ($t -eq "Temperature") { $vals += $v }
+                elseif ($t -eq "Clock") { $cl += $v }
+                elseif ($t -eq "Power") { $pw += $v; if ([string]$sen.Name -like "*Package*") { $pkg = $v } }
+              }
+              if ($vals.Count -gt 0) { $cpu = ($vals | Measure-Object -Maximum).Maximum }
+              if ($cl.Count -gt 0) { $cpuClk = ($cl | Measure-Object -Maximum).Maximum }
+              if ($pkg -gt 0) { $cpuPow = $pkg } elseif ($pw.Count -gt 0) { $cpuPow = ($pw | Measure-Object -Sum).Sum }
+            } elseif ($ht -like "*Gpu*") {
+              $gT = -1; $gL = -1; $gP = -1; $gC = -1
+              foreach ($sen in $hw.Sensors) {
+                if ($null -eq $sen.Value) { continue }
+                $t = [string]$sen.SensorType; $v = [double]$sen.Value
+                if ($t -eq "Temperature" -and $v -gt $gT) { $gT = $v }
+                elseif ($t -eq "Load" -and $v -gt $gL) { $gL = $v }
+                elseif ($t -eq "Power" -and $v -gt $gP) { $gP = $v }
+                elseif ($t -eq "Clock" -and $v -gt $gC) { $gC = $v }
+              }
+              $gpus += $gT; $loads += $gL; $powers += $gP; $clks += $gC
+            }
+          }
+          $shared.temps = @{ cpu = $cpu; cpuClk = $cpuClk; cpuPow = $cpuPow; gpus = $gpus; loads = $loads; powers = $powers; volts = @(); mems = @(); clks = $clks }
+          $shared.at = [DateTimeOffset]::Now.ToUnixTimeMilliseconds()
+          $shared.seq = [int]$shared.seq + 1
+          $shared.err = ""
+        } catch { $shared.err = $_.Exception.Message }
+        Start-Sleep -Milliseconds 900
+      }
+    }
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript($sb.ToString()).AddArgument($shared).AddArgument($st.Lhm)
+    $script:PerfSensorPs = $ps
+    $script:PerfSensorAsync = $ps.BeginInvoke()
+    Perf-Log "sensor: 后台采样已启动"
+  } catch { Perf-Log ("sensor: 启动失败 " + $_.Exception.Message) }
+}
+
+function Start-PerfFallbackSampler() {
+  try {
+    if ($script:PerfFallbackPs) { return }
+    $shared = $script:PerfSensor
+    $sb = {
+      param($shared)
+      $netIf = $null
+      $netAt = 0
+      $diskCtr = @{}
+      while (-not $shared.stop) {
+        $gl = -1; $ct = -1
+        try {
+          $eng = @(Get-CimInstance -ClassName Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -ErrorAction Stop)
+          if ($eng.Count -gt 0) {
+            $mx = ($eng | Measure-Object -Property UtilizationPercentage -Maximum).Maximum
+            if ($null -ne $mx) { $gl = [int][math]::Min(100, [double]$mx) }
+          }
+        } catch {}
+        if ($gl -lt 0) {
+          try {
+            $g = (Get-Counter "\GPU Engine(*)\Utilization Percentage" -ErrorAction Stop).CounterSamples | Measure-Object -Property CookedValue -Maximum
+            if ($null -ne $g.Maximum) { $gl = [int][math]::Min(100, [double]$g.Maximum) }
+          } catch {}
+        }
+        try {
+          $best = -1
+          $tz = @(Get-CimInstance -ClassName Win32_PerfFormattedData_Counters_ThermalZoneInformation -ErrorAction Stop)
+          foreach ($z in $tz) {
+            $v = [double]$z.Temperature; $c = $v
+            if ($v -gt 2000 -and $v -lt 4000) { $c = ($v / 10.0) - 273.15 }
+            elseif ($v -gt 200 -and $v -lt 400) { $c = $v - 273.15 }
+            if ($c -gt $best -and $c -gt 5 -and $c -lt 115) { $best = $c }
+          }
+          if ($best -gt 0) { $ct = [math]::Round($best, 1) }
+        } catch {}
+        try {
+          $nowMs = [DateTimeOffset]::Now.ToUnixTimeMilliseconds()
+          if (-not $netIf -or ($nowMs - $netAt) -gt 60000) {
+            $netIf = @([System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object { $_.OperationalStatus -eq "Up" })
+            $netAt = $nowMs
+          }
+          $rxT = 0.0; $txT = 0.0
+          foreach ($n in $netIf) { try { $st2 = $n.GetIPStatistics(); $rxT += [double]$st2.BytesReceived; $txT += [double]$st2.BytesSent } catch {} }
+          $shared.net = @{ rx = $rxT; tx = $txT; at = $nowMs }
+        } catch {}
+        # 磁盘读写：PDH 计数器必须在创建它的线程里 NextValue，跨线程会卡 2~3 秒
+        try {
+          if (-not $diskCtr) { $diskCtr = @{} }
+          $diskOut = @{}
+          foreach ($dv in @("C:", "D:", "E:")) {
+            try {
+              if (-not $diskCtr[$dv]) {
+                $diskCtr[$dv] = @{
+                  r = New-Object System.Diagnostics.PerformanceCounter("LogicalDisk", "Disk Read Bytes/sec", $dv)
+                  w = New-Object System.Diagnostics.PerformanceCounter("LogicalDisk", "Disk Write Bytes/sec", $dv)
+                }
+                [void]$diskCtr[$dv].r.NextValue(); [void]$diskCtr[$dv].w.NextValue()
+              }
+              $diskOut[$dv] = @{ r = [math]::Max(0, [double]$diskCtr[$dv].r.NextValue()) / 1MB; w = [math]::Max(0, [double]$diskCtr[$dv].w.NextValue()) / 1MB }
+            } catch {}
+          }
+          $shared.disk = $diskOut
+        } catch {}
+        $shared.fb = @{ gpuLoad = $gl; cpuTemp = $ct; at = [DateTimeOffset]::Now.ToUnixTimeMilliseconds() }
+        Start-Sleep -Milliseconds 2500
+      }
+    }
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript($sb.ToString()).AddArgument($shared)
+    $script:PerfFallbackPs = $ps
+    $script:PerfFallbackAsync = $ps.BeginInvoke()
+    Perf-Log "fallback: 后台兜底采样已启动"
+  } catch { Perf-Log ("fallback: 启动失败 " + $_.Exception.Message) }
+}
+
 function Perf-Apply-Facts($u, $facts) {
   try {
     if (-not $u -or -not $facts) { return }
@@ -1156,6 +1300,7 @@ function Perf-Apply-Facts($u, $facts) {
     # LHM
     if ($facts.lhm) {
       $st.Lhm = $facts.lhm
+      if (-not $script:PerfSensorPs) { try { Start-PerfSensorSampler $st } catch {} }
       $st.LhmTried = $true
       Perf-Log 'facts: LHM 就绪（后台）'
     } else {
@@ -1260,7 +1405,13 @@ function Perf-Tick($u) {
 
     # 3) 温度（LHM；没初始化好就跳过）
     $temps = $null
-    if ($u.st.Lhm) { $temps = Update-LhmTemps $u.st }
+    $shS = $script:PerfSensor
+    if ($u.st.Lhm -and $shS -and $shS.temps) { $temps = $shS.temps }
+    # LHM 归后台线程独占：快照没就绪就这次不显示温度，绝不在 UI 线程抢驱动
+    if ($shS -and $shS.err -and ($shS.err -ne $u.lastSensorErr)) {
+      $u.lastSensorErr = $shS.err
+      Perf-Log ("sensor: 采样线程报错 " + [string]$shS.err)
+    }
     $cpuTemp = -1
     $gpuTemps = @()
     $gpuLoads = @()
@@ -1280,7 +1431,11 @@ function Perf-Tick($u) {
       $needL = ($gpuLoads.Count -lt 1) -or (@($gpuLoads | Where-Object { $_ -ge 0 }).Count -lt 1)
       $needT = ([double]$cpuTemp -le 0)
       if ($needL -or $needT) {
-        Update-FallbackSensors $needL $needT
+        $fb0 = $shS.fb
+        if ($fb0) {
+          if ($needL -and $fb0.gpuLoad -ge 0) { $script:FbGpuLoad = $fb0.gpuLoad }
+          if ($needT -and $fb0.cpuTemp -gt 0) { $script:FbCpuTemp = $fb0.cpuTemp }
+        }
         if ($needL -and $null -ne $script:FbGpuLoad) {
           $gpuLoads = @([double]$script:FbGpuLoad)
           if ($needT -and $gpuTemps.Count -lt 1) { $gpuTemps = @(0) }
@@ -1372,8 +1527,17 @@ function Perf-Tick($u) {
     $rxKB = 0.0; $txKB = 0.0
     try {
       $rx = 0.0; $tx = 0.0
-      foreach ($ni in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
-        try { $s = $ni.GetIPStatistics(); $rx += [double]$s.BytesReceived; $tx += [double]$s.BytesSent } catch {}
+      $netSnap = $null
+      try { $netSnap = $script:PerfSensor.net } catch {}
+      if ($netSnap) {
+        $rx = [double]$netSnap.rx; $tx = [double]$netSnap.tx
+      } else {
+        if (-not $u.netIfaces -or (($u.ticks % 60) -eq 1)) {
+          try { $u.netIfaces = @([System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object { $_.OperationalStatus -eq "Up" }) } catch {}
+        }
+        foreach ($ni in @($u.netIfaces)) {
+          try { $s = $ni.GetIPStatistics(); $rx += [double]$s.BytesReceived; $tx += [double]$s.BytesSent } catch {}
+        }
       }
       $now = [DateTime]::Now
       if ($u.lastRx -ge 0) {
@@ -1412,11 +1576,9 @@ function Perf-Tick($u) {
     try {
       $dv = 'C:'
       if ($u.rec -and $u.rec.diskName) { $dv = [string]$u.rec.diskName }
-      if ($script:DiskCtr -and $script:DiskCtr.ContainsKey($dv)) {
-        $dc = $script:DiskCtr[$dv]
-        $diskRMB = [math]::Max(0, [double]$dc.read.NextValue()) / 1MB
-        $diskWMB = [math]::Max(0, [double]$dc.write.NextValue()) / 1MB
-      }
+      $dk = $null
+      try { $dk = $script:PerfSensor.disk[$dv] } catch {}
+      if ($dk) { $diskRMB = [double]$dk.r; $diskWMB = [double]$dk.w }
     } catch {}
 
     # 指定的软件关了 → 自动收尾出报告
