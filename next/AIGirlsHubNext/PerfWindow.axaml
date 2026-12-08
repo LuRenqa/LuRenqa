@@ -8,6 +8,11 @@
         WindowStartupLocation="CenterScreen"
         TransparencyLevelHint="Transparent"
         Background="Transparent">
+  <Grid>
+    <Image x:Name="BgImage" Stretch="UniformToFill" Opacity="0.85" IsVisible="False">
+      <Image.Effect><BlurEffect Radius="26" /></Image.Effect>
+    </Image>
+    <Border x:Name="Veil" Background="#00000000" />
   <Border Margin="10" CornerRadius="18" Background="#F2F5FA" BorderBrush="#22000000" BorderThickness="1">
     <Grid RowDefinitions="Auto,*,Auto">
       <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="22,14,14,6">
@@ -30,4 +35,5 @@
                  Text="每秒采样一次；数据源：LibreHardwareMonitor（失败自动退回 CIM/性能计数器）" />
     </Grid>
   </Border>
+  </Grid>
 </Window>

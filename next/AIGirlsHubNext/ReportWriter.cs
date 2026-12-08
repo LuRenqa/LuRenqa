@@ -32,6 +32,7 @@ public static class ReportWriter
         sb.Append(".card .meta{color:#8ba0b8;font-size:12px;margin-bottom:6px}");
         sb.Append("svg{width:100%;height:120px;display:block}");
         sb.Append("footer{color:#5f7c99;font-size:12px;margin-top:26px}");
+        sb.Append(".plot{position:relative;margin-top:4px}.plot svg{cursor:crosshair}.cross{stroke:rgba(255,255,255,.32);stroke-width:1;display:none}.tip{position:absolute;top:0;left:0;background:#0b1220;border:1px solid #2a405c;color:#dbeaff;font-size:11.5px;padding:3px 7px;border-radius:6px;pointer-events:none;display:none;white-space:nowrap;transform:translate(-50%,-100%)}");
         sb.Append("</style></head><body><div class=\"wrap\">");
         sb.Append("<h1>性能记录报告</h1>");
         sb.Append($"<div class=\"sub\">{rec.StartedAt:yyyy-MM-dd HH:mm:ss} · 时长 {dur} 秒 · 数据源 {rec.Source} · 由 AI娘集中营 F0.0.1-alpha 生成</div>");
@@ -67,6 +68,14 @@ public static class ReportWriter
         }
 
         sb.Append("<footer>每秒采样一条；数值为 0 表示该传感器不可用。</footer>");
+        sb.Append("<script>document.querySelectorAll('.plot').forEach(function(p){");
+        sb.Append("var vals=p.dataset.values.trim().split(/\\s+/).map(Number), unit=p.dataset.unit||'';");
+        sb.Append("var svg=p.querySelector('svg'), cross=p.querySelector('.cross'), tip=p.querySelector('.tip');");
+        sb.Append("function move(e){var r=svg.getBoundingClientRect();var x=Math.min(Math.max(e.clientX-r.left,0),r.width);");
+        sb.Append("var i=Math.round(x/r.width*(vals.length-1));var v=vals[i]||0;var vx=r.width?x/r.width*1000:0;");
+        sb.Append("cross.setAttribute('x1',vx);cross.setAttribute('x2',vx);cross.style.display='block';");
+        sb.Append("tip.textContent=i+'s · '+v+unit;tip.style.display='block';tip.style.left=Math.min(Math.max(x,46),r.width-46)+'px';tip.style.top='0px';}");
+        sb.Append("svg.addEventListener('mousemove',move);svg.addEventListener('mouseleave',function(){cross.style.display='none';tip.style.display='none';});});</script>");
         sb.Append("</div></body></html>");
         File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
         return path;
@@ -102,7 +111,10 @@ public static class ReportWriter
         sb.Append("<section class=\"card\">");
         sb.Append($"<h2>{title}</h2>");
         sb.Append($"<div class=\"meta\">峰值 {data.Where(x => x > 0).DefaultIfEmpty(0).Max():0} · 平均 {data.Where(x => x > 0).DefaultIfEmpty(0).Average():0}</div>");
-        sb.Append($"<svg viewBox=\"0 0 {w} {h}\" preserveAspectRatio=\"none\"><polyline points=\"{pts}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"1.6\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/></svg>");
-        sb.Append("</section>");
+        var vals = string.Join(" ", data.Select(v => v.ToString("0.#")));
+        var unit = title.Contains("温度") ? "°C" : "%";
+        sb.Append($"<div class=\"plot\" data-values=\"{vals}\" data-unit=\"{unit}\">");
+        sb.Append($"<svg viewBox=\"0 0 {w} {h}\" preserveAspectRatio=\"none\"><polyline points=\"{pts}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"1.6\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/><line class=\"cross\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"{h}\"/></svg>");
+        sb.Append("<div class=\"tip\"></div></div></section>");
     }
 }

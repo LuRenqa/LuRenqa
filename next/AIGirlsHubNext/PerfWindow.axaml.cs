@@ -39,6 +39,12 @@ public partial class PerfWindow : Window
 
     private void OnOpened(object? sender, EventArgs e)
     {
+        try { Backdrop.Apply(BgImage, Veil, App.Config?.UiBackground ?? "none"); } catch { }
+        StartSampling();
+    }
+
+    private void StartSampling()
+    {
         _ = Task.Run(async () =>
         {
             var ok = _svc.TryLoadLhm();
@@ -124,6 +130,7 @@ public partial class PerfWindow : Window
     {
         _ticks++;
         var autoStop = _rec.Add(s);
+        F0Debug("sample n=" + _rec.Seconds + " rec=" + _rec.Running);
         if (autoStop) StopRecording();
         if (_rec.Running) FootText.Text = $"记录中 · {_rec.Seconds} 秒 · 数据源 {s.Source}";
         if (_cpuText is null || _gpuTexts.Count != s.GpuLoad.Length) BuildCards(s.GpuLoad.Length);
@@ -152,9 +159,21 @@ public partial class PerfWindow : Window
         }
     }
 
+    private static void F0Debug(string m)
+    {
+        try
+        {
+            var d = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AI娘集中营-F0");
+            System.IO.Directory.CreateDirectory(d);
+            System.IO.File.AppendAllText(System.IO.Path.Combine(d, "perf-debug.log"), DateTime.Now.ToString("HH:mm:ss.fff") + "  " + m + Environment.NewLine);
+        }
+        catch { }
+    }
+
     private void StartRecording()
     {
         _rec.Start();
+        F0Debug("start");
         RecBtn.IsEnabled = false;
         StopBtn.IsEnabled = true;
         FootText.Text = "记录中…";
@@ -172,6 +191,7 @@ public partial class PerfWindow : Window
     private void StopRecording()
     {
         if (!_rec.Running) return;
+        F0Debug("stop at n=" + _rec.Seconds);
         _rec.Stop();
         RecBtn.IsEnabled = true;
         StopBtn.IsEnabled = false;

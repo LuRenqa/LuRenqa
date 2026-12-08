@@ -9,33 +9,37 @@
         WindowStartupLocation="CenterScreen"
         TransparencyLevelHint="Transparent"
         Background="Transparent">
-  <Border x:Name="Shell" Margin="10" CornerRadius="18"
-          Background="#F2F5FA" BorderBrush="#22000000" BorderThickness="1">
-    <Grid RowDefinitions="Auto,*,Auto">
-      <!-- 标题栏 -->
-      <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="22,14,14,6">
-        <StackPanel>
-          <TextBlock x:Name="TitleText" Text="AI娘集中营 · 独立版" FontSize="19" FontWeight="SemiBold" Foreground="#FF1C2433" />
-          <TextBlock x:Name="SubText" Text="F0.0.1-alpha（Avalonia / Skia）" FontSize="12" Foreground="#FF6B7688" Margin="0,2,0,0" />
-        </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
-          <Button x:Name="MinBtn" Content="—" Width="36" Height="26" FontSize="13" />
-          <Button x:Name="CloseBtn" Content="✕" Width="36" Height="26" FontSize="13" />
-        </StackPanel>
-      </Grid>
+  <Grid>
+    <Image x:Name="BgImage" Stretch="UniformToFill" Opacity="0.85" IsVisible="False">
+      <Image.Effect>
+        <BlurEffect Radius="26" />
+      </Image.Effect>
+    </Image>
+    <Border x:Name="Veil" Background="#00000000" />
+    <Border x:Name="Shell" Margin="10" CornerRadius="18"
+            Background="#F2F5FA" BorderBrush="#22000000" BorderThickness="1">
+      <Grid RowDefinitions="Auto,*,Auto">
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="22,14,14,6">
+          <StackPanel>
+            <TextBlock x:Name="TitleText" Text="AI娘集中营 · 独立版" FontSize="19" FontWeight="SemiBold" Foreground="#FF1C2433" />
+            <TextBlock x:Name="SubText" Text="F0.0.1-alpha（Avalonia / Skia）" FontSize="12" Foreground="#FF6B7688" Margin="0,2,0,0" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
+            <Button x:Name="MinBtn" Content="—" Width="36" Height="26" FontSize="13" />
+            <Button x:Name="CloseBtn" Content="✕" Width="36" Height="26" FontSize="13" />
+          </StackPanel>
+        </Grid>
 
-      <!-- 内容 -->
-      <ScrollViewer Grid.Row="1" Margin="22,6,22,6">
-        <StackPanel x:Name="Sections" Spacing="12" />
-      </ScrollViewer>
+        <ScrollViewer Grid.Row="1" Margin="22,6,22,6">
+          <StackPanel x:Name="Sections" Spacing="12" />
+        </ScrollViewer>
 
-      <!-- 底部 -->
-      <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" Margin="22,8,22,16">
-        <TextBlock x:Name="FootText" FontSize="11.5" Foreground="#FF7A8598" VerticalAlignment="Center"
-                   Text="配置写入 settings.json（v9），与 PowerShell 版共用" />
-        <Button x:Name="RecenterBtn" Grid.Column="1" Content="桌宠重新居中" Height="30" Margin="0,0,8,0" />
-        <Button x:Name="QuitBtn" Grid.Column="2" Content="退出程序" Height="30" />
+        <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" Margin="22,8,22,16">
+          <TextBlock x:Name="FootText" FontSize="11.5" Foreground="#FF7A8598" VerticalAlignment="Center" Text="配置写入 settings.json（v9）" />
+          <Button x:Name="RecenterBtn" Grid.Column="1" Content="桌宠重新居中" Height="30" Margin="0,0,8,0" />
+          <Button x:Name="QuitBtn" Grid.Column="2" Content="退出程序" Height="30" />
+        </Grid>
       </Grid>
-    </Grid>
-  </Border>
+    </Border>
+  </Grid>
 </Window>
