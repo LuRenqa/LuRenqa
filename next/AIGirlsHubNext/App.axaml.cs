@@ -11,6 +11,19 @@ namespace AIGirlsHubNext;
 public partial class App : Application
 {
     public static ConfigStore Config { get; private set; } = null!;
+    public static PetWindow? Pet { get; private set; }
+    public static SettingsWindow? Settings { get; set; }
+
+    public static void OpenSettings()
+    {
+        try
+        {
+            if (Settings is { IsVisible: true }) { Settings.Activate(); return; }
+            Settings = new SettingsWindow(Config);
+            Settings.Show();
+        }
+        catch (Exception ex) { Console.WriteLine("settings failed: " + ex.Message); }
+    }
     public static string Lang => I18n.Normalize(Config.Lang);
 
     private PetWindow? _window;
@@ -25,8 +38,11 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             _window = new PetWindow(Config);
+            Pet = _window;
             desktop.MainWindow = _window;
             TryInitTray(desktop, _window);
+            if (Environment.GetEnvironmentVariable("F0_OPEN_SETTINGS") == "1")
+                Avalonia.Threading.Dispatcher.UIThread.Post(OpenSettings, Avalonia.Threading.DispatcherPriority.Background);
         }
         base.OnFrameworkInitializationCompleted();
     }
@@ -62,12 +78,15 @@ public partial class App : Application
         var menu = new NativeMenu();
         var show = new NativeMenuItem(I18n.T("menuShow", Lang));
         show.Click += (_, _) => { window.Show(); window.Activate(); };
+        var settings = new NativeMenuItem("设置 / Settings");
+        settings.Click += (_, _) => OpenSettings();
         var hide = new NativeMenuItem(I18n.T("menuHide", Lang));
         hide.Click += (_, _) => window.Hide();
         var quit = new NativeMenuItem(I18n.T("menuQuit", Lang));
         quit.Click += (_, _) => desktop.Shutdown();
         menu.Items.Add(show);
         menu.Items.Add(hide);
+        menu.Items.Add(settings);
         menu.Items.Add(new NativeMenuItemSeparator());
         menu.Items.Add(quit);
         return menu;

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -75,6 +76,28 @@ public sealed class ConfigStore
     }
 
     /// <summary>已加密的 API Key（Base64 DPAPI）。空串表示没有。</summary>
+    // PS 版的 enabled 是对象映射：{ "neko": true, "kimi": false, ... }
+    // 老版本/手工文件也可能是数组，这里两种都认，写回统一用对象映射。
+    public bool IsPetEnabled(string id)
+    {
+        var obj = _root["enabled"] as JsonObject;
+        if (obj is not null)
+        {
+            try { return obj[id]?.GetValue<bool>() ?? false; } catch { return false; }
+        }
+        var arr = _root["enabled"] as JsonArray;
+        if (arr is not null)
+            foreach (var n in arr) { try { if (n?.GetValue<string>() == id) return true; } catch { } }
+        return false;
+    }
+
+    public void SetPetEnabled(string id, bool on)
+    {
+        var obj = _root["enabled"] as JsonObject ?? new JsonObject();
+        obj[id] = JsonValue.Create(on);
+        _root["enabled"] = obj;
+    }
+
     public string ApiKeyEnc => GetString("apiKeyEnc", "");
 
     public string ApiKey

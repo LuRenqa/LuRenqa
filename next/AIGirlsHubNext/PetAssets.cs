@@ -82,6 +82,18 @@ public static class PetAssets
         catch { return null; }
     }
 
+    public static Bitmap? LoadIcon(string id, int decodeWidth = 64)
+    {
+        var path = IconPath(id);
+        if (path is null) return null;
+        try
+        {
+            using var fs = File.OpenRead(path);
+            return Bitmap.DecodeToWidth(fs, decodeWidth, BitmapInterpolationMode.HighQuality);
+        }
+        catch { return null; }
+    }
+
     public static IReadOnlyList<string> MutterLines()
     {
         var path = Root is null ? null : Path.Combine(Root, "mutter-lines.txt");

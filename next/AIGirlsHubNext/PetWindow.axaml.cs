@@ -192,6 +192,7 @@ public partial class PetWindow : Window
             ShowBubble(_lines[_rnd.Next(_lines.Length)]);
         });
 
+        Add("设置 / Settings", () => App.OpenSettings());
         Add(I18n.T("menuQuit", l), () => Environment.Exit(0));
 
         Root.ContextMenu = menu;

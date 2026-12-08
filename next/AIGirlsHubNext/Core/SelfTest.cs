@@ -60,6 +60,21 @@ public static class SelfTest
         }
         finally { try { File.Delete(tmp); } catch { } }
 
+        // 2b) enabled 必须是对象映射（与 PS 版一致），不能被我们改写成数组
+        var tmpE = Path.Combine(Path.GetTempPath(), "f0-enabled-" + Guid.NewGuid().ToString("N")[..8] + ".json");
+        try
+        {
+            File.WriteAllText(tmpE, "{\"version\":9,\"enabled\":{\"neko\":true,\"kimi\":false}}");
+            var ce = ConfigStore.Load(tmpE);
+            Check("读 enabled 对象映射", ce.IsPetEnabled("neko") && !ce.IsPetEnabled("kimi"));
+            ce.SetPetEnabled("glm", true);
+            ce.Save();
+            var afterE = (JsonNode.Parse(File.ReadAllText(tmpE)) as JsonObject)!["enabled"] as JsonObject;
+            Check("写回仍是对象映射", afterE is not null && afterE["glm"]?.GetValue<bool>() == true);
+            Check("原有 neko=true 保留", afterE!["neko"]?.GetValue<bool>() == true);
+        }
+        finally { try { File.Delete(tmpE); } catch { } }
+
         // 3) DPAPI 往返 + 明文不落盘
         var key = "sk-test-" + Guid.NewGuid().ToString("N")[..12];
         var enc = ConfigStore.Protect(key);
