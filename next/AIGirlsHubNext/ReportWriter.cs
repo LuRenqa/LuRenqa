@@ -1,0 +1,108 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+
+namespace AIGirlsHubNext;
+
+/// <summary>生成自包含 HTML 报告（内联 SVG + 统计，无外部依赖）。</summary>
+public static class ReportWriter
+{
+    public static string ReportsDir { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AI娘集中营", "reports");
+
+    public static string Write(Recorder rec, string? path = null)
+    {
+        Directory.CreateDirectory(ReportsDir);
+        path ??= Path.Combine(ReportsDir, "性能记录-" + rec.StartedAt.ToString("yyyyMMdd-HHmmss") + ".html");
+        var s = rec.Samples;
+        var dur = s.Count == 0 ? 0 : s[^1].T + 1;
+        var sb = new StringBuilder();
+        sb.Append("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">");
+        sb.Append("<title>性能记录报告</title><style>");
+        sb.Append("body{margin:0;background:#0b1220;color:#e8f2ff;font:14px/1.6 'Microsoft YaHei',system-ui,sans-serif}");
+        sb.Append(".wrap{max-width:1080px;margin:0 auto;padding:28px 20px 60px}");
+        sb.Append("h1{font-size:22px;margin:0 0 6px}.sub{color:#8ba0b8;font-size:12.5px}");
+        sb.Append(".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin:20px 0}");
+        sb.Append(".kpi{background:#111c2f;border:1px solid #1e2f47;border-radius:12px;padding:12px 14px}");
+        sb.Append(".kpi b{display:block;font-size:22px;color:#7fe3ff}.kpi span{color:#8ba0b8;font-size:12px}");
+        sb.Append(".card{background:#111c2f;border:1px solid #1e2f47;border-radius:14px;padding:14px 16px;margin:12px 0}");
+        sb.Append(".card h2{margin:0 0 8px;font-size:14px;color:#cfe6ff;font-weight:600}");
+        sb.Append(".card .meta{color:#8ba0b8;font-size:12px;margin-bottom:6px}");
+        sb.Append("svg{width:100%;height:120px;display:block}");
+        sb.Append("footer{color:#5f7c99;font-size:12px;margin-top:26px}");
+        sb.Append("</style></head><body><div class=\"wrap\">");
+        sb.Append("<h1>性能记录报告</h1>");
+        sb.Append($"<div class=\"sub\">{rec.StartedAt:yyyy-MM-dd HH:mm:ss} · 时长 {dur} 秒 · 数据源 {rec.Source} · 由 AI娘集中营 F0.0.1-alpha 生成</div>");
+
+        if (s.Count == 0)
+        {
+            sb.Append("<div class=\"card\">没有采到数据（记录时间太短或传感器不可用）</div>");
+        }
+        else
+        {
+            sb.Append("<div class=\"grid\">");
+            Kpi(sb, "CPU 平均", Avg(s.Select(x => x.CpuLoad)), "%");
+            Kpi(sb, "CPU 峰值", Max(s.Select(x => x.CpuLoad)), "%");
+            Kpi(sb, "CPU 温度峰值", Max(s.Select(x => x.CpuTemp)), "°C");
+            Kpi(sb, "内存峰值", Max(s.Select(x => x.MemPct)), "%");
+            for (int g = 0; g < rec.GpuCount; g++)
+            {
+                var idx = g;
+                Kpi(sb, $"GPU{idx + 1} 平均", Avg(s.Select(x => idx < x.GpuLoad.Length ? x.GpuLoad[idx] : 0)), "%");
+                Kpi(sb, $"GPU{idx + 1} 温度峰值", Max(s.Select(x => idx < x.GpuTemp.Length ? x.GpuTemp[idx] : 0)), "°C");
+            }
+            sb.Append("</div>");
+
+            Chart(sb, "CPU 占用", s.Select(x => x.CpuLoad).ToArray(), "#7fe3ff", 100);
+            Chart(sb, "CPU 温度", s.Select(x => x.CpuTemp).ToArray(), "#ff9f6b", 110);
+            Chart(sb, "内存占用", s.Select(x => x.MemPct).ToArray(), "#8ab4ff", 100);
+            for (int g = 0; g < rec.GpuCount; g++)
+            {
+                var idx = g;
+                Chart(sb, $"GPU{idx + 1} 占用", s.Select(x => idx < x.GpuLoad.Length ? x.GpuLoad[idx] : 0).ToArray(), "#b28dff", 100);
+                Chart(sb, $"GPU{idx + 1} 温度", s.Select(x => idx < x.GpuTemp.Length ? x.GpuTemp[idx] : 0).ToArray(), "#ffb3c7", 110);
+            }
+        }
+
+        sb.Append("<footer>每秒采样一条；数值为 0 表示该传感器不可用。</footer>");
+        sb.Append("</div></body></html>");
+        File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
+        return path;
+    }
+
+    private static void Kpi(StringBuilder sb, string label, double v, string unit)
+        => sb.Append($"<div class=\"kpi\"><b>{v:0}{unit}</b><span>{label}</span></div>");
+
+    private static double Avg(IEnumerable<double> v)
+    {
+        var a = v.Where(x => x > 0).ToArray();
+        return a.Length == 0 ? 0 : a.Average();
+    }
+
+    private static double Max(IEnumerable<double> v)
+    {
+        var a = v.Where(x => x > 0).ToArray();
+        return a.Length == 0 ? 0 : a.Max();
+    }
+
+    private static void Chart(StringBuilder sb, string title, double[] data, string color, double scaleMax)
+    {
+        if (data.Length < 2) return;
+        const double w = 1000, h = 100;
+        var max = Math.Max(scaleMax * 0.5, data.Max());
+        var pts = new StringBuilder();
+        for (int i = 0; i < data.Length; i++)
+        {
+            var x = w * i / (data.Length - 1);
+            var y = h - (h - 6) * Math.Clamp(data[i] / max, 0, 1) - 3;
+            pts.Append(x.ToString("0.#")).Append(',').Append(y.ToString("0.#")).Append(' ');
+        }
+        sb.Append("<section class=\"card\">");
+        sb.Append($"<h2>{title}</h2>");
+        sb.Append($"<div class=\"meta\">峰值 {data.Where(x => x > 0).DefaultIfEmpty(0).Max():0} · 平均 {data.Where(x => x > 0).DefaultIfEmpty(0).Average():0}</div>");
+        sb.Append($"<svg viewBox=\"0 0 {w} {h}\" preserveAspectRatio=\"none\"><polyline points=\"{pts}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"1.6\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/></svg>");
+        sb.Append("</section>");
+    }
+}

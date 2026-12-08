@@ -16,6 +16,9 @@
           <TextBlock x:Name="SubText" FontSize="12" Foreground="#FF6B7688" Margin="0,2,0,0" />
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
+          <Button x:Name="RecBtn" Content="开始记录" Height="28" FontSize="12.5" />
+          <Button x:Name="StopBtn" Content="结束记录" Height="28" FontSize="12.5" IsEnabled="False" />
+          <Button x:Name="OpenBtn" Content="打开报告" Height="28" FontSize="12.5" IsEnabled="False" />
           <Button x:Name="MinBtn" Content="—" Width="36" Height="26" />
           <Button x:Name="CloseBtn" Content="✕" Width="36" Height="26" />
         </StackPanel>

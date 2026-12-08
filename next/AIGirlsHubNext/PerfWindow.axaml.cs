@@ -22,12 +22,17 @@ public partial class PerfWindow : Window
     private TextBlock? _cpuText, _memText;
     private readonly List<TextBlock> _gpuTexts = new();
     private int _ticks;
+    private readonly Recorder _rec = new();
+    private string? _lastReport;
 
     public PerfWindow()
     {
         InitializeComponent();
         CloseBtn.Click += (_, _) => Close();
         MinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
+        RecBtn.Click += (_, _) => StartRecording();
+        StopBtn.Click += (_, _) => StopRecording();
+        OpenBtn.Click += (_, _) => OpenReport();
         Opened += OnOpened;
         Closed += (_, _) => { _cts.Cancel(); _svc.Dispose(); };
     }
@@ -41,6 +46,11 @@ public partial class PerfWindow : Window
             {
                 SubText.Text = $"采样：{_svc.Mode} · {DateTime.Now:HH:mm:ss}";
                 BuildCards();
+                if (int.TryParse(Environment.GetEnvironmentVariable("F0_PERF_RECORD"), out var secs) && secs > 0)
+                {
+                    StartRecording();
+                    SubText.Text += " · 自动记录 " + secs + "s";
+                }
             });
             await Loop();
         });
@@ -113,6 +123,9 @@ public partial class PerfWindow : Window
     private void Apply(Sample s)
     {
         _ticks++;
+        var autoStop = _rec.Add(s);
+        if (autoStop) StopRecording();
+        if (_rec.Running) FootText.Text = $"记录中 · {_rec.Seconds} 秒 · 数据源 {s.Source}";
         if (_cpuText is null || _gpuTexts.Count != s.GpuLoad.Length) BuildCards(s.GpuLoad.Length);
         SubText.Text = $"采样：{s.Source} · 已记录 {_ticks} 秒 · {DateTime.Now:HH:mm:ss}";
         if (_cpuText is not null)
@@ -137,6 +150,44 @@ public partial class PerfWindow : Window
             _gpuLoads[i].Push(Math.Max(0, load));
             _gpuTemps[i].Push(Math.Max(0, temp));
         }
+    }
+
+    private void StartRecording()
+    {
+        _rec.Start();
+        RecBtn.IsEnabled = false;
+        StopBtn.IsEnabled = true;
+        FootText.Text = "记录中…";
+        _ = AutoRecordIfRequested();
+    }
+
+    private async Task AutoRecordIfRequested()
+    {
+        var env = Environment.GetEnvironmentVariable("F0_PERF_RECORD");
+        if (!int.TryParse(env, out var sec) || sec <= 0) return;
+        await Task.Delay(sec * 1000);
+        await Dispatcher.UIThread.InvokeAsync(StopRecording);
+    }
+
+    private void StopRecording()
+    {
+        if (!_rec.Running) return;
+        _rec.Stop();
+        RecBtn.IsEnabled = true;
+        StopBtn.IsEnabled = false;
+        try
+        {
+            _lastReport = ReportWriter.Write(_rec);
+            OpenBtn.IsEnabled = true;
+            FootText.Text = "报告已生成：" + _lastReport;
+        }
+        catch (Exception ex) { FootText.Text = "报告生成失败：" + ex.Message; }
+    }
+
+    private void OpenReport()
+    {
+        if (string.IsNullOrEmpty(_lastReport)) return;
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_lastReport) { UseShellExecute = true }); } catch { }
     }
 
     private static string Temp(double v) => v > 0 ? v.ToString("0") + "°C" : "—";
