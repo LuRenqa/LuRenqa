@@ -24,19 +24,8 @@ if (-not $Target) {
 }
 Say ("安装目录：" + $Target)
 
-# .NET 8 Desktop Runtime 检查（框架依赖发布）
-$desktopDir = Join-Path $env:ProgramFiles 'dotnet\shared\Microsoft.WindowsDesktop.App'
-$hasRuntime = $false
-if (Test-Path $desktopDir) { $hasRuntime = @(Get-ChildItem $desktopDir -Directory | Where-Object { $_.Name -like '8.*' }).Count -gt 0 }
-if (-not $hasRuntime) {
-  $msg = '未检测到 .NET 8 Desktop Runtime，程序无法启动。' + [Environment]::NewLine +
-         '请安装：https://dotnet.microsoft.com/download/dotnet/8.0 （Desktop Runtime x64）'
-  if (-not $Force) {
-    Write-Host $msg -ForegroundColor Yellow
-    if ($Silent) { throw 'missing .NET 8 Desktop Runtime' }
-    Read-Host '仍要继续安装吗？(回车继续 / Ctrl+C 取消)'
-  }
-}
+# 自包含发布：无需安装 .NET 运行时
+Say '自包含发布，无需预装 .NET 运行时'
 
 # 复制文件
 New-Item -ItemType Directory -Path $Target -Force | Out-Null

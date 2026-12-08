@@ -1,7 +1,8 @@
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
-using System.Text.Json;
+using System.Text;
 using System.Threading;
 
 namespace AIGirlsHubNext;
@@ -53,29 +54,36 @@ public static class Metrics
 
     public static long WorkingSetMb => Process.GetCurrentProcess().WorkingSet64 / 1024 / 1024;
 
+    private static string Esc(string s) =>
+        (s ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"");
+
     public static void Write(string note = "")
     {
         try
         {
-            var snap = new
-            {
-                version = "F0.0.1-alpha",
-                note,
-                at = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
-                startupMs = StartupMs,
-                workingSetMb = WorkingSetMb,
-                gcMb = Math.Round(GC.GetTotalMemory(false) / 1024.0 / 1024.0, 1),
-                fpsAvg = FpsAvg,
-                fpsWorst = FpsWorst == double.MaxValue ? 0 : FpsWorst,
-                particles = Particles,
-                clickThrough = ClickThrough,
-                glass = GlassMode,
-                os = Environment.OSVersion.VersionString
-            };
-            var path = Path.Combine(DataDir, "metrics.json");
-            File.WriteAllText(path, JsonSerializer.Serialize(snap, new JsonSerializerOptions { WriteIndented = true }));
-            File.AppendAllText(Path.Combine(DataDir, "metrics.log"),
-                $"{snap.at}  startup={snap.startupMs:F0}ms  ws={snap.workingSetMb}MB  gc={snap.gcMb}MB  fps={snap.fpsAvg}/{snap.fpsWorst}  particles={snap.particles}  clickThrough={snap.clickThrough}  glass={snap.glass}  {note}\r\n");
+            var at = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+            var worst = FpsWorst == double.MaxValue ? 0 : FpsWorst;
+            var gcMb = Math.Round(GC.GetTotalMemory(false) / 1024.0 / 1024.0, 1);
+            var sb = new StringBuilder();
+            sb.Append("{\n");
+            sb.Append("  \"version\": \"F0.0.1-alpha\",\n");
+            sb.Append("  \"note\": \"").Append(Esc(note)).Append("\",\n");
+            sb.Append("  \"at\": \"").Append(at).Append("\",\n");
+            sb.Append("  \"startupMs\": ").Append(StartupMs.ToString("0.##", CultureInfo.InvariantCulture)).Append(",\n");
+            sb.Append("  \"workingSetMb\": ").Append(WorkingSetMb).Append(",\n");
+            sb.Append("  \"gcMb\": ").Append(gcMb.ToString(CultureInfo.InvariantCulture)).Append(",\n");
+            sb.Append("  \"fpsAvg\": ").Append(FpsAvg.ToString(CultureInfo.InvariantCulture)).Append(",\n");
+            sb.Append("  \"fpsWorst\": ").Append(worst.ToString(CultureInfo.InvariantCulture)).Append(",\n");
+            sb.Append("  \"particles\": ").Append(Particles).Append(",\n");
+            sb.Append("  \"clickThrough\": ").Append(ClickThrough ? "true" : "false").Append(",\n");
+            sb.Append("  \"glass\": \"").Append(Esc(GlassMode)).Append("\",\n");
+            sb.Append("  \"os\": \"").Append(Esc(Environment.OSVersion.VersionString)).Append("\"\n");
+            sb.Append("}\n");
+
+            var dir = DataDir;
+            File.WriteAllText(Path.Combine(dir, "metrics.json"), sb.ToString());
+            File.AppendAllText(Path.Combine(dir, "metrics.log"),
+                $"{at}  startup={StartupMs:F0}ms  ws={WorkingSetMb}MB  gc={gcMb}MB  fps={FpsAvg}/{worst}  particles={Particles}  clickThrough={ClickThrough}  glass={GlassMode}  {note}\r\n");
         }
         catch { }
     }
