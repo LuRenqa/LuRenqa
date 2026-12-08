@@ -13,6 +13,18 @@ public partial class App : Application
     public static ConfigStore Config { get; private set; } = null!;
     public static PetWindow? Pet { get; private set; }
     public static SettingsWindow? Settings { get; set; }
+    public static PerfWindow? Perf { get; set; }
+
+    public static void OpenPerf()
+    {
+        try
+        {
+            if (Perf is { IsVisible: true }) { Perf.Activate(); return; }
+            Perf = new PerfWindow();
+            Perf.Show();
+        }
+        catch (Exception ex) { Console.WriteLine("perf failed: " + ex.Message); }
+    }
 
     public static void OpenSettings()
     {
@@ -41,6 +53,8 @@ public partial class App : Application
             Pet = _window;
             desktop.MainWindow = _window;
             TryInitTray(desktop, _window);
+            if (Environment.GetEnvironmentVariable("F0_OPEN_PERF") == "1")
+                Avalonia.Threading.Dispatcher.UIThread.Post(OpenPerf, Avalonia.Threading.DispatcherPriority.Background);
             if (Environment.GetEnvironmentVariable("F0_OPEN_SETTINGS") == "1")
                 Avalonia.Threading.Dispatcher.UIThread.Post(OpenSettings, Avalonia.Threading.DispatcherPriority.Background);
         }
@@ -79,6 +93,8 @@ public partial class App : Application
         var show = new NativeMenuItem(I18n.T("menuShow", Lang));
         show.Click += (_, _) => { window.Show(); window.Activate(); };
         var settings = new NativeMenuItem("设置 / Settings");
+        var perf = new NativeMenuItem("性能监控 / Monitor");
+        perf.Click += (_, _) => OpenPerf();
         settings.Click += (_, _) => OpenSettings();
         var hide = new NativeMenuItem(I18n.T("menuHide", Lang));
         hide.Click += (_, _) => window.Hide();
@@ -87,6 +103,7 @@ public partial class App : Application
         menu.Items.Add(show);
         menu.Items.Add(hide);
         menu.Items.Add(settings);
+        menu.Items.Add(perf);
         menu.Items.Add(new NativeMenuItemSeparator());
         menu.Items.Add(quit);
         return menu;

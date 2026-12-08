@@ -88,3 +88,17 @@ dotnet run -c Release
 自检现在 **17 passed / 0 failed**。两窗同开实测：冷启动 376 ms、内存 169 MB、59.9 fps。
 
 已知简化（后续补）：设置窗口文案暂时只有中文；背景选择暂只改配置，未做设置窗自身的背景渲染。
+
+## P1 进度（回合 4 · 性能监控）
+
+| 能力 | 实现 | 验证 |
+|---|---|---|
+| 传感器 | `Sensors/SensorService.cs`：反射加载安装目录 `lhm/LibreHardwareMonitorLib.dll`，**自定义 AssemblyLoadContext 解析同目录依赖**（.NET 8 不会自动找） | `--sensors` 实测：CPU 48–52°C/52–58W、双 GPU、内存 |
+| 兜底 | LHM 失败自动退 `PerformanceCounter`（CPU 总占用 / 可用内存） | 有 fallback 分支 |
+| 监控窗口 | `PerfWindow`：CPU / 内存 / 每张 GPU 一张卡，1 秒采样 + 折线 | 截图可见实时数值 |
+| 折线 | `Sparkline`：环形历史 + 自适应缩放，Skia 直接画 | 曲线随负载变化 |
+| 入口 | 桌宠右键 / 托盘菜单「性能监控」 | 已接 |
+
+实测（桌宠 + 监控两窗）：启动 401 ms、内存 194 MB（LHM 驱动 + 采样线程）、桌宠 59.9 fps。
+
+已知简化：暂无录制/HTML 报告；风扇这台机器 LHM 报 0（按 >0 才显示）。

@@ -1,0 +1,30 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="AIGirlsHubNext.PerfWindow"
+        Title="性能监控"
+        Width="880" Height="680"
+        SystemDecorations="None"
+        CanResize="False"
+        WindowStartupLocation="CenterScreen"
+        TransparencyLevelHint="Transparent"
+        Background="Transparent">
+  <Border Margin="10" CornerRadius="18" Background="#F2F5FA" BorderBrush="#22000000" BorderThickness="1">
+    <Grid RowDefinitions="Auto,*,Auto">
+      <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="22,14,14,6">
+        <StackPanel>
+          <TextBlock x:Name="TitleText" Text="性能监控" FontSize="18" FontWeight="SemiBold" Foreground="#FF1C2433" />
+          <TextBlock x:Name="SubText" FontSize="12" Foreground="#FF6B7688" Margin="0,2,0,0" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
+          <Button x:Name="MinBtn" Content="—" Width="36" Height="26" />
+          <Button x:Name="CloseBtn" Content="✕" Width="36" Height="26" />
+        </StackPanel>
+      </Grid>
+      <ScrollViewer Grid.Row="1" Margin="22,6,22,6">
+        <StackPanel x:Name="Cards" Spacing="10" />
+      </ScrollViewer>
+      <TextBlock x:Name="FootText" Grid.Row="2" Margin="22,4,22,14" FontSize="11.5" Foreground="#FF7A8598"
+                 Text="每秒采样一次；数据源：LibreHardwareMonitor（失败自动退回 CIM/性能计数器）" />
+    </Grid>
+  </Border>
+</Window>

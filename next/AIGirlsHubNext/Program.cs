@@ -15,6 +15,8 @@ internal static class Program
     {
         if (args.Any(a => a.Equals("--selftest", StringComparison.OrdinalIgnoreCase)))
             return SelfTest.Run();
+        if (args.Any(a => a.Equals("--sensors", StringComparison.OrdinalIgnoreCase)))
+            return SensorProbe.Run();
 
         _single = new SingleInstance(ConfigStore.MutexName);
         if (!_single.IsFirst)

@@ -193,6 +193,7 @@ public partial class PetWindow : Window
         });
 
         Add("设置 / Settings", () => App.OpenSettings());
+        Add("性能监控 / Monitor", () => App.OpenPerf());
         Add(I18n.T("menuQuit", l), () => Environment.Exit(0));
 
         Root.ContextMenu = menu;
