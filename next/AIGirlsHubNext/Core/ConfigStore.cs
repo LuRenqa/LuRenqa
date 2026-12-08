@@ -37,6 +37,13 @@ public sealed class ConfigStore
         set => Set("lang", value);
     }
 
+    /// <summary>当前桌宠形象（whale/neko/…）。</summary>
+    public string PetId
+    {
+        get => GetString("petId", "neko");
+        set => Set("petId", value);
+    }
+
     public string UiBackground
     {
         get => GetString("uiBackground", "mimo");

@@ -59,3 +59,16 @@ dotnet run -c Release
 | 自检 | `AIGirlsHubNext.exe --selftest` → 14 项断言 + 写 `%LOCALAPPDATA%\AI娘集中营-F0\selftest.txt` | 14 passed / 0 failed |
 
 接入后实测：冷启动 403 ms、常驻 140 MB、500 粒子 59.9 fps、磨砂 swca-acrylic。
+
+## P1 进度（回合 2 · 桌宠本体）
+
+| 能力 | 实现 | 验证 |
+|---|---|---|
+| 素材定位 | `PetAssets.cs`：env `AIHUB_ASSET_ROOT` → `D:\AI娘集中营` → 开发目录，自动找 esports/icons | 读到 neko 立绘 |
+| 立绘显示 | 按显示宽度解码（320px，避免整幅 1024×1536 进内存） | 截图可见 |
+| 呼吸/浮动 | vsync 帧回调里改 `ScaleTransform`/`TranslateTransform`（围绕底边） | 59.9 fps |
+| 气泡 | 点击/菜单触发，从安装目录 `mutter-lines.txt` 取真实台词，淡入淡出 | 截图 "写首俳句吧…" |
+| 拖拽 | 增量位移 + 3px 阈值区分点击与拖动 | 手测 |
+| 形象切换 | 右键菜单循环 9 只（whale/neko/glm/grok/kimi/qwen/mimo/gptniang/xiaoke），写回 `petId` | 配置已落盘 |
+
+接入后实测：冷启动 **314 ms**、常驻 **151–153 MB**（含贴图）、500 粒子 **59.9 fps**、磨砂 swca-acrylic、自检 14/14。
