@@ -113,3 +113,15 @@ dotnet run -c Release
 | 测试钩子 | `F0_PERF_RECORD=<秒>` 自动开始并到点停止出报告；`F0_OPEN_PERF=1` 启动即开监控 | 自动化验证 |
 
 实测：记录 12 秒 → `%LOCALAPPDATA%\AI娘集中营\reports\性能记录-*.html`，CPU 平均 11%/峰值 16%/温度峰值 50°C、内存峰值 41%、GPU1 平均 48%、GPU2 平均 76% 全部与实时数据一致。
+
+## P1 进度（回合 6 · 打包与安装）
+
+| 能力 | 实现 | 验证 |
+|---|---|---|
+| 发布 | 框架依赖 + ReadyToRun 多文件发布（`dist/f0-pkg`） | 启动正常 |
+| 打包 | `installer/build-package.ps1`：exe 全家桶 + assets（esports/icons/lhm/mutter）+ 安装脚本 | `dist/F0.0.1-alpha`（60.7 MB） |
+| 安装 | `install.ps1`：检查 .NET 8 Desktop Runtime → 复制 → 桌面/开始菜单快捷方式 → 登记「应用与功能」 | 装到 `D:\AI娘集中营-F0` ✅ |
+| 卸载 | `uninstall.ps1`：停进程 → 删快捷方式/注册表 → 延时删目录（保留用户配置） | 目录/快捷方式/注册表全清 ✅，`settings.json` 保留 ✅ |
+| 运行 | 已安装版从自身 `assets/` 找素材（`PetAssets` 新增 BaseDirectory/assets 候选） | 截图：启动 473ms、148MB、59.9fps |
+
+**已知问题**：`PublishSingleFile=true`（框架依赖）在本机启动即崩溃（`0xC0000602`），自包含单文件可用但内存 219MB；因此打包采用多文件发布。

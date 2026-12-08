@@ -37,6 +37,10 @@ public static class PetAssets
 
     private static IEnumerable<string?> Candidates()
     {
+        // 安装包形态：exe 旁边的 assets/
+        var local = Path.Combine(AppContext.BaseDirectory, "assets");
+        if (Directory.Exists(local)) yield return local;
+
         var env = Environment.GetEnvironmentVariable("AIHUB_ASSET_ROOT");
         if (!string.IsNullOrWhiteSpace(env)) yield return env;
 
