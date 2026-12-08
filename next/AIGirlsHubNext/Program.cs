@@ -1,18 +1,31 @@
 using System;
+using System.Linq;
 using Avalonia;
+using AIGirlsHubNext.Core;
 
 namespace AIGirlsHubNext;
 
 internal static class Program
 {
-    // 冷启动计时起点：进程 Main 刚进入
     public static readonly DateTime StartedAtUtc = DateTime.UtcNow;
+    private static SingleInstance? _single;
 
     [STAThread]
-    public static void Main(string[] args)
+    public static int Main(string[] args)
     {
+        if (args.Any(a => a.Equals("--selftest", StringComparison.OrdinalIgnoreCase)))
+            return SelfTest.Run();
+
+        _single = new SingleInstance(ConfigStore.MutexName);
+        if (!_single.IsFirst)
+        {
+            Console.WriteLine("AI娘集中营 F0 已在运行");
+            return 0;
+        }
+
         Metrics.Start();
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        return 0;
     }
 
     public static AppBuilder BuildAvaloniaApp()

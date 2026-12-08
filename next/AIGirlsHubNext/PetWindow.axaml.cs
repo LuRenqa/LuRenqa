@@ -1,17 +1,17 @@
 using System;
 using System.Diagnostics;
-using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Threading;
+using AIGirlsHubNext.Core;
 using AIGirlsHubNext.Native;
 
 namespace AIGirlsHubNext;
 
 public partial class PetWindow : Window
 {
+    private readonly ConfigStore _cfg;
     private readonly DispatcherTimer _hud = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private TimeSpan _last;
@@ -21,12 +21,20 @@ public partial class PetWindow : Window
     private bool _dragging;
     private int _particles = 500;
 
-    public PetWindow()
+    private string Lang => I18n.Normalize(_cfg.Lang);
+
+    // XAML 运行时加载器要求无参构造（正常启动走带参构造）
+    public PetWindow() : this(App.Config ?? ConfigStore.Load()) { }
+
+    public PetWindow(ConfigStore cfg)
     {
+        _cfg = cfg;
         InitializeComponent();
+        Title = I18n.T("appTitle", Lang) + " F0.0.1-alpha";
         Opened += OnOpened;
         Closing += (_, _) => Metrics.Write("closing");
-        _hud.Tick += (_, _) => UpdateHud();
+        _hud.Tick += (_, _) => { UpdateHud(); };
+        _hud.Start();
         BuildMenu();
     }
 
@@ -38,7 +46,6 @@ public partial class PetWindow : Window
         SetParticles(_particles);
         _last = _clock.Elapsed;
         RequestNextFrame();
-        _hud.Start();
         UpdateHud();
         Metrics.Write("opened");
     }
@@ -63,48 +70,67 @@ public partial class PetWindow : Window
     {
         _particles = n;
         Particles.Seed(n);
+        UpdateHud();
     }
 
     private void UpdateHud()
     {
-        var mode = _clickThrough ? "穿透 ON" : "穿透 OFF";
+        var l = Lang;
+        var mode = _clickThrough ? I18n.T("hudClickOn", l) : I18n.T("hudClickOff", l);
         Hud.Text =
-            "版本 F0.0.1-alpha（Avalonia / Skia）\n" +
-            $"冷启动 {Metrics.StartupMs:F0} ms   常驻 {Metrics.WorkingSetMb} MB\n" +
-            $"帧率 {Metrics.FpsAvg:F1} fps（最低 {Metrics.FpsWorst:F1}）  粒子 {_particles}\n" +
-            $"磨砂 {Metrics.GlassMode}   {mode}\n" +
-            "右键：穿透 / 粒子 / 复制指标 / 退出";
+            $"{I18n.T("hudVersion", l)} F0.0.1-alpha（Avalonia / Skia）\n" +
+            $"{I18n.T("hudStartup", l)} {Metrics.StartupMs:F0} ms   {I18n.T("hudMemory", l)} {Metrics.WorkingSetMb} MB\n" +
+            $"{I18n.T("hudFps", l)} {Metrics.FpsAvg:F1} fps（{I18n.T("hudWorst", l)} {Metrics.FpsWorst:F1}）  {I18n.T("hudParticles", l)} {_particles}\n" +
+            $"{I18n.T("hudGlass", l)} {Metrics.GlassMode}   {mode}\n" +
+            $"{I18n.T("hudHint", l)}   ·  lang={l}";
         if (DateTime.Now.Second % 5 == 0) Metrics.Write("hud");
     }
 
     private void BuildMenu()
     {
+        var l = Lang;
         var menu = new ContextMenu();
-        var items = new (string Text, Action Run)[]
+        void Add(string header, Action run)
         {
-            ("切换点击穿透", () =>
-            {
-                _clickThrough = !_clickThrough;
-                Glass.SetClickThrough(_hwnd, _clickThrough);
-                Metrics.ClickThrough = _clickThrough;
-                UpdateHud();
-            }),
-            ("粒子 100", () => SetParticles(100)),
-            ("粒子 500", () => SetParticles(500)),
-            ("粒子 1000", () => SetParticles(1000)),
-            ("复制指标到剪贴板", async () =>
-            {
-                var txt = $"F0.0.1-alpha startup={Metrics.StartupMs:F0}ms ws={Metrics.WorkingSetMb}MB fps={Metrics.FpsAvg}/{Metrics.FpsWorst} glass={Metrics.GlassMode}";
-                if (Clipboard is { } cb) await cb.SetTextAsync(txt);
-            }),
-            ("退出", () => Environment.Exit(0)),
-        };
-        foreach (var (text, run) in items)
-        {
-            var mi = new MenuItem { Header = text };
-            mi.Click += (_, _) => run();
+            var mi = new MenuItem { Header = header };
+            mi.Click += (_, _) => { run(); BuildMenu(); UpdateHud(); };
             menu.Items.Add(mi);
         }
+
+        Add(I18n.T("menuClick", l), () =>
+        {
+            _clickThrough = !_clickThrough;
+            Glass.SetClickThrough(_hwnd, _clickThrough);
+            Metrics.ClickThrough = _clickThrough;
+        });
+        Add(I18n.T("menuP100", l), () => SetParticles(100));
+        Add(I18n.T("menuP500", l), () => SetParticles(500));
+        Add(I18n.T("menuP1000", l), () => SetParticles(1000));
+
+        var langMenu = new MenuItem { Header = "Language / 语言" };
+        foreach (var (code, name) in new[] { ("zh-CN", "简体中文"), ("zh-TW", "繁體中文"), ("en", "English") })
+        {
+            var mi = new MenuItem { Header = name, ToggleType = MenuItemToggleType.Radio, IsChecked = l == code };
+            mi.Click += (_, _) =>
+            {
+                _cfg.Lang = code;
+                _cfg.Save();
+                Title = I18n.T("appTitle", Lang) + " F0.0.1-alpha";
+                BuildMenu();
+                UpdateHud();
+            };
+            langMenu.Items.Add(mi);
+        }
+        menu.Items.Add(langMenu);
+
+        Add("复制指标 / Copy", async () =>
+        {
+            var txt = $"F0.0.1-alpha startup={Metrics.StartupMs:F0}ms ws={Metrics.WorkingSetMb}MB fps={Metrics.FpsAvg}/{Metrics.FpsWorst} glass={Metrics.GlassMode} lang={Lang}";
+            try { if (Clipboard is { } cb) await cb.SetTextAsync(txt); } catch { }
+        });
+
+        Add(I18n.T("menuQuit", l), () => Environment.Exit(0));
+
         Root.ContextMenu = menu;
     }
 
@@ -125,9 +151,7 @@ public partial class PetWindow : Window
         base.OnPointerMoved(e);
         if (!_dragging) return;
         var cur = e.GetPosition(this);
-        Position = new PixelPoint(
-            Position.X + (int)(cur.X - _dragStart.X),
-            Position.Y + (int)(cur.Y - _dragStart.Y));
+        Position = new PixelPoint(Position.X + (int)(cur.X - _dragStart.X), Position.Y + (int)(cur.Y - _dragStart.Y));
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)

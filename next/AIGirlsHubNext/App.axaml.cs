@@ -1,54 +1,75 @@
+using System;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Media.Imaging;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
-using System;
+using AIGirlsHubNext.Core;
 
 namespace AIGirlsHubNext;
 
 public partial class App : Application
 {
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public static ConfigStore Config { get; private set; } = null!;
+    public static string Lang => I18n.Normalize(Config.Lang);
 
-    private Window? _window;
+    private PetWindow? _window;
     private TrayIcon? _tray;
+
+    public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
     public override void OnFrameworkInitializationCompleted()
     {
+        Config = ConfigStore.Load();
+
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            _window = new PetWindow();
+            _window = new PetWindow(Config);
             desktop.MainWindow = _window;
-
-            try
-            {
-                using var icon = AssetLoader.Open(new Uri("avares://AIGirlsHubNext/Assets/app.ico"));
-                _tray = new TrayIcon
-                {
-                    Icon = new WindowIcon(icon),
-                    ToolTipText = "AI娘集中营 F0.0.1-alpha",
-                };
-                var menu = new NativeMenu();
-                var show = new NativeMenuItem("显示窗口");
-                show.Click += (_, _) => { _window.Show(); _window.Activate(); };
-                var hide = new NativeMenuItem("隐藏窗口");
-                hide.Click += (_, _) => _window.Hide();
-                var quit = new NativeMenuItem("退出");
-                quit.Click += (_, _) => desktop.Shutdown();
-                menu.Items.Add(show);
-                menu.Items.Add(hide);
-                menu.Items.Add(new NativeMenuItemSeparator());
-                menu.Items.Add(quit);
-                _tray.Menu = menu;
-                _tray.IsVisible = true;
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine("tray failed: " + ex.Message);
-            }
+            TryInitTray(desktop, _window);
         }
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private void TryInitTray(IClassicDesktopStyleApplicationLifetime desktop, PetWindow window)
+    {
+        try
+        {
+            using var icon = AssetLoader.Open(new Uri("avares://AIGirlsHubNext/Assets/app.ico"));
+            _tray = new TrayIcon
+            {
+                Icon = new WindowIcon(icon),
+                ToolTipText = I18n.T("appTitle", Lang) + " F0.0.1-alpha",
+            };
+            _tray.Menu = BuildTrayMenu(desktop, window);
+            _tray.IsVisible = true;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("tray failed: " + ex.Message);
+        }
+    }
+
+    public void RebuildTrayMenu(IClassicDesktopStyleApplicationLifetime desktop, PetWindow window)
+    {
+        if (_tray is null) return;
+        _tray.ToolTipText = I18n.T("appTitle", Lang) + " F0.0.1-alpha";
+        _tray.Menu = BuildTrayMenu(desktop, window);
+    }
+
+    private static NativeMenu BuildTrayMenu(IClassicDesktopStyleApplicationLifetime desktop, PetWindow window)
+    {
+        var menu = new NativeMenu();
+        var show = new NativeMenuItem(I18n.T("menuShow", Lang));
+        show.Click += (_, _) => { window.Show(); window.Activate(); };
+        var hide = new NativeMenuItem(I18n.T("menuHide", Lang));
+        hide.Click += (_, _) => window.Hide();
+        var quit = new NativeMenuItem(I18n.T("menuQuit", Lang));
+        quit.Click += (_, _) => desktop.Shutdown();
+        menu.Items.Add(show);
+        menu.Items.Add(hide);
+        menu.Items.Add(new NativeMenuItemSeparator());
+        menu.Items.Add(quit);
+        return menu;
     }
 }

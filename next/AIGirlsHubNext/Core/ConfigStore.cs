@@ -1,0 +1,179 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace AIGirlsHubNext.Core;
+
+/// <summary>
+/// 配置读写：直接对 PowerShell 版的 settings.json（version 9）做增量修改，
+/// 未知字段原样保留；API Key 用 DPAPI(CurrentUser) 加密，落盘只有 apiKeyEnc。
+/// </summary>
+public sealed class ConfigStore
+{
+    public const int FormatVersion = 9;
+    public const string MutexName = "AIGirlsHub-F0";
+
+    private readonly string _path;
+    private JsonObject _root;
+
+    private ConfigStore(string path, JsonObject root)
+    {
+        _path = path;
+        _root = root;
+    }
+
+    public static string DataDir => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AI娘集中营");
+
+    public static string DefaultPath => Path.Combine(DataDir, "settings.json");
+
+    public string Lang
+    {
+        get => GetString("lang", I18n.DetectDefault());
+        set => Set("lang", value);
+    }
+
+    public string UiBackground
+    {
+        get => GetString("uiBackground", "mimo");
+        set => Set("uiBackground", value);
+    }
+
+    public bool Glass
+    {
+        get => GetBool("glass", true);
+        set => Set("glass", value);
+    }
+
+    public bool OpenOnStart
+    {
+        get => GetBool("openOnStart", false);
+        set => Set("openOnStart", value);
+    }
+
+    public int AlertCpu
+    {
+        get => GetInt("alertCpu", 85);
+        set => Set("alertCpu", value);
+    }
+
+    public int AlertGpu
+    {
+        get => GetInt("alertGpu", 85);
+        set => Set("alertGpu", value);
+    }
+
+    /// <summary>已加密的 API Key（Base64 DPAPI）。空串表示没有。</summary>
+    public string ApiKeyEnc => GetString("apiKeyEnc", "");
+
+    public string ApiKey
+    {
+        get => Unprotect(ApiKeyEnc);
+    }
+
+    public void SetApiKey(string plain)
+    {
+        Set("apiKeyEnc", Protect(plain ?? ""));
+        // 旧版明文不留在文件里
+        if (_root.ContainsKey("apiKey")) _root.Remove("apiKey");
+    }
+
+    public static ConfigStore Load(string? path = null)
+    {
+        path ??= DefaultPath;
+        JsonObject root;
+        try
+        {
+            if (File.Exists(path))
+                root = JsonNode.Parse(File.ReadAllText(path)) as JsonObject ?? new JsonObject();
+            else
+                root = new JsonObject();
+        }
+        catch
+        {
+            // 坏文件不覆盖：备份后重建
+            try { File.Copy(path, path + ".bad-" + DateTime.Now.ToString("yyyyMMddHHmmss"), true); } catch { }
+            root = new JsonObject();
+        }
+
+        var store = new ConfigStore(path, root);
+        store.EnsureDefaults();
+        return store;
+    }
+
+    private void EnsureDefaults()
+    {
+        if (!_root.ContainsKey("version")) Set("version", FormatVersion);
+        if (!_root.ContainsKey("lang")) Set("lang", I18n.DetectDefault());
+        if (!_root.ContainsKey("uiBackground")) Set("uiBackground", "mimo");
+        if (!_root.ContainsKey("glass")) Set("glass", true);
+        if (!_root.ContainsKey("alertCpu")) Set("alertCpu", 85);
+        if (!_root.ContainsKey("alertGpu")) Set("alertGpu", 85);
+    }
+
+    public void Save()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+        Set("version", FormatVersion);
+        var json = _root.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        var tmp = _path + ".tmp";
+        File.WriteAllText(tmp, json, new UTF8Encoding(true));
+        if (File.Exists(_path)) File.Replace(tmp, _path, null);
+        else File.Move(tmp, _path);
+    }
+
+    public string RawJson => _root.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+
+    // ── 基础读写 ────────────────────────────────────────────────
+    private string GetString(string key, string def)
+    {
+        try { return _root[key]?.GetValue<string>() ?? def; } catch { return def; }
+    }
+
+    private bool GetBool(string key, bool def)
+    {
+        try { return _root[key]?.GetValue<bool>() ?? def; } catch { return def; }
+    }
+
+    private int GetInt(string key, int def)
+    {
+        try { return _root[key]?.GetValue<int>() ?? def; } catch { return def; }
+    }
+
+    private void Set(string key, JsonNode? value) => _root[key] = value;
+
+    private void Set(string key, string value) => _root[key] = JsonValue.Create(value);
+
+    private void Set(string key, bool value) => _root[key] = JsonValue.Create(value);
+
+    private void Set(string key, int value) => _root[key] = JsonValue.Create(value);
+
+    // ── DPAPI ──────────────────────────────────────────────────
+    public static string Protect(string plain)
+    {
+        if (string.IsNullOrEmpty(plain)) return "";
+        var bytes = ProtectedData.Protect(Encoding.UTF8.GetBytes(plain), null, DataProtectionScope.CurrentUser);
+        return Convert.ToBase64String(bytes);
+    }
+
+    public static string Unprotect(string enc)
+    {
+        if (string.IsNullOrEmpty(enc)) return "";
+        try
+        {
+            var bytes = ProtectedData.Unprotect(Convert.FromBase64String(enc), null, DataProtectionScope.CurrentUser);
+            return Encoding.UTF8.GetString(bytes);
+        }
+        catch { return ""; }
+    }
+
+    public static IReadOnlyList<string> KnownKeys => new[]
+    {
+        "version", "lang", "uiBackground", "glass", "openOnStart", "autoStartPet",
+        "alertCpu", "alertGpu", "apiKey", "apiKeyEnc", "lastRunVersion", "reportDir", "enabled", "bg"
+    };
+}

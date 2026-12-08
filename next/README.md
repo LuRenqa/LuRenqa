@@ -45,3 +45,17 @@ dotnet run -c Release
 ## 下一步（P1）
 
 配置读写（兼容 `settings.json` v9）→ 多语言 → 托盘/单实例 → 安装器 payload。
+
+## P1 进度（2026-12-08）
+
+已落地底座：
+
+| 能力 | 实现 | 验证 |
+|---|---|---|
+| 配置读写 | `Core/ConfigStore.cs`：直接增量读写 PowerShell 版 `settings.json`(v9)，未知字段原样保留 | `--selftest` 通过 |
+| API Key | DPAPI(CurrentUser) 加密，落盘只有 `apiKeyEnc`，旧明文自动清除 | 往返 + 无明文断言 |
+| 多语言 | `Core/I18n.cs`：zh-CN / zh-TW / en，右键菜单可实时切换 | 三语断言 |
+| 单实例 | `Core/SingleInstance.cs`：命名互斥体，第二次启动直接退出 | 实测只留 1 个进程 |
+| 自检 | `AIGirlsHubNext.exe --selftest` → 14 项断言 + 写 `%LOCALAPPDATA%\AI娘集中营-F0\selftest.txt` | 14 passed / 0 failed |
+
+接入后实测：冷启动 403 ms、常驻 140 MB、500 粒子 59.9 fps、磨砂 swca-acrylic。
