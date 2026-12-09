@@ -8,6 +8,8 @@
         Background="Transparent"
         TransparencyLevelHint="Transparent"
         ExtendClientAreaToDecorationsHint="True"
+        SystemDecorations="None"
+        ExtendClientAreaChromeHints="NoChrome"
         CanResize="True"
         RequestedThemeVariant="Light">
   <Grid>

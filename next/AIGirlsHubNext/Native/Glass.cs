@@ -93,6 +93,28 @@ public static class Glass
         return "none";
     }
 
+    /// <summary>关闭系统磨砂（ACCENT_DISABLED），配合「高斯模糊」开关的关闭态。</summary>
+    public static void Disable(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        try
+        {
+            int zero = 0;
+            DwmSetWindowAttribute(hwnd, 38, ref zero, 4);
+            var accent = new AccentPolicy { AccentState = 0, AccentFlags = 0, GradientColor = 0 };
+            var size = Marshal.SizeOf<AccentPolicy>();
+            var ptr = Marshal.AllocHGlobal(size);
+            try
+            {
+                Marshal.StructureToPtr(accent, ptr, false);
+                var data = new WindowCompositionAttributeData { Attribute = 19, Data = ptr, SizeOfData = size };
+                SetWindowCompositionAttribute(hwnd, ref data);
+            }
+            finally { Marshal.FreeHGlobal(ptr); }
+        }
+        catch { }
+    }
+
     /// <summary>点击穿透开关（桌宠用）。</summary>
     public static void SetClickThrough(IntPtr hwnd, bool on)
     {

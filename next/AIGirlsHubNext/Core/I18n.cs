@@ -44,8 +44,8 @@ public static class I18n
             ["en"] = "Right-click: click-through / particles / copy metrics / quit"
         },
         ["secGeneral"] = new() { ["zh-CN"] = "通用", ["zh-TW"] = "通用", ["en"] = "General" },
-        ["glass"] = new() { ["zh-CN"] = "液态玻璃", ["zh-TW"] = "液態玻璃", ["en"] = "Liquid glass" },
-        ["glassHint"] = new() { ["zh-CN"] = "关掉后窗口为浅色实底", ["zh-TW"] = "關掉後視窗為淺色實底", ["en"] = "Off: solid light background" },
+        ["glass"] = new() { ["zh-CN"] = "高斯模糊", ["zh-TW"] = "高斯模糊", ["en"] = "Gaussian blur" },
+        ["glassHint"] = new() { ["zh-CN"] = "关掉后为全透明液态玻璃（彩虹边）", ["zh-TW"] = "關掉後為全透明液態玻璃（彩虹邊）", ["en"] = "Off: clear liquid glass with rainbow rim" },
         ["openOnStart"] = new() { ["zh-CN"] = "启动打开设置", ["zh-TW"] = "啟動開啟設定", ["en"] = "Open settings on start" },
         ["openOnStartHint"] = new() { ["zh-CN"] = "关掉则只进托盘", ["zh-TW"] = "關掉則只進托盤", ["en"] = "Off: tray only" },
         ["tempAlert"] = new() { ["zh-CN"] = "温度提示", ["zh-TW"] = "溫度提示", ["en"] = "Temp alert" },

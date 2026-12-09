@@ -97,11 +97,11 @@ public partial class PerfWindow : Window
     private void OnOpened(object? sender, EventArgs e)
     {
         Trace("opened");
-        try { Backdrop.Apply(BgImage, Veil, App.Config?.UiBackground ?? "none", Shell); } catch { }
+        try { Backdrop.Apply(BgImage, Veil, App.Config?.UiBackground ?? "none", Shell, App.Config?.Glass ?? true); } catch { }
         try
         {
             var hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
-            if (hwnd != IntPtr.Zero) Glass.Apply(hwnd);
+            if (hwnd != IntPtr.Zero) { if (App.Config?.Glass ?? true) Glass.Apply(hwnd); else Glass.Disable(hwnd); }
         }
         catch { }
 

@@ -63,7 +63,7 @@ public partial class SettingsWindow : Window
                                                   s.WorkingArea.Y + s.WorkingArea.Height - (int)pet.Height - 60);
             }
         };
-        Backdrop.Apply(BgImage, Veil, _cfg.UiBackground, Shell);
+        Backdrop.Apply(BgImage, Veil, _cfg.UiBackground, Shell, _cfg.Glass);
         Opened += (_, _) =>
         {
             try
@@ -71,7 +71,7 @@ public partial class SettingsWindow : Window
                 var hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
                 if (hwnd != IntPtr.Zero)
                 {
-                    var mode = Glass.Apply(hwnd);
+                    if (_cfg.Glass) { var mode = Glass.Apply(hwnd); } else Glass.Disable(hwnd);
                     // iOS 液态玻璃：外壳做半透明白，磨砂交给系统
                     if (_cfg.UiBackground == "none") Shell.Background = Avalonia.Media.SolidColorBrush.Parse("#59FFFFFF");
                 }
@@ -81,13 +81,25 @@ public partial class SettingsWindow : Window
         BuildSections();
     }
 
+    private void RefreshGlass()
+    {
+        Backdrop.Apply(BgImage, Veil, _cfg.UiBackground, Shell, _cfg.Glass);
+        try
+        {
+            var hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+            if (hwnd == IntPtr.Zero) return;
+            if (_cfg.Glass) Glass.Apply(hwnd); else Glass.Disable(hwnd);
+        }
+        catch { }
+    }
+
     private void BuildSections()
     {
         Sections.Children.Clear();
         var l = Lang;
 
         var general = NewSection(T("secGeneral"));
-        general.Children.Add(Row(T("glass"), Check(_cfg.Glass, v => { _cfg.Glass = v; _cfg.Save(); Saved(); }), T("glassHint")));
+        general.Children.Add(Row(T("glass"), Check(_cfg.Glass, v => { _cfg.Glass = v; _cfg.Save(); Saved(); RefreshGlass(); }), T("glassHint")));
         general.Children.Add(Row(T("openOnStart"), Check(_cfg.OpenOnStart, v => { _cfg.OpenOnStart = v; _cfg.Save(); Saved(); }), T("openOnStartHint")));
         var temps = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         temps.Children.Add(Combo(new[] { "65", "70", "75", "80", "85", "90", "95" }, Math.Clamp(_cfg.AlertCpu, 65, 95).ToString(),
@@ -228,9 +240,17 @@ public partial class SettingsWindow : Window
     {
         var g = new Grid { ColumnDefinitions = new ColumnDefinitions(langEn ? "150,*" : "120,*"), MinHeight = 34 };
         g.Children.Add(Text(label, 13, "#FF3A4658"));
-        var holder = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        holder.Children.Add(control);
-        if (!string.IsNullOrEmpty(hint)) holder.Children.Add(Text(hint, 11.5, "#FF7A8598"));
+        var holder = new StackPanel { Spacing = 4 };
+        var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        line.Children.Add(control);
+        holder.Children.Add(line);
+        if (!string.IsNullOrEmpty(hint))
+        {
+            var h = Text(hint, 11.5, "#FF7A8598");
+            h.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
+            h.MaxWidth = 420;
+            holder.Children.Add(h);
+        }
         Grid.SetColumn(holder, 1);
         g.Children.Add(holder);
         return g;
