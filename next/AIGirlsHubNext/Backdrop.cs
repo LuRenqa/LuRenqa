@@ -10,19 +10,17 @@ namespace AIGirlsHubNext;
 public static class Backdrop
 {
     /// <summary>iOS 液态玻璃的彩虹描边（近似：多色线性渐变 + 细高光）。</summary>
-    private static IBrush Rainbow() => new LinearGradientBrush
+    /// <summary>iOS 液态玻璃的高光边：上亮下暗的白色渐变 + 柔光。</summary>
+    private static IBrush Highlight() => new LinearGradientBrush
     {
         StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-        EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+        EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
         GradientStops =
         {
-            new GradientStop(Color.Parse("#FF5F6D"), 0.00),
-            new GradientStop(Color.Parse("#FFC371"), 0.18),
-            new GradientStop(Color.Parse("#FFE066"), 0.34),
-            new GradientStop(Color.Parse("#6BCB77"), 0.50),
-            new GradientStop(Color.Parse("#4D96FF"), 0.66),
-            new GradientStop(Color.Parse("#B983FF"), 0.82),
-            new GradientStop(Color.Parse("#FF5F6D"), 1.00),
+            new GradientStop(Color.Parse("#F2FFFFFF"), 0.00),
+            new GradientStop(Color.Parse("#B8FFFFFF"), 0.18),
+            new GradientStop(Color.Parse("#3DFFFFFF"), 0.55),
+            new GradientStop(Color.Parse("#8CFFFFFF"), 1.00),
         },
     };
 
@@ -55,8 +53,8 @@ public static class Backdrop
                         {
                             // 关掉高斯模糊：更透的玻璃 + 彩虹描边（液态玻璃观感）
                             shell.Background = SolidColorBrush.Parse("#14FFFFFF");
-                            shell.BorderBrush = Rainbow();
-                            shell.BorderThickness = new Thickness(2.2);
+                            shell.BorderBrush = Highlight();
+                            shell.BorderThickness = new Thickness(1.4);
                         }
                     }
                     veil.Background = SolidColorBrush.Parse("#00000000");
@@ -104,8 +102,8 @@ public static class Backdrop
                         }
                         else
                         {
-                            shell.BorderBrush = Rainbow();
-                            shell.BorderThickness = new Thickness(1.6);
+                            shell.BorderBrush = Highlight();
+                            shell.BorderThickness = new Thickness(1.4);
                         }
                     }
                     return;

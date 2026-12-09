@@ -2,18 +2,17 @@ using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using AIGirlsHubNext.Sensors;
 
 namespace AIGirlsHubNext;
 
 /// <summary>
-/// 把传感器采样放到独立进程（--sensors-json），
+/// 把传感器采样放到独立进程（--sensors-json / --sensor-stream），
 /// 避免 LibreHardwareMonitor 扫描硬件时占满一个核心、拖慢 UI。
 /// </summary>
 public static class ExternalSampler
 {
-    private static readonly Regex Num = new(@"[-+]?\d+(\.\d+)?", RegexOptions.Compiled);
-
     public static Sample? Sample()
     {
         try
@@ -38,21 +37,14 @@ public static class ExternalSampler
                 try { p.Kill(true); } catch { }
                 return null;
             }
-            var line = FirstJsonLine(text);
-            if (line is null) return null;
-            return Parse(line);
+            foreach (var l in text.Split('\n'))
+            {
+                var t = l.Trim();
+                if (t.StartsWith("{\"src\"", StringComparison.Ordinal)) return Parse(t);
+            }
+            return null;
         }
         catch { return null; }
-    }
-
-    private static string? FirstJsonLine(string s)
-    {
-        foreach (var l in s.Split('\n'))
-        {
-            var t = l.Trim();
-            if (t.StartsWith("{\"src\"")) return t;
-        }
-        return null;
     }
 
     private static double D(string json, string key, double def = -1)
@@ -83,9 +75,9 @@ public static class ExternalSampler
         return res;
     }
 
-    private static Sample Parse(string json)
+    public static Sample Parse(string json)
     {
-        var s = new Sample
+        return new Sample
         {
             Source = Regex.Match(json, "\"src\":\"([^\"]*)\"").Groups[1].Value,
             CpuLoad = D(json, "cpu"),
@@ -101,6 +93,58 @@ public static class ExternalSampler
             GpuFan = Arr(json, "gf"),
             GpuNames = Names(json),
         };
-        return s;
+    }
+}
+
+/// <summary>常驻采样进程：--sensor-stream 每 1 秒输出一行 JSON。</summary>
+public sealed class SamplerStream : IDisposable
+{
+    private Process? _p;
+
+    public event Action<Sample>? OnSample;
+
+    public void Start()
+    {
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (string.IsNullOrEmpty(exe)) return;
+            _p = new Process
+            {
+                StartInfo = new ProcessStartInfo(exe)
+                {
+                    Arguments = "--sensor-stream",
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                },
+                EnableRaisingEvents = true,
+            };
+            _p.Start();
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    while (_p is not null && !_p.HasExited)
+                    {
+                        var line = await _p.StandardOutput.ReadLineAsync();
+                        if (line is null) break;
+                        var t = line.Trim();
+                        if (!t.StartsWith("{\"src\"", StringComparison.Ordinal)) continue;
+                        try { OnSample?.Invoke(ExternalSampler.Parse(t)); } catch { }
+                    }
+                }
+                catch { }
+            });
+        }
+        catch { }
+    }
+
+    public void Dispose()
+    {
+        try { _p?.Kill(true); } catch { }
+        try { _p?.Dispose(); } catch { }
+        _p = null;
     }
 }

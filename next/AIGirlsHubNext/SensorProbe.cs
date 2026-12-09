@@ -7,7 +7,7 @@ using AIGirlsHubNext.Sensors;
 
 namespace AIGirlsHubNext;
 
-/// <summary>`--sensors`：不开 UI，验证传感器链路是否可用；`--sensors-json`：给监控窗做独立采样进程。</summary>
+/// <summary>`--sensors`：验证传感器链路；`--sensors-json`：单次采样；`--sensor-stream`：每秒一行 JSON。</summary>
 public static class SensorProbe
 {
     public static int Run()
@@ -36,30 +36,14 @@ public static class SensorProbe
         return 0;
     }
 
-    /// <summary>独立采样进程：采样一次，输出一行 JSON（避免 LHM 在本进程里拖慢 UI）。</summary>
     public static int RunJson()
     {
         try
         {
             using var svc = new SensorService();
             svc.TryLoadLhm();
-            var s = svc.Sample();
-            var ci = CultureInfo.InvariantCulture;
-            var sb = new StringBuilder();
-            sb.Append("{\"src\":\"").Append(s.Source).Append("\",");
-            sb.Append("\"cpu\":").Append(s.CpuLoad.ToString("0.##", ci)).Append(',');
-            sb.Append("\"ct\":").Append(s.CpuTemp.ToString("0.##", ci)).Append(',');
-            sb.Append("\"cp\":").Append(s.CpuPower.ToString("0.##", ci)).Append(',');
-            sb.Append("\"mu\":").Append(s.MemUsedMb.ToString("0", ci)).Append(',');
-            sb.Append("\"mt\":").Append(s.MemTotalMb.ToString("0", ci)).Append(',');
-            sb.Append("\"mp\":").Append(s.MemPct.ToString("0.##", ci)).Append(',');
-            sb.Append("\"cn\":\"").Append(Esc(s.CpuName)).Append("\",");
-            sb.Append("\"gn\":[").Append(string.Join(",", s.GpuNames.Select(n => "\"" + Esc(n) + "\""))).Append("],");
-            sb.Append("\"gl\":[").Append(string.Join(",", s.GpuLoad.Select(v => v.ToString("0.##", ci)))).Append("],");
-            sb.Append("\"gt\":[").Append(string.Join(",", s.GpuTemp.Select(v => v.ToString("0.##", ci)))).Append("],");
-            sb.Append("\"gp\":[").Append(string.Join(",", s.GpuPower.Select(v => v.ToString("0.##", ci)))).Append("],");
-            sb.Append("\"gf\":[").Append(string.Join(",", s.GpuFan.Select(v => v.ToString("0.##", ci)))).Append("]}");
-            var bytes = Encoding.UTF8.GetBytes(sb.ToString() + "\n");
+            var line = Json(svc.Sample());
+            var bytes = Encoding.UTF8.GetBytes(line + "\n");
             using var stdout = Console.OpenStandardOutput();
             stdout.Write(bytes, 0, bytes.Length);
             stdout.Flush();
@@ -67,9 +51,48 @@ public static class SensorProbe
         }
         catch (Exception ex)
         {
-            Console.WriteLine("{\"src\":\"error\",\"err\":\"" + ex.Message.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"}");
+            Console.WriteLine("{\"src\":\"error\",\"err\":\"" + Esc(ex.Message) + "\"}");
             return 1;
         }
+    }
+
+    /// <summary>常驻采样：每 1 秒输出一行 JSON，供监控窗流式读取。</summary>
+    public static int RunStream()
+    {
+        using var svc = new SensorService();
+        svc.TryLoadLhm();
+        using var stdout = Console.OpenStandardOutput();
+        while (true)
+        {
+            try
+            {
+                var bytes = Encoding.UTF8.GetBytes(Json(svc.Sample()) + "\n");
+                stdout.Write(bytes, 0, bytes.Length);
+                stdout.Flush();
+            }
+            catch { }
+            Thread.Sleep(1000);
+        }
+    }
+
+    private static string Json(Sample s)
+    {
+        var ci = CultureInfo.InvariantCulture;
+        var sb = new StringBuilder();
+        sb.Append("{\"src\":\"").Append(Esc(s.Source)).Append("\",");
+        sb.Append("\"cpu\":").Append(s.CpuLoad.ToString("0.##", ci)).Append(',');
+        sb.Append("\"ct\":").Append(s.CpuTemp.ToString("0.##", ci)).Append(',');
+        sb.Append("\"cp\":").Append(s.CpuPower.ToString("0.##", ci)).Append(',');
+        sb.Append("\"mu\":").Append(s.MemUsedMb.ToString("0", ci)).Append(',');
+        sb.Append("\"mt\":").Append(s.MemTotalMb.ToString("0", ci)).Append(',');
+        sb.Append("\"mp\":").Append(s.MemPct.ToString("0.##", ci)).Append(',');
+        sb.Append("\"cn\":\"").Append(Esc(s.CpuName)).Append("\",");
+        sb.Append("\"gn\":[").Append(string.Join(",", s.GpuNames.Select(n => "\"" + Esc(n) + "\""))).Append("],");
+        sb.Append("\"gl\":[").Append(string.Join(",", s.GpuLoad.Select(v => v.ToString("0.##", ci)))).Append("],");
+        sb.Append("\"gt\":[").Append(string.Join(",", s.GpuTemp.Select(v => v.ToString("0.##", ci)))).Append("],");
+        sb.Append("\"gp\":[").Append(string.Join(",", s.GpuPower.Select(v => v.ToString("0.##", ci)))).Append("],");
+        sb.Append("\"gf\":[").Append(string.Join(",", s.GpuFan.Select(v => v.ToString("0.##", ci)))).Append("]}");
+        return sb.ToString();
     }
 
     private static string Esc(string s) => (s ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"");

@@ -19,6 +19,8 @@ public partial class PerfWindow : Window
 {
     private readonly SensorService _svc = App.SharedSensors;
     private readonly FpsMonitor _fps = new();
+    private readonly SamplerStream _stream = new();
+    private Sample? _last;
     private readonly CancellationTokenSource _cts = new();
     private readonly Recorder _rec = new();
     private readonly Dictionary<string, Card> _map = new();
@@ -101,13 +103,8 @@ public partial class PerfWindow : Window
     private void OnOpened(object? sender, EventArgs e)
     {
         Trace("opened");
-        try { Backdrop.Apply(BgImage, Veil, App.Config?.UiBackground ?? "none", Shell, App.Config?.Glass ?? true); } catch { }
-        try
-        {
-            var hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
-            if (hwnd != IntPtr.Zero) { if (App.Config?.Glass ?? true) Glass.Apply(hwnd); else Glass.Disable(hwnd); }
-        }
-        catch { }
+        try { EportsStyle(); } catch { }
+
 
         PopulateTargets();
         PopulateDisks();
@@ -124,6 +121,21 @@ public partial class PerfWindow : Window
         _fps.Start();
         // LHM 初始化较慢（5-8s）：先跑 CIM 采样，LHM 好了再自动切过去
         _ = Loop();
+    }
+
+    private void EportsStyle()
+    {
+        Shell.Background = Avalonia.Media.SolidColorBrush.Parse("#FF0B1220");
+        Shell.BorderBrush = Avalonia.Media.SolidColorBrush.Parse("#33E0FFFF");
+        Shell.BorderThickness = new Avalonia.Thickness(1);
+        Veil.Background = Avalonia.Media.SolidColorBrush.Parse("#00000000");
+        BgImage.IsVisible = false;
+        try
+        {
+            var hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+            if (hwnd != IntPtr.Zero) Glass.Disable(hwnd);
+        }
+        catch { }
     }
 
     private int SelectedPid() => _target.SelectedItem is TargetItem t ? t.Pid : 0;
@@ -194,14 +206,14 @@ public partial class PerfWindow : Window
     private void AddCard(string key, string title, string sub, string color, int insertIndex = -1)
     {
         var line = new Sparkline { Height = 44, Max = 100, Stroke = Color.Parse(color) };
-        var value = new TextBlock { FontSize = 16, FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(Color.Parse("#16202E")), Text = "—" };
-        var subText = new TextBlock { FontSize = 12, Foreground = new SolidColorBrush(Color.Parse("#5A6B80")), Text = sub };
+        var value = new TextBlock { FontSize = 16, FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(Color.Parse("#EAF9FF")), Text = "—" };
+        var subText = new TextBlock { FontSize = 12, Foreground = new SolidColorBrush(Color.Parse("#7C93B0")), Text = sub };
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         header.Children.Add(new TextBlock
         {
             Text = title,
             FontSize = 13,
-            Foreground = new SolidColorBrush(Color.Parse("#43536A")),
+            Foreground = new SolidColorBrush(Color.Parse("#6FE0FF")),
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
         });
         Grid.SetColumn(subText, 1);
@@ -214,10 +226,10 @@ public partial class PerfWindow : Window
 
         var border = new Border
         {
-            Background = new SolidColorBrush(Color.Parse("#4DFFFFFF")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#26FFFFFF")),
+            Background = new SolidColorBrush(Color.Parse("#F20E1B2F")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#33E0FFFF")),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(12),
+            CornerRadius = new CornerRadius(6),
             Child = stack,
         };
         if (insertIndex >= 0 && insertIndex < _host.Children.Count) _host.Children.Insert(insertIndex, border);
@@ -233,7 +245,7 @@ public partial class PerfWindow : Window
         {
             try
             {
-                var s = await Task.Run(() => ExternalSampler.Sample() ?? _svc.Sample());
+                var s = await Task.Run(() => ExternalSampler.Sample()) ?? new Sample { Source = "waiting" };
                 PerfLog("sampled cpu=" + s.CpuLoad.ToString("F1"));
                 var pid = SelectedPid();
                 var targetFps = pid > 0 ? await _fps.MeasureAsync(_cts.Token) : -1;
@@ -282,7 +294,6 @@ public partial class PerfWindow : Window
 
     private void Apply(Sample s, int pid, int targetFps, int ownFps, double dRead, double dWrite, long rx, long tx)
     {
-        if (!_diskHooked) { _diskHooked = true; try { HookDiskCounter(); } catch { } }
         _sub.Text = $"采样：{_svc.Mode} · {DateTime.Now:HH:mm:ss}" + (_rec.Running ? $" · 记录中 {_rec.Seconds}s" : "");
 
         if (_map.TryGetValue("fps", out var fpsCard))
@@ -330,7 +341,7 @@ public partial class PerfWindow : Window
 
         if (_map.TryGetValue("disk", out var disk))
         {
-            disk.Value.Text = $"{Fmt(dRead)}/s ↓   {Fmt(dWrite)}/s ↑";
+            disk.Value.Text = _diskRead is null ? "计数不可用" : $"{Fmt(dRead)}/s ↓   {Fmt(dWrite)}/s ↑";
             disk.Sub.Text = (_disk.SelectedItem as string ?? "C:") + " 读写";
             disk.Line.Push(Math.Clamp((dRead + dWrite) / 1024 / 1024, 0, 100));
         }
