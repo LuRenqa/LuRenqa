@@ -42,6 +42,7 @@ public partial class PetWindow : Window
         _cfg = cfg;
         _petId = string.IsNullOrWhiteSpace(cfg.PetId) ? "neko" : cfg.PetId;
         InitializeComponent();
+        Icon = Icons.Load();
         PetImage.RenderTransformOrigin = new RelativePoint(0.5, 1, RelativeUnit.Relative);
         PetImage.RenderTransform = new TransformGroup { Children = { _scale, _move } };
         Title = I18n.T("appTitle", Lang) + " F0.0.1-alpha";

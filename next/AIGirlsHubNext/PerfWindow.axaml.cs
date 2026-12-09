@@ -1,92 +1,229 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
+using System.Net.NetworkInformation;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Layout;
+using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Threading;
-using AIGirlsHubNext.Sensors;
 using AIGirlsHubNext.Native;
+using AIGirlsHubNext.Sensors;
 
 namespace AIGirlsHubNext;
 
 public partial class PerfWindow : Window
 {
     private readonly SensorService _svc = new();
+    private readonly FpsMonitor _fps = new();
     private readonly CancellationTokenSource _cts = new();
-    private Sparkline? _cpuLoad, _cpuTemp, _memPct;
-    private readonly List<Sparkline> _gpuLoads = new();
-    private readonly List<Sparkline> _gpuTemps = new();
-    private TextBlock? _cpuText, _memText;
-    private readonly List<TextBlock> _gpuTexts = new();
-    private int _ticks;
     private readonly Recorder _rec = new();
+    private readonly Dictionary<string, Card> _map = new();
+
+    private readonly StackPanel _host;
+    private readonly ComboBox _target;
+    private readonly ComboBox _disk;
+    private readonly TextBlock _sub;
+
+    private double _peakPower;
+    private long _prevRx, _prevTx;
+    private PerformanceCounter? _diskRead, _diskWrite;
+
     private string? _lastReport;
+
+    private static void Trace(string m)
+    {
+        if (Environment.GetEnvironmentVariable("F0_PERF_TRACE") != "1") return;
+        try
+        {
+            var d = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AI娘集中营-F0");
+            System.IO.Directory.CreateDirectory(d);
+            System.IO.File.AppendAllText(System.IO.Path.Combine(d, "perf-trace.log"), DateTime.Now.ToString("HH:mm:ss.fff") + "  " + m + Environment.NewLine);
+        }
+        catch { }
+    }
 
     public PerfWindow()
     {
+        Trace("ctor-enter");
         InitializeComponent();
-        CloseBtn.Click += (_, _) => Close();
-        MiniBtn.Click += (_, _) =>
-        {
-            var mini = Width < 700;
-            Width = mini ? 880 : 560;
-            Height = mini ? 680 : 760;
-            WindowState = WindowState.Normal;
-        };
-        MaxBtn.Click += (_, _) =>
-        {
-            if (WindowState == WindowState.Maximized) { WindowState = WindowState.Normal; Width = 880; Height = 680; }
-            else WindowState = WindowState.Maximized;
-        };
-        Opened += (_, _) =>
-        {
-            try
-            {
-                var hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
-                if (hwnd != IntPtr.Zero)
-                {
-                    Glass.Apply(hwnd);
-                    Shell.Background = Avalonia.Media.SolidColorBrush.Parse("#59FFFFFF");
-                }
-            }
-            catch { }
-        };
-        MinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
-        RecBtn.Click += (_, _) => StartRecording();
-        StopBtn.Click += (_, _) => StopRecording();
-        OpenBtn.Click += (_, _) => OpenReport();
+        Trace("xaml-loaded");
+        Icon = Icons.Load();
+        _host = this.FindControl<StackPanel>("Cards")!;
+        _target = this.FindControl<ComboBox>("TargetCombo")!;
+        _disk = this.FindControl<ComboBox>("DiskCombo")!;
+        _sub = this.FindControl<TextBlock>("SubText")!;
+
+        this.FindControl<Button>("CloseBtn")!.Click += (_, _) => Close();
+        this.FindControl<Button>("MinBtn")!.Click += (_, _) => WindowState = WindowState.Minimized;
+        this.FindControl<Button>("MaxBtn")!.Click += (_, _) => ToggleMax();
+        this.FindControl<Button>("MiniBtn")!.Click += (_, _) => ToggleMini();
+        this.FindControl<Button>("RefreshBtn")!.Click += (_, _) => PopulateTargets();
+        this.FindControl<Button>("RecBtn")!.Click += (_, _) => StartRecording();
+        this.FindControl<Button>("StopBtn")!.Click += (_, _) => StopRecording();
+        this.FindControl<Button>("OpenBtn")!.Click += (_, _) => OpenLastReport();
+
         Opened += OnOpened;
-        Closed += (_, _) => { _cts.Cancel(); _svc.Dispose(); };
+        Trace("ctor-done");
+        Closed += (_, _) =>
+        {
+            _cts.Cancel();
+            _fps.Dispose();
+            _svc.Dispose();
+            _diskRead?.Dispose();
+            _diskWrite?.Dispose();
+        };
+    }
+
+    private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
+
+    private void ToggleMax()
+    {
+        if (WindowState == WindowState.Maximized) { WindowState = WindowState.Normal; Width = 880; Height = 980; }
+        else WindowState = WindowState.Maximized;
+    }
+
+    private void ToggleMini()
+    {
+        var small = Width < 700;
+        Width = small ? 880 : 480;
+        Height = small ? 980 : 820;
+        WindowState = WindowState.Normal;
     }
 
     private void OnOpened(object? sender, EventArgs e)
     {
-        try { Backdrop.Apply(BgImage, Veil, App.Config?.UiBackground ?? "none"); } catch { }
-        StartSampling();
+        Trace("opened");
+        try { Backdrop.Apply(BgImage, Veil, App.Config?.UiBackground ?? "none", Shell); } catch { }
+        try
+        {
+            var hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+            if (hwnd != IntPtr.Zero) Glass.Apply(hwnd);
+        }
+        catch { }
+
+        PopulateTargets();
+        PopulateDisks();
+        BuildCards();
+        HookDiskCounter();
+        NetDelta(); // 预热网络计数，避免首帧巨大数值
+
+        _target.SelectionChanged += (_, _) =>
+        {
+            _fps.SetTarget(SelectedPid());
+            if (_map.TryGetValue("fps", out var c)) c.Sub.Text = SelectedPid() > 0 ? "目标软件" : "当前界面";
+        };
+        _disk.SelectionChanged += (_, _) => HookDiskCounter();
+
+        _fps.Start();
+        // LHM 初始化较慢（5-8s）：先跑 CIM 采样，LHM 好了再自动切过去
+        _ = Task.Run(() => { try { _svc.TryLoadLhm(); } catch { } });
+        _ = Loop();
     }
 
-    private void StartSampling()
+    private int SelectedPid() => _target.SelectedItem is TargetItem t ? t.Pid : 0;
+
+    private void PopulateTargets()
     {
-        _ = Task.Run(async () =>
+        var chosen = _target.SelectedIndex;
+        var list = new List<TargetItem> { new() { Pid = 0, Name = "无（当前界面）" } };
+        try
         {
-            var ok = _svc.TryLoadLhm();
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            foreach (var p in Process.GetProcesses().Where(p => p.MainWindowHandle != IntPtr.Zero).OrderBy(p => p.ProcessName))
             {
-                SubText.Text = $"采样：{_svc.Mode} · {DateTime.Now:HH:mm:ss}";
-                BuildCards();
-                if (int.TryParse(Environment.GetEnvironmentVariable("F0_PERF_RECORD"), out var secs) && secs > 0)
-                {
-                    StartRecording();
-                    SubText.Text += " · 自动记录 " + secs + "s";
-                }
-            });
-            await Loop();
-        });
+                try { list.Add(new TargetItem { Pid = p.Id, Name = p.ProcessName }); } catch { }
+            }
+        }
+        catch { }
+        _target.Items.Clear();
+        foreach (var it in list) _target.Items.Add(it);
+        _target.SelectedIndex = chosen >= 0 && chosen < list.Count ? chosen : 0;
     }
+
+    private void PopulateDisks()
+    {
+        _disk.Items.Clear();
+        try
+        {
+            foreach (var d in System.IO.DriveInfo.GetDrives().Where(d => d.DriveType == System.IO.DriveType.Fixed))
+                _disk.Items.Add(d.Name.TrimEnd('\\'));
+        }
+        catch { }
+        if (_disk.ItemCount > 0) _disk.SelectedIndex = 0;
+    }
+
+    private void HookDiskCounter()
+    {
+        try
+        {
+            _diskRead?.Dispose();
+            _diskWrite?.Dispose();
+            var pick = (string?)_disk.SelectedItem ?? "C:";
+            var tag = pick.Replace(":", ":");
+            string inst = "_Total";
+            try
+            {
+                var cat = new PerformanceCounterCategory("PhysicalDisk");
+                inst = cat.GetInstanceNames().FirstOrDefault(n => n.EndsWith(tag, StringComparison.OrdinalIgnoreCase)) ?? "_Total";
+            }
+            catch { }
+            _diskRead = new PerformanceCounter("PhysicalDisk", "Disk Read Bytes/sec", inst);
+            _diskWrite = new PerformanceCounter("PhysicalDisk", "Disk Write Bytes/sec", inst);
+            _diskRead.NextValue();
+            _diskWrite.NextValue();
+        }
+        catch { _diskRead = null; _diskWrite = null; }
+    }
+
+    private void BuildCards()
+    {
+        AddCard("fps", "帧率", "当前界面", "#1D9E75");
+        AddCard("cpu", "CPU", "", "#2E8AE6");
+        AddCard("mem", "内存", "", "#5B8DEF");
+        AddCard("displays", "显示器", "", "#8E6BD9");
+        AddCard("disk", "磁盘", "", "#D9822B");
+        AddCard("net", "网络", "", "#2AA198");
+        AddCard("power", "功耗", "", "#E0533D");
+    }
+
+    private void AddCard(string key, string title, string sub, string color, int insertIndex = -1)
+    {
+        var line = new Sparkline { Height = 26, Max = 100, Stroke = Color.Parse(color) };
+        var value = new TextBlock { FontSize = 16, FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(Color.Parse("#16202E")), Text = "—" };
+        var subText = new TextBlock { FontSize = 12, Foreground = new SolidColorBrush(Color.Parse("#5A6B80")), Text = sub };
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        header.Children.Add(new TextBlock
+        {
+            Text = title,
+            FontSize = 13,
+            Foreground = new SolidColorBrush(Color.Parse("#43536A")),
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+        });
+        Grid.SetColumn(subText, 1);
+        header.Children.Add(subText);
+
+        var stack = new StackPanel { Spacing = 4, Margin = new Thickness(12, 8, 12, 8) };
+        stack.Children.Add(header);
+        stack.Children.Add(value);
+        stack.Children.Add(line);
+
+        var border = new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#4DFFFFFF")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#26FFFFFF")),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Child = stack,
+        };
+        if (insertIndex >= 0 && insertIndex < _host.Children.Count) _host.Children.Insert(insertIndex, border);
+        else _host.Children.Add(border);
+        _map[key] = new Card(border, value, subText, line);
+    }
+
+    private sealed record Card(Border Box, TextBlock Value, TextBlock Sub, Sparkline Line);
 
     private async Task Loop()
     {
@@ -95,153 +232,157 @@ public partial class PerfWindow : Window
             try
             {
                 var s = await Task.Run(() => _svc.Sample());
-                await Dispatcher.UIThread.InvokeAsync(() => Apply(s));
+                PerfLog("sampled cpu=" + s.CpuLoad.ToString("F1"));
+                var pid = SelectedPid();
+                var targetFps = pid > 0 ? await _fps.MeasureAsync(_cts.Token) : -1;
+                var ownFps = pid > 0 ? -1 : (int)Math.Round(Metrics.FpsAvg);
+                var (rx, tx) = NetDelta();
+                double dRead = 0, dWrite = 0;
+                try { if (_diskRead is not null) dRead = _diskRead.NextValue(); } catch { }
+                try { if (_diskWrite is not null) dWrite = _diskWrite.NextValue(); } catch { }
+                await Dispatcher.UIThread.InvokeAsync(() => Apply(s, pid, targetFps, ownFps, dRead, dWrite, rx, tx));
+                PerfLog("applied");
             }
-            catch (Exception ex) { await Dispatcher.UIThread.InvokeAsync(() => FootText.Text = "采样失败：" + ex.Message); }
+            catch (Exception ex)
+            {
+                try
+                {
+                    var d = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AI娘集中营-F0");
+                    System.IO.Directory.CreateDirectory(d);
+                    System.IO.File.AppendAllText(System.IO.Path.Combine(d, "perf-error.log"), DateTime.Now.ToString("HH:mm:ss") + "  " + ex + Environment.NewLine);
+                }
+                catch { }
+                await Dispatcher.UIThread.InvokeAsync(() => _sub.Text = "采样失败：" + ex.Message);
+            }
             try { await Task.Delay(1000, _cts.Token); } catch { break; }
         }
     }
 
-    private void BuildCards(int gpuCount = 0)
+    private (long rx, long tx) NetDelta()
     {
-        Cards.Children.Clear();
-        _gpuLoads.Clear(); _gpuTemps.Clear(); _gpuTexts.Clear();
-
-        var cpu = NewCard("CPU", out var cpuVal, out var cpuLine, "#FF5CE1E6");
-        _cpuText = cpuVal; _cpuLoad = cpuLine; _cpuTemp = NewMiniLine(cpu, "#FFFF9F6B");
-        Cards.Children.Add(cpu);
-
-        var mem = NewCard("内存", out var memVal, out var memLine, "#FF8AB4FF");
-        _memText = memVal; _memPct = memLine;
-        Cards.Children.Add(mem);
-
-        for (int i = 0; i < gpuCount; i++)
+        long rx = 0, tx = 0;
+        try
         {
-            var g = NewCard($"GPU {i + 1}", out var gv, out var gl, "#FFB28DFF");
-            _gpuTexts.Add(gv); _gpuLoads.Add(gl);
-            _gpuTemps.Add(NewMiniLine(g, "#FFFF9F6B"));
-            Cards.Children.Add(g);
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                try { var st = ni.GetIPStatistics(); rx += st.BytesReceived; tx += st.BytesSent; } catch { }
+            }
         }
+        catch { }
+        var dr = Math.Max(0, rx - _prevRx);
+        var dt = Math.Max(0, tx - _prevTx);
+        _prevRx = rx; _prevTx = tx;
+        return (dr, dt);
     }
 
-    private Border NewCard(string title, out TextBlock value, out Sparkline line, string color)
+    private void Apply(Sample s, int pid, int targetFps, int ownFps, double dRead, double dWrite, long rx, long tx)
     {
-        var box = new Border
+        _sub.Text = $"采样：{_svc.Mode} · {DateTime.Now:HH:mm:ss}" + (_rec.Running ? $" · 记录中 {_rec.Seconds}s" : "");
+
+        if (_map.TryGetValue("fps", out var fpsCard))
         {
-            CornerRadius = new CornerRadius(12),
-            Background = Brush.Parse("#FFFFFFFF"),
-            BorderBrush = Brush.Parse("#1E000000"),
-            BorderThickness = new Thickness(1),
-            Padding = new Thickness(14, 10),
-        };
-        var stack = new StackPanel { Spacing = 6 };
-        stack.Children.Add(new TextBlock { Text = title, FontSize = 12.5, Foreground = Brush.Parse("#FF6B7688") });
-        value = new TextBlock { Text = "—", FontSize = 20, FontWeight = FontWeight.SemiBold, Foreground = Brush.Parse("#FF1C2433") };
-        stack.Children.Add(value);
-        line = new Sparkline { Height = 34, Stroke = Color.Parse(color), Max = 100 };
-        stack.Children.Add(line);
-        box.Child = stack;
-        return box;
-    }
-
-    private Sparkline NewMiniLine(Border card, string color)
-    {
-        var stack = (StackPanel)card.Child!;
-        var line = new Sparkline { Height = 22, Stroke = Color.Parse(color), Max = 110 };
-        stack.Children.Add(line);
-        return line;
-    }
-
-    private void Apply(Sample s)
-    {
-        _ticks++;
-        var autoStop = _rec.Add(s);
-        F0Debug("sample n=" + _rec.Seconds + " rec=" + _rec.Running);
-        if (autoStop) StopRecording();
-        if (_rec.Running) FootText.Text = $"记录中 · {_rec.Seconds} 秒 · 数据源 {s.Source}";
-        if (_cpuText is null || _gpuTexts.Count != s.GpuLoad.Length) BuildCards(s.GpuLoad.Length);
-        SubText.Text = $"采样：{s.Source} · 已记录 {_ticks} 秒 · {DateTime.Now:HH:mm:ss}";
-        if (_cpuText is not null)
-            _cpuText.Text = $"{s.CpuLoad:0}%   {Temp(s.CpuTemp)}   {Pow(s.CpuPower)}";
-        _cpuLoad?.Push(Math.Max(0, s.CpuLoad));
-        _cpuTemp?.Push(Math.Max(0, s.CpuTemp));
-
-        if (_memText is not null)
-            _memText.Text = $"{s.MemUsedMb:0} / {s.MemTotalMb:0} MB   {s.MemPct:0}%";
-        _memPct?.Push(Math.Max(0, s.MemPct));
-
-        for (int i = 0; i < _gpuTexts.Count; i++)
-        {
-            var load = i < s.GpuLoad.Length ? s.GpuLoad[i] : -1;
-            var temp = i < s.GpuTemp.Length ? s.GpuTemp[i] : -1;
-            var pow = i < s.GpuPower.Length ? s.GpuPower[i] : -1;
-            var fan = i < s.GpuFan.Length ? s.GpuFan[i] : -1;
-            var name = i < s.GpuNames.Length ? s.GpuNames[i] : "";
-            _gpuTexts[i].Text = (i < s.GpuLoad.Length || i < s.GpuTemp.Length)
-                ? $"{Math.Max(0, load):0}%   {Temp(temp)}   {Pow(pow)}{(fan > 0 ? "   " + fan.ToString("0") + " RPM" : "")}   {ShortName(name)}"
-                : "—";
-            _gpuLoads[i].Push(Math.Max(0, load));
-            _gpuTemps[i].Push(Math.Max(0, temp));
+            var fps = pid > 0 ? targetFps : ownFps;
+            fpsCard.Value.Text = fps > 0 ? $"{fps} 帧" : "—";
+            fpsCard.Sub.Text = pid > 0 ? "目标软件" : "当前界面";
+            fpsCard.Line.Push(Math.Clamp(fps, 0, 100));
         }
+
+        if (_map.TryGetValue("cpu", out var cpu))
+        {
+            cpu.Value.Text = $"{s.CpuLoad:F0}%  {s.CpuTemp:F0}°C  {s.CpuPower:F1}W";
+            cpu.Sub.Text = s.CpuName;
+            cpu.Line.Push(Math.Clamp(s.CpuLoad, 0, 100));
+        }
+
+        for (int i = 0; i < s.GpuLoad.Length; i++)
+        {
+            var key = "gpu" + (i + 1);
+            if (!_map.ContainsKey(key)) AddCard(key, $"GPU{i + 1}", "", "#8E6BD9", 2 + i);
+            var g = _map[key];
+            g.Value.Text = $"{s.GpuLoad[i]:F0}%  {s.GpuTemp[i]:F0}°C  {s.GpuPower[i]:F0}W";
+            g.Sub.Text = i < s.GpuNames.Length ? s.GpuNames[i] : "";
+            g.Line.Push(Math.Clamp(s.GpuLoad[i], 0, 100));
+        }
+
+        if (_map.TryGetValue("mem", out var mem))
+        {
+            mem.Value.Text = $"{s.MemUsedMb:F0} / {s.MemTotalMb:F0} MB  {s.MemPct:F0}%";
+            mem.Line.Push(Math.Clamp(s.MemPct, 0, 100));
+        }
+
+        if (_map.TryGetValue("displays", out var disp))
+        {
+            try
+            {
+                var screens = Screens.All;
+                disp.Value.Text = $"共 {screens.Count} 台";
+                disp.Sub.Text = string.Join("  ", screens.Select((sc, i) => $"{i + 1}: {sc.Bounds.Width}×{sc.Bounds.Height}"));
+            }
+            catch { disp.Value.Text = "—"; }
+        }
+
+        if (_map.TryGetValue("disk", out var disk))
+        {
+            disk.Value.Text = $"{Fmt(dRead)}/s ↓   {Fmt(dWrite)}/s ↑";
+            disk.Sub.Text = (_disk.SelectedItem as string ?? "C:") + " 读写";
+        }
+
+        if (_map.TryGetValue("net", out var net))
+            net.Value.Text = $"{Fmt(rx)}/s ↓   {Fmt(tx)}/s ↑";
+
+        if (_map.TryGetValue("power", out var pow))
+        {
+            var gpuW = s.GpuPower.Length > 0 ? s.GpuPower.Sum() : 0;
+            var total = s.CpuPower + gpuW;
+            _peakPower = Math.Max(_peakPower, total);
+            pow.Value.Text = $"合计 {total:F0} W（CPU {s.CpuPower:F0} + GPU {gpuW:F0}）";
+            pow.Sub.Text = $"峰值 {_peakPower:F0} W";
+        }
+
+        if (_rec.Running) _rec.Add(s);
     }
 
-    private static void F0Debug(string m)
+    private static void PerfLog(string m)
     {
+        if (Environment.GetEnvironmentVariable("F0_PERF_TRACE") != "1") return;
         try
         {
             var d = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AI娘集中营-F0");
             System.IO.Directory.CreateDirectory(d);
-            System.IO.File.AppendAllText(System.IO.Path.Combine(d, "perf-debug.log"), DateTime.Now.ToString("HH:mm:ss.fff") + "  " + m + Environment.NewLine);
+            System.IO.File.AppendAllText(System.IO.Path.Combine(d, "perf-trace.log"), DateTime.Now.ToString("HH:mm:ss.fff") + "  " + m + Environment.NewLine);
         }
         catch { }
     }
 
+    private static string Fmt(double b) => b >= 1024 * 1024 ? $"{b / 1024 / 1024:F1} MB" : $"{b / 1024:F0} KB";
+
     private void StartRecording()
     {
+        if (_rec.Running) return;
         _rec.Start();
-        F0Debug("start");
-        RecBtn.IsEnabled = false;
-        StopBtn.IsEnabled = true;
-        FootText.Text = "记录中…";
-        _ = AutoRecordIfRequested();
-    }
-
-    private async Task AutoRecordIfRequested()
-    {
-        var env = Environment.GetEnvironmentVariable("F0_PERF_RECORD");
-        if (!int.TryParse(env, out var sec) || sec <= 0) return;
-        await Task.Delay(sec * 1000);
-        await Dispatcher.UIThread.InvokeAsync(StopRecording);
     }
 
     private void StopRecording()
     {
         if (!_rec.Running) return;
-        F0Debug("stop at n=" + _rec.Seconds);
         _rec.Stop();
-        RecBtn.IsEnabled = true;
-        StopBtn.IsEnabled = false;
-        try
+        _lastReport = ReportWriter.Write(_rec);
+        _sub.Text = "报告已保存";
+    }
+
+    private void OpenLastReport()
+    {
+        if (!string.IsNullOrEmpty(_lastReport) && System.IO.File.Exists(_lastReport))
         {
-            _lastReport = ReportWriter.Write(_rec);
-            OpenBtn.IsEnabled = true;
-            FootText.Text = "报告已生成：" + _lastReport;
+            try { Process.Start(new ProcessStartInfo(_lastReport) { UseShellExecute = true }); } catch { }
         }
-        catch (Exception ex) { FootText.Text = "报告生成失败：" + ex.Message; }
     }
+}
 
-    private void OpenReport()
-    {
-        if (string.IsNullOrEmpty(_lastReport)) return;
-        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_lastReport) { UseShellExecute = true }); } catch { }
-    }
-
-    private static string Temp(double v) => v > 0 ? v.ToString("0") + "°C" : "—";
-    private static string Pow(double v) => v > 0 ? v.ToString("0") + "W" : "—";
-    private static string ShortName(string n)
-    {
-        if (string.IsNullOrEmpty(n)) return "";
-        var i = n.IndexOf("(R)", StringComparison.OrdinalIgnoreCase);
-        return i > 0 ? n[..i].Trim() : n.Length > 28 ? n[..28] + "…" : n;
-    }
+public sealed class TargetItem
+{
+    public int Pid { get; init; }
+    public string Name { get; init; } = "";
+    public override string ToString() => Pid <= 0 ? Name : $"{Name} ({Pid})";
 }

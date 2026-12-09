@@ -15,6 +15,7 @@
     <Product>AI娘集中营 F0</Product>
     <Company>阴阳同盟</Company>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>

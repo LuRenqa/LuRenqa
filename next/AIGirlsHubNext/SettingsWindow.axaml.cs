@@ -29,6 +29,7 @@ public partial class SettingsWindow : Window
     {
         _cfg = cfg;
         InitializeComponent();
+        Icon = Icons.Load();
         Title = T("appTitle");
         TitleText.Text = T("appTitle");
         SubText.Text = "F0.0.1-alpha（Avalonia / Skia）· settings.json v9";
