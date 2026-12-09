@@ -23,11 +23,6 @@ public partial class PetWindow : Window
     private double _t;
     private IntPtr _hwnd;
     private bool _clickThrough;
-    private Point _dragStartDip;
-    private PixelPoint _dragStartWin;
-    private double _dpiScale = 1;
-    private bool _dragging;
-    private bool _moved;
     private int _particles = 500;
     private Bitmap? _petBitmap;
     private string _petId;
@@ -85,6 +80,18 @@ public partial class PetWindow : Window
         PetMissing.IsVisible = _petBitmap is null;
         _cfg.PetId = id;
         _cfg.Save();
+    }
+
+    private static void DragLog(string m)
+    {
+        if (Environment.GetEnvironmentVariable("F0_DRAG_DEBUG") != "1") return;
+        try
+        {
+            var d = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AI娘集中营-F0");
+            System.IO.Directory.CreateDirectory(d);
+            System.IO.File.AppendAllText(System.IO.Path.Combine(d, "drag.log"), DateTime.Now.ToString("HH:mm:ss.fff") + "  " + m + Environment.NewLine);
+        }
+        catch { }
     }
 
     private void PollHotkey()
@@ -235,37 +242,13 @@ public partial class PetWindow : Window
     {
         base.OnPointerPressed(e);
         if (_clickThrough) return;
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-        {
-            _dragging = true;
-            _moved = false;
-            _dragStartDip = e.GetPosition(this);
-            _dragStartWin = Position;
-            _dpiScale = RenderScaling > 0 ? RenderScaling : 1;
-            e.Pointer.Capture(this);
-        }
-    }
-
-    protected override void OnPointerMoved(PointerEventArgs e)
-    {
-        base.OnPointerMoved(e);
-        if (!_dragging) return;
-        var cur = e.GetPosition(this);
-        var dxDip = cur.X - _dragStartDip.X;
-        var dyDip = cur.Y - _dragStartDip.Y;
-        if (Math.Abs(dxDip) + Math.Abs(dyDip) > 3) _moved = true;
-        // DIP → 物理像素：否则高 DPI 下窗口跟不上鼠标
-        Position = new PixelPoint(
-            _dragStartWin.X + (int)Math.Round(dxDip * _dpiScale),
-            _dragStartWin.Y + (int)Math.Round(dyDip * _dpiScale));
-    }
-
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    {
-        base.OnPointerReleased(e);
-        _dragging = false;
-        e.Pointer.Capture(null);
-        // 单击（没拖动）→ 说一句
-        if (!_moved && _lines.Length > 0) ShowBubble(_lines[_rnd.Next(_lines.Length)]);
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        // 交给系统窗口拖动：原生平滑、无 DPI 换算、无相对坐标反馈抖动
+        GlobalCursor.TryGet(out var sx, out var sy);
+        try { BeginMoveDrag(e); } catch { }
+        GlobalCursor.TryGet(out var ex, out var ey);
+        if (Math.Abs(ex - sx) + Math.Abs(ey - sy) <= 4 && _lines.Length > 0)
+            ShowBubble(_lines[_rnd.Next(_lines.Length)]);
+        e.Handled = true;
     }
 }
