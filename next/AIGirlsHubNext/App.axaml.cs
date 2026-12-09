@@ -39,6 +39,7 @@ public partial class App : Application
     public static string Lang => I18n.Normalize(Config.Lang);
 
     private PetWindow? _window;
+    private IClassicDesktopStyleApplicationLifetime? _desktop;
     private TrayIcon? _tray;
 
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
@@ -52,6 +53,7 @@ public partial class App : Application
             _window = new PetWindow(Config);
             Pet = _window;
             desktop.MainWindow = _window;
+            _desktop = desktop;
             TryInitTray(desktop, _window);
             if (Environment.GetEnvironmentVariable("F0_OPEN_PERF") == "1")
                 Avalonia.Threading.Dispatcher.UIThread.Post(OpenPerf, Avalonia.Threading.DispatcherPriority.Background);
@@ -80,6 +82,17 @@ public partial class App : Application
         }
     }
 
+    public void RefreshTray()
+    {
+        try
+        {
+            if (_tray is null || _desktop is null || _window is null) return;
+            _tray.ToolTipText = I18n.T("appTitle", Lang) + " F0.0.1-alpha";
+            _tray.Menu = BuildTrayMenu(_desktop, _window);
+        }
+        catch { }
+    }
+
     public void RebuildTrayMenu(IClassicDesktopStyleApplicationLifetime desktop, PetWindow window)
     {
         if (_tray is null) return;
@@ -92,6 +105,8 @@ public partial class App : Application
         var menu = new NativeMenu();
         var show = new NativeMenuItem(I18n.T("menuShow", Lang));
         show.Click += (_, _) => { window.Show(); window.Activate(); };
+        var click = new NativeMenuItem(Pet?.ClickThrough == true ? "关闭点击穿透 (Ctrl+Alt+F)" : "开启点击穿透 (Ctrl+Alt+F)");
+        click.Click += (_, _) => Pet?.ToggleClickThrough();
         var settings = new NativeMenuItem("设置 / Settings");
         var perf = new NativeMenuItem("性能监控 / Monitor");
         perf.Click += (_, _) => OpenPerf();
@@ -102,6 +117,7 @@ public partial class App : Application
         quit.Click += (_, _) => desktop.Shutdown();
         menu.Items.Add(show);
         menu.Items.Add(hide);
+        menu.Items.Add(click);
         menu.Items.Add(settings);
         menu.Items.Add(perf);
         menu.Items.Add(new NativeMenuItemSeparator());

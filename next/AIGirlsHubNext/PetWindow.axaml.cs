@@ -17,11 +17,15 @@ public partial class PetWindow : Window
     private readonly ConfigStore _cfg;
     private readonly DispatcherTimer _hud = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly DispatcherTimer _hotkey = new() { Interval = TimeSpan.FromMilliseconds(120) };
+    private bool _hotPrev;
     private TimeSpan _last;
     private double _t;
     private IntPtr _hwnd;
     private bool _clickThrough;
-    private Point _dragStart;
+    private Point _dragStartDip;
+    private PixelPoint _dragStartWin;
+    private double _dpiScale = 1;
     private bool _dragging;
     private bool _moved;
     private int _particles = 500;
@@ -50,6 +54,8 @@ public partial class PetWindow : Window
         Closing += (_, _) => Metrics.Write("closing");
         _hud.Tick += (_, _) => UpdateHud();
         _hud.Start();
+        _hotkey.Tick += (_, _) => PollHotkey();
+        _hotkey.Start();
         BuildMenu();
     }
 
@@ -65,6 +71,7 @@ public partial class PetWindow : Window
         RequestNextFrame();
         UpdateHud();
         Metrics.Write("opened");
+        if (Environment.GetEnvironmentVariable("F0_CLICKTHROUGH") == "1") SetClickThrough(true);
         if (Environment.GetEnvironmentVariable("F0_SHOW_BUBBLE") == "1" && _lines.Length > 0)
             { var sec = double.TryParse(Environment.GetEnvironmentVariable("F0_BUBBLE_SEC"), out var sv) ? sv : 6; ShowBubble(_lines[_rnd.Next(_lines.Length)], sec); }
     }
@@ -78,6 +85,31 @@ public partial class PetWindow : Window
         PetMissing.IsVisible = _petBitmap is null;
         _cfg.PetId = id;
         _cfg.Save();
+    }
+
+    private void PollHotkey()
+    {
+        // Ctrl+Alt+F：穿透状态下也能把穿透关掉
+        var now = Keys.CtrlAltF;
+        if (now && !_hotPrev && _clickThrough)
+        {
+            SetClickThrough(false);
+            ShowBubble("穿透已关闭（Ctrl+Alt+F）", 2.5);
+        }
+        _hotPrev = now;
+    }
+
+    public bool ClickThrough => _clickThrough;
+
+    public void ToggleClickThrough() => SetClickThrough(!_clickThrough);
+
+    public void SetClickThrough(bool on)
+    {
+        _clickThrough = on;
+        Glass.SetClickThrough(_hwnd, on);
+        Metrics.ClickThrough = on;
+        UpdateHud();
+        try { (Application.Current as App)?.RefreshTray(); } catch { }
     }
 
     private void RequestNextFrame()
@@ -207,7 +239,9 @@ public partial class PetWindow : Window
         {
             _dragging = true;
             _moved = false;
-            _dragStart = e.GetPosition(this);
+            _dragStartDip = e.GetPosition(this);
+            _dragStartWin = Position;
+            _dpiScale = RenderScaling > 0 ? RenderScaling : 1;
             e.Pointer.Capture(this);
         }
     }
@@ -217,11 +251,13 @@ public partial class PetWindow : Window
         base.OnPointerMoved(e);
         if (!_dragging) return;
         var cur = e.GetPosition(this);
-        var dx = (int)(cur.X - _dragStart.X);
-        var dy = (int)(cur.Y - _dragStart.Y);
-        if (Math.Abs(dx) + Math.Abs(dy) > 3) _moved = true;
-        Position = new PixelPoint(Position.X + (int)(cur.X - _dragStart.X), Position.Y + (int)(cur.Y - _dragStart.Y));
-        _dragStart = cur;
+        var dxDip = cur.X - _dragStartDip.X;
+        var dyDip = cur.Y - _dragStartDip.Y;
+        if (Math.Abs(dxDip) + Math.Abs(dyDip) > 3) _moved = true;
+        // DIP → 物理像素：否则高 DPI 下窗口跟不上鼠标
+        Position = new PixelPoint(
+            _dragStartWin.X + (int)Math.Round(dxDip * _dpiScale),
+            _dragStartWin.Y + (int)Math.Round(dyDip * _dpiScale));
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)

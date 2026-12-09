@@ -33,6 +33,20 @@ public partial class SettingsWindow : Window
         SubText.Text = "F0.0.1-alpha（Avalonia / Skia）· settings.json v9";
         CloseBtn.Click += (_, _) => Close();
         MinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
+        MaxBtn.Click += (_, _) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        Header.PointerPressed += (_, e) =>
+        {
+            if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginMoveDrag(e);
+        };
+        PropertyChanged += (_, e) =>
+        {
+            if (e.Property == WindowStateProperty)
+            {
+                var max = WindowState == WindowState.Maximized;
+                Shell.Margin = new Thickness(max ? 0 : 10);
+                Shell.CornerRadius = new CornerRadius(max ? 0 : 18);
+            }
+        };
         QuitBtn.Click += (_, _) => Environment.Exit(0);
         RecenterBtn.Content = T("recenter");
         QuitBtn.Content = T("quit");

@@ -4,7 +4,7 @@
         Title="设置"
         Width="820" Height="680"
         SystemDecorations="None"
-        CanResize="False"
+        CanResize="True"
         Topmost="False"
         WindowStartupLocation="CenterScreen"
         TransparencyLevelHint="Transparent"
@@ -19,13 +19,14 @@
     <Border x:Name="Shell" Margin="10" CornerRadius="18"
             Background="#F2F5FA" BorderBrush="#22000000" BorderThickness="1">
       <Grid RowDefinitions="Auto,*,Auto">
-        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="22,14,14,6">
+        <Grid x:Name="Header" Grid.Row="0" ColumnDefinitions="*,Auto" Margin="22,14,14,6" Background="Transparent">
           <StackPanel>
             <TextBlock x:Name="TitleText" Text="AI娘集中营 · 独立版" FontSize="19" FontWeight="SemiBold" Foreground="#FF1C2433" />
             <TextBlock x:Name="SubText" Text="F0.0.1-alpha（Avalonia / Skia）" FontSize="12" Foreground="#FF6B7688" Margin="0,2,0,0" />
           </StackPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
             <Button x:Name="MinBtn" Content="—" Width="36" Height="26" FontSize="13" />
+            <Button x:Name="MaxBtn" Content="□" Width="36" Height="26" FontSize="13" />
             <Button x:Name="CloseBtn" Content="✕" Width="36" Height="26" FontSize="13" />
           </StackPanel>
         </Grid>
