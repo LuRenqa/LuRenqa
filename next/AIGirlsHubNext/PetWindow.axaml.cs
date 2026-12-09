@@ -158,11 +158,24 @@ public partial class PetWindow : Window
         try { (Application.Current as App)?.RefreshTray(); } catch { }
     }
 
+    private int _skip;
+
     private void RequestNextFrame()
     {
-        // 只有主窗口跑呼吸/粒子动画，多开时次级窗口静态显示，避免抢帧
-        if (!_withParticles) return;
+        // 次级窗口隔帧渲染（约 30fps），保证每只都有呼吸动画
+        if (!_withParticles)
+        {
+            if ((_skip++ & 1) == 1) top_level_request();
+            return;
+        }
         FrameStep();
+    }
+
+    private void top_level_request()
+    {
+        var t = GetTopLevel(this);
+        if (t is null) { Avalonia.Threading.Dispatcher.UIThread.Post(RequestNextFrame); return; }
+        t.RequestAnimationFrame(OnFrame);
     }
 
     private void FrameStep()
@@ -295,8 +308,11 @@ public partial class PetWindow : Window
         GlobalCursor.TryGet(out var sx, out var sy);
         try { BeginMoveDrag(e); } catch { }
         GlobalCursor.TryGet(out var ex, out var ey);
-        if (Math.Abs(ex - sx) + Math.Abs(ey - sy) <= 4 && _lines.Length > 0)
-            ShowBubble(_lines[_rnd.Next(_lines.Length)]);
+        if (Math.Abs(ex - sx) + Math.Abs(ey - sy) <= 4)
+        {
+            Sound.PlayClick(_petId);
+            if (_lines.Length > 0) ShowBubble(_lines[_rnd.Next(_lines.Length)]);
+        }
         e.Handled = true;
     }
 }

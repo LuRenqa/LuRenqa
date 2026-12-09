@@ -11,7 +11,7 @@
         SystemDecorations="None"
         ExtendClientAreaChromeHints="NoChrome"
         CanResize="True"
-        RequestedThemeVariant="Dark">
+        RequestedThemeVariant="Light">
   <Grid>
     <Image x:Name="BgImage" Stretch="UniformToFill" Opacity="0.85" IsVisible="False" />
     <Border x:Name="Veil" Background="#00000000" />
@@ -21,8 +21,8 @@
         <!-- 标题 -->
         <Grid x:Name="Header" Grid.Row="0" ColumnDefinitions="*,Auto" Background="Transparent">
           <StackPanel Spacing="2">
-            <TextBlock x:Name="TitleText" Text="性能监控" FontSize="19" FontWeight="SemiBold" Foreground="#EAF9FF" />
-            <TextBlock x:Name="SubText" Text="采样中…" FontSize="12" Foreground="#7C93B0" />
+            <TextBlock x:Name="TitleText" Text="性能监控" FontSize="19" FontWeight="SemiBold" Foreground="#16202E" />
+            <TextBlock x:Name="SubText" Text="采样中…" FontSize="12" Foreground="#5A6B80" />
           </StackPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
             <Button x:Name="MinBtn" Content="—" Width="36" Height="26" FontSize="13" />
@@ -34,7 +34,7 @@
         <!-- 工具栏：两行固定，任何尺寸都可见 -->
         <StackPanel Grid.Row="1" Spacing="6" Margin="0,12,0,8">
           <StackPanel Orientation="Horizontal" Spacing="8">
-            <TextBlock Text="监控软件" VerticalAlignment="Center" FontSize="12.5" Foreground="#6FE0FF" />
+            <TextBlock Text="监控软件" VerticalAlignment="Center" FontSize="12.5" Foreground="#43536A" />
             <ComboBox x:Name="TargetCombo" Width="190" Height="30" FontSize="12.5" />
             <Button x:Name="RefreshBtn" Content="刷新" Height="30" FontSize="12.5" />
             <TextBlock Text="硬盘" VerticalAlignment="Center" FontSize="12.5" Foreground="#43536A" Margin="8,0,0,0" />

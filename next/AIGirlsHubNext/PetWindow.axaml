@@ -15,7 +15,7 @@
 
     <!-- 玻璃底：验证磨砂透到窗口后面 -->
     <Border x:Name="GlassCard"
-            Margin="18,18,18,92"
+            Margin="18,96,18,18"
             CornerRadius="24"
             Background="#00FFFFFF"
             BorderBrush="#00FFFFFF"
@@ -36,14 +36,14 @@
     <!-- 气泡 -->
     <Border x:Name="Bubble" Opacity="0" IsHitTestVisible="False"
             HorizontalAlignment="Right" VerticalAlignment="Top"
-            Margin="14,42,14,0" Padding="12,8"
+            Margin="14,118,14,0" Padding="12,8"
             CornerRadius="14" Background="#F5FFFFFF" BorderBrush="#33000000" BorderThickness="1">
       <TextBlock x:Name="BubbleText" FontSize="13" Foreground="#FF22303F" TextWrapping="Wrap" MaxWidth="230" />
     </Border>
 
     <!-- 指标 HUD -->
-    <Border Margin="14,0,14,14" Padding="12,9" CornerRadius="14"
-            VerticalAlignment="Bottom" Background="#B30B1220" BorderBrush="#337FE3FF" BorderThickness="1">
+    <Border Margin="14,14,14,0" Padding="12,9" CornerRadius="14"
+            VerticalAlignment="Top" Background="#B30B1220" BorderBrush="#337FE3FF" BorderThickness="1">
       <TextBlock x:Name="Hud" FontSize="12" Foreground="#FFE6F4FF" TextWrapping="Wrap" />
     </Border>
   </Grid>
