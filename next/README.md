@@ -171,3 +171,11 @@ dotnet run -c Release
 3. **选择软件/硬盘没了**：工具栏恢复「监控软件」（进程列表，帧率用 PresentMon 采集）+「硬盘」（按盘符映射 PhysicalDisk 实例）。
 4. **记录按钮只有最大化才有**：按钮移到工具栏第二行（StackPanel），不再随宽度溢出。
    另修：LHM 初始化慢（5–8s）导致窗口先空白 → 先跑 CIM 采样、LHM 就绪后自动切；首帧网络数值异常已预热计数。
+
+## 回合 14 修复（用户反馈）
+
+1. **背景角色掐头去尾**：立绘改 `Stretch=Uniform`（等比完整显示，不再裁边）。
+2. **液态玻璃 → 高斯模糊开关**：标签改为「高斯模糊」；开=当前磨砂；关=去掉系统磨砂（`Glass.Disable`），外壳几乎全透明 + 多色渐变彩虹描边 + 大阴影。
+3. **界面背景下拉被裁**：`Row()` 改成控件一行、提示换行在下，提示 `TextWrapping=Wrap`，不再被窗口右边缘切掉。
+4. **监控窗两组按钮**：加 `SystemDecorations=None` + `ExtendClientAreaChromeHints=NoChrome`，系统标题栏按钮不再出现。
+
