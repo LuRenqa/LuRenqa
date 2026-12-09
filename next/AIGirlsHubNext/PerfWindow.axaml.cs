@@ -270,7 +270,7 @@ public partial class PerfWindow : Window
         {
             try
             {
-                var s = await Task.Run(() => ExternalSampler.Sample()) ?? new Sample { Source = "waiting" };
+                var s = await Task.Run(() => _svc.Sample());
                 PerfLog("sampled cpu=" + s.CpuLoad.ToString("F1"));
                 var pid = SelectedPid();
                 var targetFps = pid > 0 ? await _fps.MeasureAsync(_cts.Token) : -1;

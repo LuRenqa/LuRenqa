@@ -69,6 +69,7 @@ public partial class PetWindow : Window
         ApplyGlassMode();
         _lines = PetAssets.MutterLines().ToArray();
         ApplyLook();
+        Particles.CountsFrames = _withParticles;
         SetParticles(_withParticles ? _particles : 0);
         _last = _clock.Elapsed;
         RequestNextFrame();
@@ -160,23 +161,7 @@ public partial class PetWindow : Window
 
     private int _skip;
 
-    private void RequestNextFrame()
-    {
-        // 次级窗口隔帧渲染（约 30fps），保证每只都有呼吸动画
-        if (!_withParticles)
-        {
-            if ((_skip++ & 1) == 1) top_level_request();
-            return;
-        }
-        FrameStep();
-    }
-
-    private void top_level_request()
-    {
-        var t = GetTopLevel(this);
-        if (t is null) { Avalonia.Threading.Dispatcher.UIThread.Post(RequestNextFrame); return; }
-        t.RequestAnimationFrame(OnFrame);
-    }
+    private void RequestNextFrame() => FrameStep();
 
     private void FrameStep()
     {

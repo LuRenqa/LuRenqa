@@ -20,6 +20,9 @@ public sealed class ParticlesControl : Control
 
     public int Count { get; private set; }
 
+    /// <summary>只有主窗口才把帧计入 Metrics，避免多开时帧率翻倍。</summary>
+    public bool CountsFrames { get; set; } = true;
+
     public void Seed(int n)
     {
         Count = n;
@@ -57,7 +60,7 @@ public sealed class ParticlesControl : Control
             if (p.Life <= 0 || p.Y < -20 || p.X < -20 || p.X > w + 20)
                 _items[i] = NewParticle(false);
         }
-        Metrics.Frame();
+        if (CountsFrames) Metrics.Frame();
         InvalidateVisual();
     }
 
