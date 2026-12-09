@@ -67,6 +67,10 @@ public partial class PerfWindow : Window
         this.FindControl<Button>("OpenBtn")!.Click += (_, _) => OpenLastReport();
 
         Opened += OnOpened;
+        this.FindControl<Grid>("Header")!.PointerPressed += (_, e) =>
+        {
+            if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginMoveDrag(e);
+        };
         Trace("ctor-done");
         Closed += (_, _) =>
         {
@@ -108,7 +112,6 @@ public partial class PerfWindow : Window
         PopulateTargets();
         PopulateDisks();
         BuildCards();
-        HookDiskCounter();
         NetDelta(); // 预热网络计数，避免首帧巨大数值
 
         _target.SelectionChanged += (_, _) =>
@@ -275,8 +278,11 @@ public partial class PerfWindow : Window
         return (dr, dt);
     }
 
+    private bool _diskHooked;
+
     private void Apply(Sample s, int pid, int targetFps, int ownFps, double dRead, double dWrite, long rx, long tx)
     {
+        if (!_diskHooked) { _diskHooked = true; try { HookDiskCounter(); } catch { } }
         _sub.Text = $"采样：{_svc.Mode} · {DateTime.Now:HH:mm:ss}" + (_rec.Running ? $" · 记录中 {_rec.Seconds}s" : "");
 
         if (_map.TryGetValue("fps", out var fpsCard))

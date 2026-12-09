@@ -113,6 +113,14 @@ public partial class SettingsWindow : Window
 
         var general = NewSection(T("secGeneral"));
         general.Children.Add(Row(T("glass"), Check(_cfg.Glass, v => { _cfg.Glass = v; _cfg.Save(); Saved(); RefreshGlass(); }), T("glassHint")));
+        var petBgCombo = Combo(new[] { "无背景", "液态玻璃" }, _cfg.PetBg == "none" ? "无背景" : "液态玻璃", v =>
+        {
+            _cfg.PetBg = v == "无背景" ? "none" : "glass";
+            _cfg.Save();
+            App.RefreshPetsLook();
+            Saved();
+        });
+        general.Children.Add(Row(T("petBg"), petBgCombo, T("petBgHint")));
         general.Children.Add(Row(T("openOnStart"), Check(_cfg.OpenOnStart, v => { _cfg.OpenOnStart = v; _cfg.Save(); Saved(); }), T("openOnStartHint")));
         var temps = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         temps.Children.Add(Combo(new[] { "65", "70", "75", "80", "85", "90", "95" }, Math.Clamp(_cfg.AlertCpu, 65, 95).ToString(),
@@ -197,7 +205,7 @@ public partial class SettingsWindow : Window
                 Grid.SetColumn(name, 1);
                 name.VerticalAlignment = VerticalAlignment.Center;
                 row.Children.Add(name);
-                var chk = Check(_cfg.IsPetEnabled(id), v => { _cfg.SetPetEnabled(id, v); _cfg.Save(); Saved(); });
+                var chk = Check(_cfg.IsPetEnabled(id), v => { _cfg.SetPetEnabled(id, v); _cfg.Save(); Saved(); App.SyncPets(); });
                 chk.Content = T("enable");
                 Grid.SetColumn(chk, 2);
                 chk.VerticalAlignment = VerticalAlignment.Center;
@@ -222,8 +230,8 @@ public partial class SettingsWindow : Window
             }
         }
 
-        allOn.Click += (_, _) => { foreach (var id in PetAssets.PetIds) _cfg.SetPetEnabled(id, true); _cfg.Save(); Saved(); RefreshPets(); };
-        allOff.Click += (_, _) => { foreach (var id in PetAssets.PetIds) _cfg.SetPetEnabled(id, false); _cfg.Save(); Saved(); RefreshPets(); };
+        allOn.Click += (_, _) => { foreach (var id in PetAssets.PetIds) _cfg.SetPetEnabled(id, true); _cfg.Save(); Saved(); RefreshPets(); App.SyncPets(); };
+        allOff.Click += (_, _) => { foreach (var id in PetAssets.PetIds) _cfg.SetPetEnabled(id, false); _cfg.Save(); Saved(); RefreshPets(); App.SyncPets(); };
         RefreshPets();
         Sections.Children.Add(pets);
     }

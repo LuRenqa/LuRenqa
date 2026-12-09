@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -58,6 +59,7 @@ public partial class App : Application
     }
 
     private PetWindow? _window;
+    private readonly System.Collections.Generic.List<PetWindow> _pets = new();
     private IClassicDesktopStyleApplicationLifetime? _desktop;
     private TrayIcon? _tray;
 
@@ -69,10 +71,8 @@ public partial class App : Application
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            _window = new PetWindow(Config);
-            Pet = _window;
-            desktop.MainWindow = _window;
             _desktop = desktop;
+            SyncPetsInternal();
             TryInitTray(desktop, _window);
             WarmSensors();
             if (Environment.GetEnvironmentVariable("F0_OPEN_PERF") == "1")
@@ -100,6 +100,51 @@ public partial class App : Application
         {
             Console.WriteLine("tray failed: " + ex.Message);
         }
+    }
+
+    private void SyncPetsInternal()
+    {
+        var cfg = Config!;
+        var current = string.IsNullOrWhiteSpace(cfg.PetId) ? "neko" : cfg.PetId;
+        var ids = new System.Collections.Generic.List<string> { current };
+        foreach (var id in PetAssets.PetIds)
+        {
+            if (cfg.IsPetEnabled(id) && !ids.Contains(id)) ids.Add(id);
+        }
+
+        foreach (var w in _pets.Where(w => !ids.Contains(w.PetId)).ToList())
+        {
+            try { w.Close(); } catch { }
+            _pets.Remove(w);
+        }
+
+        for (int i = 0; i < ids.Count; i++)
+        {
+            if (_pets.Any(w => w.PetId == ids[i])) continue;
+            var w = new PetWindow(cfg, ids[i], _pets.Count == 0);
+            try
+            {
+                var scr = _window?.Screens.Primary ?? _pets.FirstOrDefault()?.Screens.Primary;
+                if (scr is not null)
+                    w.Position = new PixelPoint(scr.WorkingArea.X + 80 + i * 60, scr.WorkingArea.Y + 120 + i * 40);
+            }
+            catch { }
+            w.Show();
+            _pets.Add(w);
+        }
+
+        _window = _pets.FirstOrDefault() ?? _window;
+        Pet = _window;
+        if (_desktop is not null && _window is not null) _desktop.MainWindow = _window;
+        RefreshTray();
+    }
+
+    public static void SyncPets() => (Application.Current as App)?.SyncPetsInternal();
+
+    public static void RefreshPetsLook()
+    {
+        if (Application.Current is not App app) return;
+        foreach (var w in app._pets) w.ApplyLook();
     }
 
     public void RefreshTray()

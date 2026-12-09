@@ -26,6 +26,7 @@ public partial class PetWindow : Window
     private int _particles = 500;
     private Bitmap? _petBitmap;
     private string _petId;
+    private bool _withParticles = true;
     private double _bubbleLeft;
     private readonly Random _rnd = new();
     private string[] _lines = Array.Empty<string>();
@@ -37,10 +38,15 @@ public partial class PetWindow : Window
     // XAML 运行时加载器要求无参构造（正常启动走带参构造）
     public PetWindow() : this(App.Config ?? ConfigStore.Load()) { }
 
-    public PetWindow(ConfigStore cfg)
+    public PetWindow(ConfigStore cfg) : this(cfg, null) { }
+
+    public PetWindow(ConfigStore cfg, string? petId) : this(cfg, petId, true) { }
+
+    public PetWindow(ConfigStore cfg, string? petId, bool withParticles)
     {
         _cfg = cfg;
-        _petId = string.IsNullOrWhiteSpace(cfg.PetId) ? "neko" : cfg.PetId;
+        _withParticles = withParticles;
+        _petId = !string.IsNullOrWhiteSpace(petId) ? petId! : (string.IsNullOrWhiteSpace(cfg.PetId) ? "neko" : cfg.PetId);
         InitializeComponent();
         Icon = Icons.Load();
         PetImage.RenderTransformOrigin = new RelativePoint(0.5, 1, RelativeUnit.Relative);
@@ -61,8 +67,8 @@ public partial class PetWindow : Window
         try { _hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero; } catch { _hwnd = IntPtr.Zero; }
         Metrics.GlassMode = Glass.Apply(_hwnd);
         _lines = PetAssets.MutterLines().ToArray();
-        ApplyPet(_petId);
-        SetParticles(_particles);
+        ApplyLook();
+        SetParticles(_withParticles ? _particles : 0);
         _last = _clock.Elapsed;
         RequestNextFrame();
         UpdateHud();
@@ -70,6 +76,22 @@ public partial class PetWindow : Window
         if (Environment.GetEnvironmentVariable("F0_CLICKTHROUGH") == "1") SetClickThrough(true);
         if (Environment.GetEnvironmentVariable("F0_SHOW_BUBBLE") == "1" && _lines.Length > 0)
             { var sec = double.TryParse(Environment.GetEnvironmentVariable("F0_BUBBLE_SEC"), out var sv) ? sv : 6; ShowBubble(_lines[_rnd.Next(_lines.Length)], sec); }
+    }
+
+    public string PetId => _petId;
+
+    /// <summary>按配置刷新外观（无背景 / 液态玻璃卡片）。</summary>
+    public void ApplyLook()
+    {
+        try
+        {
+            var glass = (_cfg.PetBg ?? "glass") != "none";
+            GlassCard.Background = Avalonia.Media.SolidColorBrush.Parse(glass ? "#26FFFFFF" : "#00FFFFFF");
+            GlassCard.BorderBrush = Avalonia.Media.SolidColorBrush.Parse(glass ? "#55FFFFFF" : "#00FFFFFF");
+            GlassCard.BorderThickness = new Avalonia.Thickness(glass ? 1 : 0);
+            ApplyPet(_petId);
+        }
+        catch { }
     }
 
     private void ApplyPet(string id)
@@ -121,6 +143,13 @@ public partial class PetWindow : Window
     }
 
     private void RequestNextFrame()
+    {
+        // 只有主窗口跑呼吸/粒子动画，多开时次级窗口静态显示，避免抢帧
+        if (!_withParticles) return;
+        FrameStep();
+    }
+
+    private void FrameStep()
     {
         var top = GetTopLevel(this);
         if (top is null) { Dispatcher.UIThread.Post(RequestNextFrame); return; }

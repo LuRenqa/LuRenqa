@@ -45,6 +45,8 @@ public static class I18n
         },
         ["secGeneral"] = new() { ["zh-CN"] = "通用", ["zh-TW"] = "通用", ["en"] = "General" },
         ["glass"] = new() { ["zh-CN"] = "高斯模糊", ["zh-TW"] = "高斯模糊", ["en"] = "Gaussian blur" },
+        ["petBg"] = new() { ["zh-CN"] = "桌宠背景", ["zh-TW"] = "桌寵背景", ["en"] = "Pet backdrop" },
+        ["petBgHint"] = new() { ["zh-CN"] = "无背景=老版悬浮；液态玻璃=卡片", ["zh-TW"] = "無背景=舊版懸浮；液態玻璃=卡片", ["en"] = "None = classic floating; Glass = card" },
         ["glassHint"] = new() { ["zh-CN"] = "关掉后为全透明液态玻璃（彩虹边）", ["zh-TW"] = "關掉後為全透明液態玻璃（彩虹邊）", ["en"] = "Off: clear liquid glass with rainbow rim" },
         ["openOnStart"] = new() { ["zh-CN"] = "启动打开设置", ["zh-TW"] = "啟動開啟設定", ["en"] = "Open settings on start" },
         ["openOnStartHint"] = new() { ["zh-CN"] = "关掉则只进托盘", ["zh-TW"] = "關掉則只進托盤", ["en"] = "Off: tray only" },

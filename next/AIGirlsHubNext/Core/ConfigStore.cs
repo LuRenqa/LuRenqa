@@ -51,6 +51,13 @@ public sealed class ConfigStore
         set => Set("uiBackground", value);
     }
 
+    /// <summary>桌宠外观：none=无背景（老版悬浮）/ glass=液态玻璃卡片。</summary>
+    public string PetBg
+    {
+        get => GetString("petBg", "glass");
+        set => Set("petBg", value);
+    }
+
     public bool Glass
     {
         get => GetBool("glass", true);
