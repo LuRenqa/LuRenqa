@@ -17,9 +17,9 @@
     <Border x:Name="GlassCard"
             Margin="18,18,18,92"
             CornerRadius="24"
-            Background="#26FFFFFF"
-            BorderBrush="#55FFFFFF"
-            BorderThickness="1">
+            Background="#00FFFFFF"
+            BorderBrush="#00FFFFFF"
+            BorderThickness="0">
       <Grid>
         <Image x:Name="PetImage"
                Stretch="Uniform"

@@ -97,20 +97,13 @@ public partial class SettingsWindow : Window
         catch { }
     }
 
-    /// <summary>打开设置窗之前抓好的桌面（用于液态玻璃的折射底图，避免拍到自己）。</summary>
-    public static Avalonia.Media.Imaging.WriteableBitmap? PreLens;
-
     private bool LensOn => !_cfg.Glass && _cfg.UiBackground == "none";
 
     private void UpdateLens()
     {
-        if (!LensOn || PreLens is null) return;
-        BgImage.Source = PreLens;
-        BgImage.Stretch = Stretch.UniformToFill;
-        BgImage.RenderTransformOrigin = new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
-        BgImage.RenderTransform = new Avalonia.Media.ScaleTransform(1.08, 1.08);
-        BgImage.Opacity = 0.94;
-        BgImage.IsVisible = true;
+        if (!LensOn) return;
+        // 实时透明：不使用冻结截图，窗口直接透出桌面
+        BgImage.IsVisible = false;
     }
 
     private void BuildSections()

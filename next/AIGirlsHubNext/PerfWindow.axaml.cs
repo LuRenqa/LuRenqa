@@ -17,7 +17,7 @@ namespace AIGirlsHubNext;
 
 public partial class PerfWindow : Window
 {
-    private readonly SensorService _svc = new();
+    private readonly SensorService _svc = App.SharedSensors;
     private readonly FpsMonitor _fps = new();
     private readonly CancellationTokenSource _cts = new();
     private readonly Recorder _rec = new();
@@ -72,7 +72,7 @@ public partial class PerfWindow : Window
         {
             _cts.Cancel();
             _fps.Dispose();
-            _svc.Dispose();
+
             _diskRead?.Dispose();
             _diskWrite?.Dispose();
         };
@@ -120,7 +120,6 @@ public partial class PerfWindow : Window
 
         _fps.Start();
         // LHM 初始化较慢（5-8s）：先跑 CIM 采样，LHM 好了再自动切过去
-        _ = Task.Run(() => { try { _svc.TryLoadLhm(); } catch { } });
         _ = Loop();
     }
 
@@ -191,7 +190,7 @@ public partial class PerfWindow : Window
 
     private void AddCard(string key, string title, string sub, string color, int insertIndex = -1)
     {
-        var line = new Sparkline { Height = 26, Max = 100, Stroke = Color.Parse(color) };
+        var line = new Sparkline { Height = 44, Max = 100, Stroke = Color.Parse(color) };
         var value = new TextBlock { FontSize = 16, FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(Color.Parse("#16202E")), Text = "—" };
         var subText = new TextBlock { FontSize = 12, Foreground = new SolidColorBrush(Color.Parse("#5A6B80")), Text = sub };
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
@@ -205,7 +204,7 @@ public partial class PerfWindow : Window
         Grid.SetColumn(subText, 1);
         header.Children.Add(subText);
 
-        var stack = new StackPanel { Spacing = 4, Margin = new Thickness(12, 8, 12, 8) };
+        var stack = new StackPanel { Spacing = 6, Margin = new Thickness(14, 10, 14, 10) };
         stack.Children.Add(header);
         stack.Children.Add(value);
         stack.Children.Add(line);
@@ -317,6 +316,7 @@ public partial class PerfWindow : Window
             {
                 var screens = Screens.All;
                 disp.Value.Text = $"共 {screens.Count} 台";
+                disp.Line.Push(Math.Min(100, screens.Count * 10));
                 disp.Sub.Text = string.Join("  ", screens.Select((sc, i) => $"{i + 1}: {sc.Bounds.Width}×{sc.Bounds.Height}"));
             }
             catch { disp.Value.Text = "—"; }
@@ -326,10 +326,12 @@ public partial class PerfWindow : Window
         {
             disk.Value.Text = $"{Fmt(dRead)}/s ↓   {Fmt(dWrite)}/s ↑";
             disk.Sub.Text = (_disk.SelectedItem as string ?? "C:") + " 读写";
+            disk.Line.Push(Math.Clamp((dRead + dWrite) / 1024 / 1024, 0, 100));
         }
 
         if (_map.TryGetValue("net", out var net))
             net.Value.Text = $"{Fmt(rx)}/s ↓   {Fmt(tx)}/s ↑";
+            net.Line.Push(Math.Clamp((rx + tx) / 1024.0 / 1024.0, 0, 100));
 
         if (_map.TryGetValue("power", out var pow))
         {
@@ -338,6 +340,7 @@ public partial class PerfWindow : Window
             _peakPower = Math.Max(_peakPower, total);
             pow.Value.Text = $"合计 {total:F0} W（CPU {s.CpuPower:F0} + GPU {gpuW:F0}）";
             pow.Sub.Text = $"峰值 {_peakPower:F0} W";
+            pow.Line.Push(Math.Clamp(total, 0, 400) / 4);
         }
 
         if (_rec.Running) _rec.Add(s);
