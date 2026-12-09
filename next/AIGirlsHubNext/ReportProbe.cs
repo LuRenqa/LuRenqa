@@ -14,7 +14,8 @@ public static class ReportProbe
         var rnd = new Random(7);
         for (int i = 0; i < 40; i++)
         {
-            rec.Add(new Sample
+            var fs2 = 60 - rnd.NextDouble() * 5;
+            var sample = new Sample
             {
                 CpuLoad = 10 + rnd.NextDouble() * 40,
                 CpuTemp = 45 + rnd.NextDouble() * 15,
@@ -29,7 +30,10 @@ public static class ReportProbe
                 GpuNames = new[] { "AMD Radeon RX 5700 XT", "AMD Radeon RX 580 2048SP" },
                 Source = "synthetic",
                 CpuName = "AMD Ryzen 7 5700X",
-            });
+            };
+            rec.Add(sample, fs2, 45 + rnd.NextDouble() * 8,
+                rnd.NextDouble() * 80 * 1024 * 1024, rnd.NextDouble() * 40 * 1024 * 1024,
+                rnd.NextDouble() * 5 * 1024 * 1024, rnd.NextDouble() * 1024 * 1024);
         }
         rec.Stop();
         var path = ReportWriter.Write(rec);

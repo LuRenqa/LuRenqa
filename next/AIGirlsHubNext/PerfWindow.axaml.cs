@@ -387,7 +387,12 @@ public partial class PerfWindow : Window
             pow.Line.Push(Math.Clamp(total, 0, 400) / 4);
         }
 
-        if (_rec.Running) _rec.Add(s);
+        if (_rec.Running)
+        {
+            var fpsNow = pid > 0 ? targetFps : ownFps;
+            var lowNow = pid > 0 ? 0 : (Metrics.FpsWorst == double.MaxValue ? 0 : Metrics.FpsWorst);
+            _rec.Add(s, fpsNow, lowNow, dRead, dWrite, rx, tx);
+        }
     }
 
     private static void PerfLog(string m)

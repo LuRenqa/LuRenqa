@@ -183,6 +183,43 @@ public partial class SettingsWindow : Window
         ui.Children.Add(Row(T("wallpaper"), bgCombo, T("wallpaperHint")));
         Sections.Children.Add(ui);
 
+        var report = NewSection(T("secReport"));
+        var reportDir = System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "AI娘集中营", "reports");
+        var pathText = Text(reportDir, 12, "#FF3A4658");
+        pathText.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
+        report.Children.Add(pathText);
+        var reportBtns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var openDir = new Button { Content = T("openReportDir"), Height = 28 };
+        var openLatest = new Button { Content = T("openLatestReport"), Height = 28 };
+        openDir.Click += (_, _) =>
+        {
+            try
+            {
+                System.IO.Directory.CreateDirectory(reportDir);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(reportDir) { UseShellExecute = true });
+            }
+            catch { }
+        };
+        openLatest.Click += (_, _) =>
+        {
+            try
+            {
+                var latest = System.IO.Directory.Exists(reportDir)
+                    ? System.Linq.Enumerable.FirstOrDefault(System.Linq.Enumerable.OrderByDescending(
+                        System.IO.Directory.GetFiles(reportDir, "*.html"), f => System.IO.File.GetLastWriteTime(f)))
+                    : null;
+                if (latest is not null) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(latest) { UseShellExecute = true });
+            }
+            catch { }
+        };
+        reportBtns.Children.Add(openDir);
+        reportBtns.Children.Add(openLatest);
+        report.Children.Add(reportBtns);
+        report.Children.Add(Text(T("reportHint"), 11.5, "#FF7A8598"));
+        Sections.Children.Add(report);
+
         var pets = NewSection(T("secPets"));
         var bulk = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         var allOn = new Button { Content = T("enableAll"), Height = 28 };

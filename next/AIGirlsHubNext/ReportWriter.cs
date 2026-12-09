@@ -54,17 +54,32 @@ public static class ReportWriter
                 Kpi(sb, $"GPU{idx + 1} 平均", Avg(s.Select(x => idx < x.GpuLoad.Length ? x.GpuLoad[idx] : 0)), "%");
                 Kpi(sb, $"GPU{idx + 1} 温度峰值", Max(s.Select(x => idx < x.GpuTemp.Length ? x.GpuTemp[idx] : 0)), "°C");
             }
+            var totalPow = s.Select(x => x.CpuPow + x.GpuPow.Sum()).ToArray();
+            Kpi(sb, "帧率平均", Avg(s.Select(x => x.Fps)), " fps");
+            Kpi(sb, "1% Low", Max(s.Select(x => x.FpsLow)), " fps");
+            Kpi(sb, "总功耗峰值", Max(totalPow), " W");
+            Kpi(sb, "磁盘峰值", Max(s.Select(x => x.DiskRead + x.DiskWrite)) / 1024 / 1024, " MB/s");
+            Kpi(sb, "网络峰值", Max(s.Select(x => x.NetRx + x.NetTx)) / 1024 / 1024, " MB/s");
             sb.Append("</div>");
 
             Chart(sb, "CPU 占用", s.Select(x => x.CpuLoad).ToArray(), "#7fe3ff", 100);
             Chart(sb, "CPU 温度", s.Select(x => x.CpuTemp).ToArray(), "#ff9f6b", 110);
             Chart(sb, "内存占用", s.Select(x => x.MemPct).ToArray(), "#8ab4ff", 100);
+            Chart(sb, "帧率", s.Select(x => x.Fps).ToArray(), "#5ce1e6", 144);
+            Chart(sb, "1% Low 帧率", s.Select(x => x.FpsLow).ToArray(), "#ffd166", 144);
+            Chart(sb, "CPU 功耗", s.Select(x => x.CpuPow).ToArray(), "#ff9f6b", 200);
             for (int g = 0; g < rec.GpuCount; g++)
             {
                 var idx = g;
                 Chart(sb, $"GPU{idx + 1} 占用", s.Select(x => idx < x.GpuLoad.Length ? x.GpuLoad[idx] : 0).ToArray(), "#b28dff", 100);
                 Chart(sb, $"GPU{idx + 1} 温度", s.Select(x => idx < x.GpuTemp.Length ? x.GpuTemp[idx] : 0).ToArray(), "#ffb3c7", 110);
+                Chart(sb, $"GPU{idx + 1} 功耗", s.Select(x => idx < x.GpuPow.Length ? x.GpuPow[idx] : 0).ToArray(), "#a3e635", 400);
             }
+            Chart(sb, "总功耗", s.Select(x => x.CpuPow + x.GpuPow.Sum()).ToArray(), "#f87171", 600);
+            Chart(sb, "磁盘读取", s.Select(x => x.DiskRead / 1024 / 1024).ToArray(), "#fbbf24", 200);
+            Chart(sb, "磁盘写入", s.Select(x => x.DiskWrite / 1024 / 1024).ToArray(), "#fb923c", 200);
+            Chart(sb, "网络下行", s.Select(x => x.NetRx / 1024 / 1024).ToArray(), "#34d399", 200);
+            Chart(sb, "网络上行", s.Select(x => x.NetTx / 1024 / 1024).ToArray(), "#22d3ee", 200);
         }
 
         sb.Append("<footer>每秒采样一条；数值为 0 表示该传感器不可用。</footer>");
