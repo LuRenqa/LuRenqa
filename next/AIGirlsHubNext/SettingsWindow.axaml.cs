@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
@@ -72,6 +73,7 @@ public partial class SettingsWindow : Window
                 if (hwnd != IntPtr.Zero)
                 {
                     if (_cfg.Glass) { var mode = Glass.Apply(hwnd); } else Glass.Disable(hwnd);
+                    UpdateLens();
                     // iOS 液态玻璃：外壳做半透明白，磨砂交给系统
                     if (_cfg.UiBackground == "none") Shell.Background = Avalonia.Media.SolidColorBrush.Parse("#59FFFFFF");
                 }
@@ -79,11 +81,13 @@ public partial class SettingsWindow : Window
             catch { }
         };
         BuildSections();
+        Closed += (_, _) => {  };
     }
 
     private void RefreshGlass()
     {
         Backdrop.Apply(BgImage, Veil, _cfg.UiBackground, Shell, _cfg.Glass);
+        UpdateLens();
         try
         {
             var hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
@@ -91,6 +95,22 @@ public partial class SettingsWindow : Window
             if (_cfg.Glass) Glass.Apply(hwnd); else Glass.Disable(hwnd);
         }
         catch { }
+    }
+
+    /// <summary>打开设置窗之前抓好的桌面（用于液态玻璃的折射底图，避免拍到自己）。</summary>
+    public static Avalonia.Media.Imaging.WriteableBitmap? PreLens;
+
+    private bool LensOn => !_cfg.Glass && _cfg.UiBackground == "none";
+
+    private void UpdateLens()
+    {
+        if (!LensOn || PreLens is null) return;
+        BgImage.Source = PreLens;
+        BgImage.Stretch = Stretch.UniformToFill;
+        BgImage.RenderTransformOrigin = new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
+        BgImage.RenderTransform = new Avalonia.Media.ScaleTransform(1.08, 1.08);
+        BgImage.Opacity = 0.94;
+        BgImage.IsVisible = true;
     }
 
     private void BuildSections()
@@ -155,7 +175,8 @@ public partial class SettingsWindow : Window
             if (i < 0 || i >= bgCodes.Count) return;
             _cfg.UiBackground = bgCodes[i];
             _cfg.Save();
-            Backdrop.Apply(BgImage, Veil, _cfg.UiBackground);
+            Backdrop.Apply(BgImage, Veil, _cfg.UiBackground, Shell, _cfg.Glass);
+            UpdateLens();
             Saved();
         };
         ui.Children.Add(Row(T("wallpaper"), bgCombo, T("wallpaperHint")));
@@ -195,8 +216,11 @@ public partial class SettingsWindow : Window
                 bgBtn.Click += (_, _) =>
                 {
                     _cfg.UiBackground = id;
+                    // 设为背景时自动启用该角色，避免出现「当前背景但未启用」
+                    _cfg.SetPetEnabled(id, true);
                     _cfg.Save();
-                    Backdrop.Apply(BgImage, Veil, _cfg.UiBackground);
+                    Backdrop.Apply(BgImage, Veil, _cfg.UiBackground, Shell, _cfg.Glass);
+                    UpdateLens();
                     Saved();
                     BuildSections();
                 };
@@ -253,6 +277,21 @@ public partial class SettingsWindow : Window
         }
         Grid.SetColumn(holder, 1);
         g.Children.Add(holder);
+
+        // 液态玻璃（无高斯模糊）：每一行内容各自套一个玻璃小框
+        if (!_cfg.Glass)
+        {
+            return new Border
+            {
+                Background = Avalonia.Media.SolidColorBrush.Parse("#26FFFFFF"),
+                BorderBrush = Avalonia.Media.SolidColorBrush.Parse("#33FFFFFF"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(10, 6, 10, 6),
+                Margin = new Thickness(0, 2, 0, 2),
+                Child = g,
+            };
+        }
         return g;
     }
 

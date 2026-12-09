@@ -31,6 +31,24 @@ public partial class App : Application
         try
         {
             if (Settings is { IsVisible: true }) { Settings.Activate(); return; }
+            SettingsWindow.PreLens = null;
+            if (!Config.Glass && Config.UiBackground == "none")
+            {
+                try
+                {
+                    var pet = Pet;
+                    var scr = pet?.Screens.Primary;
+                    var scale = pet?.RenderScaling ?? 1;
+                    if (scr is not null)
+                    {
+                        var w = (int)Math.Round(820 * scale);
+                        var h = (int)Math.Round(680 * scale);
+                        var wa = scr.WorkingArea;
+                        SettingsWindow.PreLens = ScreenLens.Capture(wa.X + (wa.Width - w) / 2, wa.Y + (wa.Height - h) / 2, w, h);
+                    }
+                }
+                catch { }
+            }
             Settings = new SettingsWindow(Config);
             Settings.Show();
         }

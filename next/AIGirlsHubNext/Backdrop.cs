@@ -56,7 +56,7 @@ public static class Backdrop
                             // 关掉高斯模糊：更透的玻璃 + 彩虹描边（液态玻璃观感）
                             shell.Background = SolidColorBrush.Parse("#14FFFFFF");
                             shell.BorderBrush = Rainbow();
-                            shell.BorderThickness = new Thickness(1.6);
+                            shell.BorderThickness = new Thickness(2.2);
                         }
                     }
                     veil.Background = SolidColorBrush.Parse("#00000000");
