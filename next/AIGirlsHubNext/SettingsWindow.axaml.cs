@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using AIGirlsHubNext.Core;
+using AIGirlsHubNext.Native;
 
 namespace AIGirlsHubNext;
 
@@ -62,6 +63,20 @@ public partial class SettingsWindow : Window
             }
         };
         Backdrop.Apply(BgImage, Veil, _cfg.UiBackground, Shell);
+        Opened += (_, _) =>
+        {
+            try
+            {
+                var hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+                if (hwnd != IntPtr.Zero)
+                {
+                    var mode = Glass.Apply(hwnd);
+                    // iOS 液态玻璃：外壳做半透明白，磨砂交给系统
+                    if (_cfg.UiBackground == "none") Shell.Background = Avalonia.Media.SolidColorBrush.Parse("#59FFFFFF");
+                }
+            }
+            catch { }
+        };
         BuildSections();
     }
 

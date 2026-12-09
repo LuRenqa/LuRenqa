@@ -8,7 +8,7 @@ AI娘集中营 F0.0.1-alpha（Avalonia 新内核）安装说明
 
 【运行要求】
   Windows 10 / 11 x64
-  自包含发布，不需要预装 .NET 运行时
+  需要 .NET 8 Desktop Runtime（微软官网免费，约 55MB；安装脚本会检测并提示）
 
 【卸载】
   双击安装目录里的「卸载.bat」

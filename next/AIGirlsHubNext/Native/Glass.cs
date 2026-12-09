@@ -76,7 +76,7 @@ public static class Glass
         {
             try
             {
-                var accent = new AccentPolicy { AccentState = state, AccentFlags = 2, GradientColor = unchecked((int)0x99FFFFFF) };
+                var accent = new AccentPolicy { AccentState = state, AccentFlags = 2, GradientColor = unchecked((int)0x40FFFFFF) };
                 var size = Marshal.SizeOf<AccentPolicy>();
                 var ptr = Marshal.AllocHGlobal(size);
                 try

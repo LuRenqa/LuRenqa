@@ -11,10 +11,7 @@
         Background="Transparent">
   <Grid>
     <Image x:Name="BgImage" Stretch="UniformToFill" Opacity="0.85" IsVisible="False">
-      <Image.Effect>
-        <BlurEffect Radius="26" />
-      </Image.Effect>
-    </Image>
+</Image>
     <Border x:Name="Veil" Background="#00000000" />
     <Border x:Name="Shell" Margin="10" CornerRadius="18"
             Background="#F2F5FA" BorderBrush="#22000000" BorderThickness="1">

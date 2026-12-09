@@ -24,11 +24,23 @@ if (-not $Target) {
 }
 Say ("安装目录：" + $Target)
 
-# 自包含发布：无需安装 .NET 运行时
-Say '自包含发布，无需预装 .NET 运行时'
+# 框架依赖发布：需要 .NET 8 Desktop Runtime
+$desktopDir = Join-Path $env:ProgramFiles 'dotnet\shared\Microsoft.WindowsDesktop.App'
+$hasRuntime = $false
+if (Test-Path $desktopDir) { $hasRuntime = @(Get-ChildItem $desktopDir -Directory | Where-Object { $_.Name -like '8.*' }).Count -gt 0 }
+if (-not $hasRuntime) {
+  Write-Host '未检测到 .NET 8 Desktop Runtime，程序无法启动。' -ForegroundColor Yellow
+  Write-Host '下载：https://dotnet.microsoft.com/download/dotnet/8.0 （Desktop Runtime x64）' -ForegroundColor Yellow
+  if ($Silent) { throw 'missing .NET 8 Desktop Runtime' }
+  Read-Host '仍要继续安装吗？(回车继续 / Ctrl+C 取消)'
+} else { Say '已检测到 .NET 8 Desktop Runtime' }
 
-# 复制文件
+# 复制文件（先清理旧版本文件，避免自包含/框架依赖混装）
 New-Item -ItemType Directory -Path $Target -Force | Out-Null
+if (Test-Path (Join-Path $Target 'AIGirlsHubNext.exe')) {
+  Get-ChildItem -LiteralPath $Target -Force | Where-Object { $_.Name -ne 'uninstall.ps1' } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+  Say '已清理旧版本文件'
+}
 Get-CimInstance Win32_Process -Filter "Name='AIGirlsHubNext.exe'" -ErrorAction SilentlyContinue |
   ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force } catch {} }
 Copy-Item (Join-Path $here '*') $Target -Recurse -Force

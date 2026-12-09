@@ -10,10 +10,9 @@
         Background="Transparent">
   <Grid>
     <Image x:Name="BgImage" Stretch="UniformToFill" Opacity="0.85" IsVisible="False">
-      <Image.Effect><BlurEffect Radius="26" /></Image.Effect>
-    </Image>
+</Image>
     <Border x:Name="Veil" Background="#00000000" />
-  <Border Margin="10" CornerRadius="18" Background="#F2F5FA" BorderBrush="#22000000" BorderThickness="1">
+  <Border x:Name="Shell" Margin="10" CornerRadius="18" Background="#99FFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1">
     <Grid RowDefinitions="Auto,*,Auto">
       <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="22,14,14,6">
         <StackPanel>
@@ -21,6 +20,8 @@
           <TextBlock x:Name="SubText" FontSize="12" Foreground="#FF6B7688" Margin="0,2,0,0" />
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
+          <Button x:Name="MiniBtn" Content="小窗" Height="28" FontSize="12.5" />
+          <Button x:Name="MaxBtn" Content="□" Width="36" Height="26" />
           <Button x:Name="RecBtn" Content="开始记录" Height="28" FontSize="12.5" />
           <Button x:Name="StopBtn" Content="结束记录" Height="28" FontSize="12.5" IsEnabled="False" />
           <Button x:Name="OpenBtn" Content="打开报告" Height="28" FontSize="12.5" IsEnabled="False" />

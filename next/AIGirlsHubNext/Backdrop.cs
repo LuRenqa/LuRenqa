@@ -17,7 +17,7 @@ public static class Backdrop
             {
                 case "none":
                     img.IsVisible = false;
-                    if (shell is not null) shell.Background = SolidColorBrush.Parse(lightShell ? "#F2F5FA" : "#F2F5FA");
+                    if (shell is not null) shell.Background = SolidColorBrush.Parse(lightShell ? "#59FFFFFF" : "#C0FFFFFF");
                     veil.Background = SolidColorBrush.Parse("#00000000");
                     return;
                 case "black":
@@ -36,7 +36,7 @@ public static class Backdrop
                     img.Source = bmp;
                     img.IsVisible = true;
                     veil.Background = SolidColorBrush.Parse(lightShell ? "#B8F2F5FA" : "#C0102038");
-                    if (shell is not null) shell.Background = SolidColorBrush.Parse(lightShell ? "#EAF2F5FA" : "#F0102038");
+                    if (shell is not null) shell.Background = SolidColorBrush.Parse(lightShell ? "#00FFFFFF" : "#00FFFFFF");
                     return;
             }
         }

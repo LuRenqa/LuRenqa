@@ -9,6 +9,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using AIGirlsHubNext.Sensors;
+using AIGirlsHubNext.Native;
 
 namespace AIGirlsHubNext;
 
@@ -29,6 +30,31 @@ public partial class PerfWindow : Window
     {
         InitializeComponent();
         CloseBtn.Click += (_, _) => Close();
+        MiniBtn.Click += (_, _) =>
+        {
+            var mini = Width < 700;
+            Width = mini ? 880 : 560;
+            Height = mini ? 680 : 760;
+            WindowState = WindowState.Normal;
+        };
+        MaxBtn.Click += (_, _) =>
+        {
+            if (WindowState == WindowState.Maximized) { WindowState = WindowState.Normal; Width = 880; Height = 680; }
+            else WindowState = WindowState.Maximized;
+        };
+        Opened += (_, _) =>
+        {
+            try
+            {
+                var hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+                if (hwnd != IntPtr.Zero)
+                {
+                    Glass.Apply(hwnd);
+                    Shell.Background = Avalonia.Media.SolidColorBrush.Parse("#59FFFFFF");
+                }
+            }
+            catch { }
+        };
         MinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
         RecBtn.Click += (_, _) => StartRecording();
         StopBtn.Click += (_, _) => StopRecording();
