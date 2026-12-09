@@ -24,6 +24,7 @@ public partial class PetWindow : Window
     private IntPtr _hwnd;
     private bool _clickThrough;
     private int _particles = 500;
+    private int _effParticles = 500;
     private Bitmap? _petBitmap;
     private string _petId;
     private bool _withParticles = true;
@@ -65,7 +66,7 @@ public partial class PetWindow : Window
     {
         Metrics.StopStartup();
         try { _hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero; } catch { _hwnd = IntPtr.Zero; }
-        Metrics.GlassMode = Glass.Apply(_hwnd);
+        ApplyGlassMode();
         _lines = PetAssets.MutterLines().ToArray();
         ApplyLook();
         SetParticles(_withParticles ? _particles : 0);
@@ -86,10 +87,25 @@ public partial class PetWindow : Window
         try
         {
             var glass = (_cfg.PetBg ?? "glass") != "none";
+            _effParticles = glass ? _particles : 0;
             GlassCard.Background = Avalonia.Media.SolidColorBrush.Parse(glass ? "#26FFFFFF" : "#00FFFFFF");
             GlassCard.BorderBrush = Avalonia.Media.SolidColorBrush.Parse(glass ? "#55FFFFFF" : "#00FFFFFF");
             GlassCard.BorderThickness = new Avalonia.Thickness(glass ? 1 : 0);
             ApplyPet(_petId);
+            SetParticles(_effParticles);
+            ApplyGlassMode();
+        }
+        catch { }
+    }
+
+    private void ApplyGlassMode()
+    {
+        try
+        {
+            if (_hwnd == IntPtr.Zero) return;
+            var glass = (_cfg.PetBg ?? "glass") != "none";
+            if (glass) Metrics.GlassMode = Glass.Apply(_hwnd);
+            else { Glass.Disable(_hwnd); Metrics.GlassMode = "none"; }
         }
         catch { }
     }
@@ -194,6 +210,8 @@ public partial class PetWindow : Window
     private void SetParticles(int n)
     {
         _particles = n;
+        if ((_cfg.PetBg ?? "glass") == "none") n = 0;
+        _effParticles = n;
         Particles.Seed(n);
         UpdateHud();
     }
@@ -205,7 +223,7 @@ public partial class PetWindow : Window
         Hud.Text =
             $"{I18n.T("hudVersion", l)} F0.0.1-alpha（Avalonia / Skia）· {_petId}\n" +
             $"{I18n.T("hudStartup", l)} {Metrics.StartupMs:F0} ms   {I18n.T("hudMemory", l)} {Metrics.WorkingSetMb} MB\n" +
-            $"{I18n.T("hudFps", l)} {Metrics.FpsAvg:F1} fps（{I18n.T("hudWorst", l)} {Metrics.FpsWorst:F1}）  {I18n.T("hudParticles", l)} {_particles}\n" +
+            $"{I18n.T("hudFps", l)} {Metrics.FpsAvg:F1} fps（{I18n.T("hudWorst", l)} {Metrics.FpsWorst:F1}）  {I18n.T("hudParticles", l)} {_effParticles}\n" +
             $"{I18n.T("hudGlass", l)} {Metrics.GlassMode}   {mode}   lang={l}";
         if (DateTime.Now.Second % 5 == 0) Metrics.Write("hud");
     }

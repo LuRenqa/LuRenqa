@@ -17,6 +17,8 @@ internal static class Program
             return SelfTest.Run();
         if (args.Any(a => a.Equals("--sensors", StringComparison.OrdinalIgnoreCase)))
             return SensorProbe.Run();
+        if (args.Any(a => a.Equals("--sensors-json", StringComparison.OrdinalIgnoreCase)))
+            return SensorProbe.RunJson();
         if (args.Any(a => a.Equals("--report-test", StringComparison.OrdinalIgnoreCase)))
             return ReportProbe.Run();
 
