@@ -52,6 +52,17 @@ public sealed class ConfigStore
     }
 
     /// <summary>桌宠外观：none=无背景（老版悬浮）/ glass=液态玻璃卡片。</summary>
+    /// <summary>桌宠形象：form1 / form2 / esports。</summary>
+    public string PetVariant
+    {
+        get => GetString("petVariant", "form1");
+        set => Set("petVariant", value);
+    }
+
+    public bool ParticlesOn { get => GetBool("particlesOn", true); set => Set("particlesOn", value); }
+    public bool SoundOn { get => GetBool("soundOn", true); set => Set("soundOn", value); }
+    public bool MutterOn { get => GetBool("mutterOn", true); set => Set("mutterOn", value); }
+
     public string PetBg
     {
         get => GetString("petBg", "glass");

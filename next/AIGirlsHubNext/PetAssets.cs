@@ -86,6 +86,28 @@ public static class PetAssets
         catch { return null; }
     }
 
+    /// <summary>按变体加载：0=状态1，1=状态2，2=电竞。</summary>
+    public static Bitmap? LoadVariant(string id, int variant, int decodeWidth = 320)
+    {
+        var path = FindVariant(id, variant);
+        if (path is null) return null;
+        try
+        {
+            using var fs = File.OpenRead(path);
+            return Bitmap.DecodeToWidth(fs, decodeWidth, BitmapInterpolationMode.HighQuality);
+        }
+        catch { return null; }
+    }
+
+    public static string? FindVariant(string id, int variant)
+    {
+        if (variant >= 2) return EsportsPath(id);
+        var name = id + (variant == 1 ? "2" : "1") + ".png";
+        var p = Find(Path.Combine("widgets", id, "assets", name));
+        if (p is not null) return p;
+        return Find(Path.Combine("assets", "widgets", id, "assets", name)) ?? EsportsPath(id);
+    }
+
     public static Bitmap? LoadIcon(string id, int decodeWidth = 64)
     {
         var path = IconPath(id);
