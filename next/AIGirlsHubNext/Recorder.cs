@@ -28,12 +28,16 @@ public sealed class Recorder
     private int _gpuCount;
     private string _source = "";
     private string _cpuName = "";
+    private string[] _gpuNames = Array.Empty<string>();
+    private double _memTotal = 0;
 
     public bool Running { get; private set; }
     public int Seconds => _samples.Count;
     public IReadOnlyList<RecSample> Samples => _samples;
     public string Source => _source;
     public string CpuName => _cpuName;
+    public string[] GpuNames => _gpuNames;
+    public double MemTotal => _memTotal;
     public int GpuCount => _gpuCount;
     public DateTime StartedAt => _startedAt;
 
@@ -56,6 +60,8 @@ public sealed class Recorder
         _gpuCount = Math.Max(_gpuCount, s.GpuLoad.Length);
         _source = s.Source;
         if (!string.IsNullOrEmpty(s.CpuName)) _cpuName = s.CpuName;
+        if (s.GpuNames.Length > 0) _gpuNames = s.GpuNames;
+        if (s.MemTotalMb > 0) _memTotal = s.MemTotalMb;
 
         if (fps > 0) _fps.Add(fps);
         var low = fpsLow > 0 ? fpsLow : ComputeOnePercentLow();

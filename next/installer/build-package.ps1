@@ -20,7 +20,7 @@ if (-not $SkipPublish) {
   $env:PATH = "$DotnetRoot;$env:PATH"
   Push-Location $proj
   try {
-    & dotnet publish -c Release -r win-x64 --self-contained false -p:PublishReadyToRun=true -o (Join-Path $dist 'f0-pkg') | Out-Host
+    & dotnet publish -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -o (Join-Path $dist 'f0-pkg') | Out-Host
     if ($LASTEXITCODE -ne 0) { throw ('publish 失败: ' + $LASTEXITCODE) }
   } finally { Pop-Location }
 }
