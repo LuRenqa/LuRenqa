@@ -26,11 +26,7 @@ $ico = Join-Path $env:TEMP ('hub-setup-icon-' + [Guid]::NewGuid().ToString('N').
 try {
   # 1) 组装 staging：setup.ps1（安装界面）+ payload\（程序本体）
   New-Item -ItemType Directory -Path $stage -Force | Out-Null
-  $wrapper = @'
-$ErrorActionPreference = 'Stop'
-& (Join-Path $PSScriptRoot 'payload\install.ps1') @args
-'@
-  [System.IO.File]::WriteAllText((Join-Path $stage 'setup.ps1'), $wrapper, (New-Object System.Text.UTF8Encoding($false)))
+  Copy-Item -LiteralPath (Join-Path $here 'setup.ps1') -Destination (Join-Path $stage 'setup.ps1') -Force
   Copy-Item -LiteralPath $PortableDir -Destination (Join-Path $stage 'payload') -Recurse -Force
   # setup.ps1 里按 $PSScriptRoot\payload 找载荷，名字改为 ASCII 也不影响
   Add-Type -AssemblyName System.IO.Compression.FileSystem

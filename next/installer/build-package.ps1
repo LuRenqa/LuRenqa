@@ -56,6 +56,7 @@ $mutter = Join-Path $assetsSrc 'mutter-lines.txt'
 if (Test-Path $mutter) { Copy-Item $mutter $assetsOut -Force }
 
 Copy-Item (Join-Path $here 'install.ps1') $out -Force
+Copy-Item (Join-Path $here 'setup.ps1') $out -Force
 Copy-Item (Join-Path $here 'uninstall.ps1') $out -Force
 Copy-Item (Join-Path $here '安装.bat') $out -Force
 Copy-Item (Join-Path $here '卸载.bat') $out -Force
