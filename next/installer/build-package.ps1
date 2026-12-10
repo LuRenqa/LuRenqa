@@ -39,6 +39,19 @@ foreach ($sub in @('esports', 'icons', 'lhm')) {
   if (Test-Path $src) { Copy-Item $src (Join-Path $assetsOut $sub) -Recurse -Force }
   else { Write-Warning ('缺少素材目录：' + $src) }
 }
+# ship normal pet art (form1/form2)
+$widgetsOut = Join-Path $assetsOut 'widgets'
+foreach ($id in @('whale','neko','glm','grok','kimi','qwen','mimo','gptniang','xiaoke')) {
+  $srcDir = Join-Path $assetsSrc (Join-Path 'widgets' (Join-Path $id 'assets'))
+  if (-not (Test-Path $srcDir)) { continue }
+  $dstDir = Join-Path $widgetsOut (Join-Path $id 'assets')
+  New-Item -ItemType Directory -Path $dstDir -Force | Out-Null
+  foreach ($f in @(($id + '1.png'), ($id + '2.png'))) {
+    $srcF = Join-Path $srcDir $f
+    if (Test-Path $srcF) { Copy-Item $srcF $dstDir -Force }
+  }
+}
+
 $mutter = Join-Path $assetsSrc 'mutter-lines.txt'
 if (Test-Path $mutter) { Copy-Item $mutter $assetsOut -Force }
 

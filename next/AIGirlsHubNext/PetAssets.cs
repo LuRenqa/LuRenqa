@@ -103,10 +103,38 @@ public static class PetAssets
     {
         if (variant >= 2) return EsportsPath(id);
         var name = id + (variant == 1 ? "2" : "1") + ".png";
-        var p = Find(Path.Combine("widgets", id, "assets", name));
-        if (p is not null) return p;
-        return Find(Path.Combine("assets", "widgets", id, "assets", name)) ?? EsportsPath(id);
+        foreach (var dir in VariantDirsFor(id))
+        {
+            var p = Path.Combine(dir, name);
+            if (File.Exists(p)) return p;
+        }
+        return EsportsPath(id);
     }
+
+    /// <summary>所有可能的 widgets/<id>/assets 目录（开发目录 + 安装目录 + 原始素材目录）。</summary>
+    private static IEnumerable<string> VariantDirsFor(string id)
+    {
+        foreach (var root in Roots())
+        {
+            yield return Path.Combine(root, "widgets", id, "assets");
+            yield return Path.Combine(root, "assets", "widgets", id, "assets");
+            yield return Path.Combine(root, "assets", "widgets", id);
+        }
+    }
+
+    private static List<string> Roots()
+    {
+        var list = new List<string>();
+        void Add(string? p) { if (!string.IsNullOrEmpty(p) && !list.Contains(p!)) list.Add(p!); }
+        try { Add(AppContext.BaseDirectory); } catch { }
+        try { Add(Path.Combine(AppContext.BaseDirectory, "assets")); } catch { }
+        Add(Root);
+        Add(Environment.GetEnvironmentVariable("AIHUB_ASSET_ROOT"));
+        Add(@"D:\AI娘集中营");
+        return list;
+    }
+
+    private static IEnumerable<string> VariantDirs() => Array.Empty<string>();
 
     public static Bitmap? LoadIcon(string id, int decodeWidth = 64)
     {
