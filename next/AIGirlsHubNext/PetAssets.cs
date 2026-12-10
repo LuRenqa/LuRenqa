@@ -102,16 +102,17 @@ public static class PetAssets
     public static string? FindVariant(string id, int variant)
     {
         if (variant >= 2) return EsportsPath(id);
-        var name = id + (variant == 1 ? "2" : "1") + ".png";
-        foreach (var dir in VariantDirsFor(id))
+        foreach (var name in VariantNames(id, variant))
         {
-            var p = Path.Combine(dir, name);
-            if (File.Exists(p)) return p;
+            foreach (var dir in VariantDirsFor(id))
+            {
+                var p = Path.Combine(dir, name);
+                if (File.Exists(p)) return p;
+            }
         }
         return EsportsPath(id);
     }
 
-    /// <summary>所有可能的 widgets/<id>/assets 目录（开发目录 + 安装目录 + 原始素材目录）。</summary>
     private static IEnumerable<string> VariantDirsFor(string id)
     {
         foreach (var root in Roots())
@@ -134,7 +135,17 @@ public static class PetAssets
         return list;
     }
 
-    private static IEnumerable<string> VariantDirs() => Array.Empty<string>();
+    /// <summary>普通形态文件名候选（whale 的 Q 版叫 DSniang1.png）。</summary>
+    private static IEnumerable<string> VariantNames(string id, int variant)
+    {
+        var idx = variant == 1 ? "2" : "1";
+        yield return id + idx + ".png";
+        if (variant == 0)
+        {
+            yield return "DSniang1.png";
+            yield return "dsniang1.png";
+        }
+    }
 
     public static Bitmap? LoadIcon(string id, int decodeWidth = 64)
     {

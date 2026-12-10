@@ -46,7 +46,7 @@ foreach ($id in @('whale','neko','glm','grok','kimi','qwen','mimo','gptniang','x
   if (-not (Test-Path $srcDir)) { continue }
   $dstDir = Join-Path $widgetsOut (Join-Path $id 'assets')
   New-Item -ItemType Directory -Path $dstDir -Force | Out-Null
-  foreach ($f in @(($id + '1.png'), ($id + '2.png'))) {
+  foreach ($f in @(($id + '1.png'), 'DSniang1.png', ($id + '2.png'))) {
     $srcF = Join-Path $srcDir $f
     if (Test-Path $srcF) { Copy-Item $srcF $dstDir -Force }
   }
