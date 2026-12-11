@@ -155,7 +155,6 @@ public sealed class GlassLayer : Control
     private SKImage? EnsurePlain()
     {
         if (_image is not null && _imageVersion == _sourceVersion) return _image;
-        _image?.Dispose();
         _image = null;
         try { _image = SKImage.FromBitmap(_source!); } catch { _image = null; }
         _imageVersion = _sourceVersion;
@@ -225,7 +224,6 @@ public sealed class GlassLayer : Control
             }
 
             var img = surface.Snapshot();
-            _composite?.Dispose();
             _composite = img;
             _compositeKey = key;
             return _composite;

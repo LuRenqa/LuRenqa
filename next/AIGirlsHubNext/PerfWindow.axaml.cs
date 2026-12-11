@@ -56,6 +56,10 @@ public partial class PerfWindow : Window
         InitializeComponent();
         Trace("xaml-loaded");
         Icon = Icons.Load();
+        _glassFx = this.FindControl<GlassLayer>("GlassFx")!;
+        _shell = this.FindControl<Border>("Shell")!;
+        _veil = this.FindControl<Border>("Veil")!;
+        _bgImage = this.FindControl<Avalonia.Controls.Image>("BgImage")!;
         Motion.PopIn(this);
         Specular.Attach(this, this.FindControl<Canvas>("SpecLayer")!, this.FindControl<Ellipse>("SpecBlob")!);
         _host = this.FindControl<StackPanel>("Cards")!;
@@ -75,7 +79,7 @@ public partial class PerfWindow : Window
         Opened += OnOpened;
         PropertyChanged += (_, e) => { if (e.Property == WindowStateProperty) AnimateChrome(); };
         PointerMoved += OnGlassPointer;
-        PointerExited += (_, _) => { GlassFx.Pointer = null; };
+        PointerExited += (_, _) => { _glassFx.Pointer = null; };
         this.FindControl<Grid>("Header")!.PointerPressed += (_, e) =>
         {
             if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginMoveDrag(e);
@@ -83,6 +87,7 @@ public partial class PerfWindow : Window
         Trace("ctor-done");
         Closed += (_, _) =>
         {
+            try { _feeder?.Stop(); } catch { }
             _cts.Cancel();
             _fps.Dispose();
 
@@ -93,73 +98,75 @@ public partial class PerfWindow : Window
 
     private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
 
-    private SKBitmap? _glassBmp;
-    private SKImage? _fillImage;
-    private string _glassKey = "";
+    private IntPtr _perfHwnd;
+    private Border _shell = null!;
+    private Border _veil = null!;
+    private Avalonia.Controls.Image _bgImage = null!;
+    private GlassLayer _glassFx = null!;
+    private DesktopFeeder? _feeder;
 
-    /// <summary>壁纸 + 折射开启时，用 SKSL 液态玻璃面板替换普通底图。</summary>
+    private DesktopFeeder Feeder => _feeder ??= new DesktopFeeder(GlassFx, () => LensRect());
+
+    /// <summary>折射开启 = 实时桌面液态玻璃（壁纸模式也一样，玻璃折射的是活的桌面）。</summary>
     private void UpdateGlass()
     {
         try
         {
             var cfg = App.Config;
-            var ui = cfg?.UiBackground ?? "none";
-            var isWallpaper = ui is not ("none" or "black" or "white");
-            var on = cfg?.Refract == true && isWallpaper;
+            var on = cfg?.Refract == true;
 
-            GlassFx.CornerRadius = Shell.CornerRadius;
+            _glassFx.CornerRadius = _shell.CornerRadius;
             if (!on)
             {
-                GlassFx.IsVisible = false;
-                GlassFx.Source = null;
-                GlassFx.FillImage = null;
-                _glassBmp?.Dispose(); _glassBmp = null;
-                _fillImage?.Dispose(); _fillImage = null;
-                _glassKey = "";
-                BgImage.IsVisible = isWallpaper;
+                try { _feeder?.Stop(); } catch { }
+                _glassFx.IsVisible = false;
+                _glassFx.Source = null;
+                _glassFx.FillImage = null;
+                var ui0 = cfg?.UiBackground ?? "none";
+                _bgImage.IsVisible = ui0 is not ("none" or "black" or "white");
                 return;
             }
 
-            if (_glassKey == "wp:" + ui && GlassFx.Source is not null) { GlassFx.IsVisible = true; BgImage.IsVisible = false; return; }
-            _glassKey = "wp:" + ui;
-            var path = PetAssets.EsportsPath(ui);
-            if (path is null) { GlassFx.IsVisible = false; return; }
-            var bmp = SKBitmap.Decode(path);
-            if (bmp is null) { GlassFx.IsVisible = false; return; }
-
-            var old = _glassBmp;
-            _glassBmp = bmp;
-            GlassFx.Fit = GlassFit.Uniform;
-            GlassFx.Source = bmp;
-            old?.Dispose();
-
-            var oldFill = _fillImage;
-            _fillImage = GlassLayer.MakeFill(bmp);
-            GlassFx.FillImage = _fillImage;
-            oldFill?.Dispose();
-
+            var ui = cfg?.UiBackground ?? "none";
             var lv = cfg?.GlassLevel ?? "normal";
-            var a = lv switch { "clear" => 0x2E, "solid" => 0x9E, _ => 0x44 };
-            GlassFx.Tint = Avalonia.Media.Color.FromArgb((byte)a, 0xFF, 0xFF, 0xFF);
-            GlassFx.RefractionHeight = 46;
-            GlassFx.RefractionAmount = 30;
-            GlassFx.DepthEffect = 0.4;
-            GlassFx.Dispersion = 0.75;
-            GlassFx.HighlightOpacity = 0.9;
-            GlassFx.HighlightWidth = 1.1;
-            GlassFx.HighlightFalloff = 1.15;
+            _glassFx.Tint = Backdrop.TintColor(lv, cfg?.Glass ?? true);
+            _glassFx.RefractionHeight = 46;
+            _glassFx.RefractionAmount = 30;
+            _glassFx.DepthEffect = 0.4;
+            _glassFx.Dispersion = 0.75;
+            _glassFx.HighlightOpacity = 0.9;
+            _glassFx.HighlightWidth = 1.1;
+            _glassFx.HighlightFalloff = 1.15;
+            _glassFx.IsVisible = true;
+            _glassFx.FillImage = null;
+            _bgImage.IsVisible = false;
+            _shell.Background = Avalonia.Media.Brushes.Transparent;
+            _shell.BorderThickness = new Thickness(0);
 
-            GlassFx.IsVisible = true;
-            BgImage.IsVisible = false;
-            Shell.Background = Avalonia.Media.Brushes.Transparent;
-            Shell.BorderThickness = new Thickness(0);
+            var hwnd = _perfHwnd;
+            if (hwnd != IntPtr.Zero && !Feeder.Running) Feeder.Start(hwnd);
         }
         catch { }
     }
 
+    private PixelRect? LensRect()
+    {
+        try
+        {
+            if (!IsVisible || _perfHwnd == IntPtr.Zero) return null;
+            if (_shell.Bounds.Width < 8 || _shell.Bounds.Height < 8) return null;
+            var p = _shell.PointToScreen(new Point(0, 0));
+            var sc = RenderScaling <= 0 ? 1 : RenderScaling;
+            return new PixelRect(p.X, p.Y,
+                (int)Math.Round(_shell.Bounds.Width * sc),
+                (int)Math.Round(_shell.Bounds.Height * sc));
+        }
+        catch { return null; }
+    }
+
     private void OnGlassPointer(object? sender, Avalonia.Input.PointerEventArgs e)
     {
-        if (GlassFx.IsVisible) GlassFx.Pointer = e.GetPosition(GlassFx);
+        if (_glassFx.IsVisible) _glassFx.Pointer = e.GetPosition(GlassFx);
     }
 
     private void ToggleMax()
@@ -172,14 +179,14 @@ public partial class PerfWindow : Window
     private void AnimateChrome()
     {
         var max = WindowState == WindowState.Maximized;
-        var fromMargin = Shell.Margin;
-        var fromRadius = Shell.CornerRadius;
+        var fromMargin = _shell.Margin;
+        var fromRadius = _shell.CornerRadius;
         var toMargin = new Thickness(max ? 0 : 10);
         var toRadius = new CornerRadius(max ? 0 : 18);
         Motion.Run(Motion.Base, Motion.OutCubic, k =>
         {
-            Shell.Margin = Motion.Lerp(fromMargin, toMargin, k);
-            Shell.CornerRadius = Motion.Lerp(fromRadius, toRadius, k);
+            _shell.Margin = Motion.Lerp(fromMargin, toMargin, k);
+            _shell.CornerRadius = Motion.Lerp(fromRadius, toRadius, k);
         });
     }
 
@@ -194,11 +201,12 @@ public partial class PerfWindow : Window
     private void OnOpened(object? sender, EventArgs e)
     {
         Trace("opened");
-        try { Backdrop.Apply(BgImage, Veil, App.Config?.UiBackground ?? "none", Shell, App.Config?.Glass ?? true, true, App.Config?.GlassLevel ?? "normal"); } catch { }
+        try { Backdrop.Apply(_bgImage, _veil, App.Config?.UiBackground ?? "none", Shell, App.Config?.Glass ?? true, true, App.Config?.GlassLevel ?? "normal"); } catch { }
         UpdateGlass();
         try
         {
             var hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+            _perfHwnd = hwnd;
             if (hwnd != IntPtr.Zero) { if (App.Config?.Glass ?? true) Glass.Apply(hwnd); else Glass.Disable(hwnd); }
         }
         catch { }
@@ -236,11 +244,11 @@ public partial class PerfWindow : Window
 
     private void EportsStyle()
     {
-        Shell.Background = Avalonia.Media.SolidColorBrush.Parse("#FF0B1220");
-        Shell.BorderBrush = Avalonia.Media.SolidColorBrush.Parse("#33E0FFFF");
-        Shell.BorderThickness = new Avalonia.Thickness(1);
+        _shell.Background = Avalonia.Media.SolidColorBrush.Parse("#FF0B1220");
+        _shell.BorderBrush = Avalonia.Media.SolidColorBrush.Parse("#33E0FFFF");
+        _shell.BorderThickness = new Avalonia.Thickness(1);
         Veil.Background = Avalonia.Media.SolidColorBrush.Parse("#00000000");
-        BgImage.IsVisible = false;
+        _bgImage.IsVisible = false;
         try
         {
             var hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;

@@ -252,3 +252,20 @@ dotnet run -c Release
 **效果**（同一窗口、同一次会话内 A/B）：面板换成玻璃、壁纸被透镜在四边拉扯、边缘高光、鼠标划过有跟随反光。A/B 像素差：平均 29/255，38% 像素变化 >24。
 
 **实测**：启动 515 ms、内存 226 MB（桌宠 + 设置 + 监控三窗）、59.9 fps；`--selftest` 17/17。
+
+## 回合 23 · 折射改成「实时桌面」（用户反馈：开启后变固定背景）
+
+上一版为了「壁纸也要有东西可折射」，把壁纸合成成一张静态图塞进透镜 —— 观感是固定背景，不是实时玻璃。用户要的是**活的桌面**。
+
+改成：
+- `DesktopFeeder.cs`：把窗口背后那块屏幕按 ~14fps 抓下来喂给 `GlassLayer`，抓屏/缩放全在后台线程，UI 只做 memcpy。
+- 折射开启 = 不管背景选的是壁纸还是透明，玻璃板都折射实时桌面；壁纸暂时让位，关掉折射就回来。
+- 设置窗、监控窗都用同一套 `DesktopFeeder`。
+
+**两个崩溃坑**（都是跨线程/字段没初始化，实测踩出来）：
+1. `AccessViolationException` 在 `SKImage.get_Width()`：UI 线程 Dispose 了正在被渲染线程用的 `SKImage`。→ 改成只换引用不 Dispose，交给 Skia 的引用计数 + GC 终结器。
+2. `NullReferenceException`：`PerfWindow` 的这个类**没有生成 x:Name 字段**（它自己写了 `InitializeComponent`），`Shell/BgImage/Veil/GlassFx` 全是 null，之前 `Backdrop.Apply` 被 try/catch 静默吞掉了（所以监控窗从来没显示过壁纸）。→ 全部改成 `FindControl<T>()`。
+
+**实测**：开启折射、桌宠+设置+监控三窗，60 fps、233 MB、启动 531 ms；连续跑 20 秒不崩；抓屏频率实测 ~14fps。
+
+**代价（必须知道）**：折射开启时窗口会被 `WDA_EXCLUDEFROMCAPTURE` 排除，**录屏/截图都拍不到它**。要录演示视频就先关掉折射。
