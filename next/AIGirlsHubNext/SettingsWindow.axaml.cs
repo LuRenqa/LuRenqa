@@ -173,7 +173,7 @@ public partial class SettingsWindow : Window
         GlassFx.RefractionHeight = 46;
         GlassFx.RefractionAmount = 30;
         GlassFx.DepthEffect = 0.4;
-        GlassFx.Dispersion = 0.75;
+        GlassFx.Dispersion = 0.0;   // 不要彩虹边：色散会把边缘染成一条彩带，用户明确不要
         GlassFx.HighlightOpacity = 0.9;
         GlassFx.HighlightWidth = 1.1;
         GlassFx.HighlightFalloff = 1.15;
