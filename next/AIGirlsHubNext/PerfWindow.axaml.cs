@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -54,12 +55,14 @@ public partial class PerfWindow : Window
         InitializeComponent();
         Trace("xaml-loaded");
         Icon = Icons.Load();
+        Motion.PopIn(this);
+        Specular.Attach(this, this.FindControl<Canvas>("SpecLayer")!, this.FindControl<Ellipse>("SpecBlob")!);
         _host = this.FindControl<StackPanel>("Cards")!;
         _target = this.FindControl<ComboBox>("TargetCombo")!;
         _disk = this.FindControl<ComboBox>("DiskCombo")!;
         _sub = this.FindControl<TextBlock>("SubText")!;
 
-        this.FindControl<Button>("CloseBtn")!.Click += (_, _) => Close();
+        this.FindControl<Button>("CloseBtn")!.Click += (_, _) => Motion.CloseAnimated(this);
         this.FindControl<Button>("MinBtn")!.Click += (_, _) => WindowState = WindowState.Minimized;
         this.FindControl<Button>("MaxBtn")!.Click += (_, _) => ToggleMax();
         this.FindControl<Button>("MiniBtn")!.Click += (_, _) => ToggleMini();
@@ -69,6 +72,7 @@ public partial class PerfWindow : Window
         this.FindControl<Button>("OpenBtn")!.Click += (_, _) => OpenLastReport();
 
         Opened += OnOpened;
+        PropertyChanged += (_, e) => { if (e.Property == WindowStateProperty) AnimateChrome(); };
         this.FindControl<Grid>("Header")!.PointerPressed += (_, e) =>
         {
             if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginMoveDrag(e);
@@ -92,6 +96,21 @@ public partial class PerfWindow : Window
         else WindowState = WindowState.Maximized;
     }
 
+    /// <summary>最大化/还原时圆角与外边距补间（原来是硬切）。</summary>
+    private void AnimateChrome()
+    {
+        var max = WindowState == WindowState.Maximized;
+        var fromMargin = Shell.Margin;
+        var fromRadius = Shell.CornerRadius;
+        var toMargin = new Thickness(max ? 0 : 10);
+        var toRadius = new CornerRadius(max ? 0 : 18);
+        Motion.Run(Motion.Base, Motion.OutCubic, k =>
+        {
+            Shell.Margin = Motion.Lerp(fromMargin, toMargin, k);
+            Shell.CornerRadius = Motion.Lerp(fromRadius, toRadius, k);
+        });
+    }
+
     private void ToggleMini()
     {
         var small = Width < 700;
@@ -103,7 +122,7 @@ public partial class PerfWindow : Window
     private void OnOpened(object? sender, EventArgs e)
     {
         Trace("opened");
-        try { Backdrop.Apply(BgImage, Veil, App.Config?.UiBackground ?? "none", Shell, App.Config?.Glass ?? true); } catch { }
+        try { Backdrop.Apply(BgImage, Veil, App.Config?.UiBackground ?? "none", Shell, App.Config?.Glass ?? true, true, App.Config?.GlassLevel ?? "normal"); } catch { }
         try
         {
             var hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
@@ -260,6 +279,19 @@ public partial class PerfWindow : Window
         if (insertIndex >= 0 && insertIndex < _host.Children.Count) _host.Children.Insert(insertIndex, border);
         else _host.Children.Add(border);
         _map[key] = new Card(border, value, subText, line);
+
+        // 卡片入场：淡入 + 上移 10px（GPU 卡片后建，自然错峰）
+        if (Motion.Enabled)
+        {
+            var mv = new TranslateTransform(0, 10);
+            border.RenderTransform = mv;
+            border.Opacity = 0;
+            Motion.Run(Motion.Base, Motion.OutCubic, k =>
+            {
+                border.Opacity = k;
+                mv.Y = 10 * (1 - k);
+            }, () => { border.Opacity = 1; border.RenderTransform = null; });
+        }
     }
 
     private sealed record Card(Border Box, TextBlock Value, TextBlock Sub, Sparkline Line);

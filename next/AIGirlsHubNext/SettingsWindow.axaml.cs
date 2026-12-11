@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using AIGirlsHubNext.Core;
 using AIGirlsHubNext.Native;
 
@@ -31,10 +32,12 @@ public partial class SettingsWindow : Window
         _cfg = cfg;
         InitializeComponent();
         Icon = Icons.Load();
+        Motion.PopIn(this);
+        Specular.Attach(this, SpecLayer, SpecBlob);
         Title = T("appTitle");
         TitleText.Text = T("appTitle");
         SubText.Text = "F0.0.1-alpha（Avalonia / Skia）· settings.json v9";
-        CloseBtn.Click += (_, _) => Close();
+        CloseBtn.Click += (_, _) => Motion.CloseAnimated(this);
         MinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
         MaxBtn.Click += (_, _) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
         Header.PointerPressed += (_, e) =>
@@ -46,8 +49,15 @@ public partial class SettingsWindow : Window
             if (e.Property == WindowStateProperty)
             {
                 var max = WindowState == WindowState.Maximized;
-                Shell.Margin = new Thickness(max ? 0 : 10);
-                Shell.CornerRadius = new CornerRadius(max ? 0 : 18);
+                var fromMargin = Shell.Margin;
+                var fromRadius = Shell.CornerRadius;
+                var toMargin = new Thickness(max ? 0 : 10);
+                var toRadius = new CornerRadius(max ? 0 : 18);
+                Motion.Run(Motion.Base, Motion.OutCubic, k =>
+                {
+                    Shell.Margin = Motion.Lerp(fromMargin, toMargin, k);
+                    Shell.CornerRadius = Motion.Lerp(fromRadius, toRadius, k);
+                }, () => { Lens.Radius = Shell.CornerRadius.TopLeft; });
             }
         };
         QuitBtn.Click += (_, _) => Environment.Exit(0);
@@ -64,7 +74,7 @@ public partial class SettingsWindow : Window
                                                   s.WorkingArea.Y + s.WorkingArea.Height - (int)pet.Height - 60);
             }
         };
-        Backdrop.Apply(BgImage, Veil, _cfg.UiBackground, Shell, _cfg.Glass);
+        Backdrop.Apply(BgImage, Veil, _cfg.UiBackground, Shell, _cfg.Glass, true, _cfg.GlassLevel);
         Opened += (_, _) =>
         {
             try
@@ -72,6 +82,7 @@ public partial class SettingsWindow : Window
                 var hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
                 if (hwnd != IntPtr.Zero)
                 {
+                    _hwnd = hwnd;
                     if (_cfg.Glass) { var mode = Glass.Apply(hwnd); } else Glass.Disable(hwnd);
                     UpdateLens();
                     // iOS 液态玻璃：外壳做半透明白，磨砂交给系统
@@ -81,12 +92,12 @@ public partial class SettingsWindow : Window
             catch { }
         };
         BuildSections();
-        Closed += (_, _) => {  };
+        Closed += (_, _) => StopLens();
     }
 
     private void RefreshGlass()
     {
-        Backdrop.Apply(BgImage, Veil, _cfg.UiBackground, Shell, _cfg.Glass);
+        Backdrop.Apply(BgImage, Veil, _cfg.UiBackground, Shell, _cfg.Glass, true, _cfg.GlassLevel);
         UpdateLens();
         try
         {
@@ -99,11 +110,136 @@ public partial class SettingsWindow : Window
 
     private bool LensOn => !_cfg.Glass && _cfg.UiBackground == "none";
 
+    private bool RefractOn => _cfg.Refract && LensOn;
+
+    private Avalonia.Threading.DispatcherTimer? _lensTimer;
+    private IntPtr _hwnd;
+    private WriteableBitmap? _lensBmp;
+    private int _lensBusy;
+
     private void UpdateLens()
     {
-        if (!LensOn) return;
+        if (!LensOn)
+        {
+            StopLens();
+            Lens.IsVisible = false;
+            Tint.Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.FromArgb(0, 0xFF, 0xFF, 0xFF));
+            return;
+        }
         // 实时透明：不使用冻结截图，窗口直接透出桌面
         BgImage.IsVisible = false;
+        if (RefractOn)
+        {
+            StartLens();
+            // 透镜是不透明图，染色得压到它上面，否则文字被桌面吞掉
+            Tint.Background = new Avalonia.Media.SolidColorBrush(Backdrop.TintColor(_cfg.GlassLevel, _cfg.Glass));
+        }
+        else
+        {
+            StopLens();
+            Lens.IsVisible = false;
+            Tint.Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.FromArgb(0, 0xFF, 0xFF, 0xFF));
+        }
+    }
+
+    /// <summary>真折射：把壳排除出捕获 → 后台线程按 5fps 抓壳后的桌面 → 透镜层画边缘放大。</summary>
+    private void StartLens()
+    {
+        if (_hwnd == IntPtr.Zero) return;
+        if (_lensTimer is not null) return;
+        // 调试钩子：不做捕获排除/改抓其他区域，用来在截图里看清透镜几何
+        if (Environment.GetEnvironmentVariable("F0_REFRACT_NOEXCLUDE") != "1") GlassCapture.Exclude(_hwnd, true);
+        Lens.Radius = Shell.CornerRadius.TopLeft;
+        Lens.IsVisible = true;
+        _lensTimer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+        _lensTimer.Tick += (_, _) => PumpLens();
+        _lensTimer.Start();
+        PumpLens();
+    }
+
+    private PixelRect LensRect()
+    {
+        var p = Shell.PointToScreen(new Point(0, 0));
+        var sc = RenderScaling <= 0 ? 1 : RenderScaling;
+        var ox = 0; var oy = 0;
+        var off = Environment.GetEnvironmentVariable("F0_REFRACT_OFFSET");
+        if (!string.IsNullOrWhiteSpace(off))
+        {
+            var parts = off.Split(',');
+            if (parts.Length >= 2 && int.TryParse(parts[0], out var a) && int.TryParse(parts[1], out var b))
+            { ox = a; oy = b; }
+        }
+        return new PixelRect(
+            p.X + ox, p.Y + oy,
+            (int)Math.Round(Shell.Bounds.Width * sc),
+            (int)Math.Round(Shell.Bounds.Height * sc));
+    }
+
+    /// <summary>抓屏 + 缩放放到后台线程，UI 线程只做 1ms 级的字节搬运。</summary>
+    private void PumpLens()
+    {
+        if (!IsVisible || _hwnd == IntPtr.Zero) return;
+        if (System.Threading.Interlocked.Exchange(ref _lensBusy, 1) == 1) return;
+        var rect = LensRect();
+        _ = Task.Run(() =>
+        {
+            byte[]? bytes = null;
+            int w = 0, h = 0;
+            try
+            {
+                bytes = GlassCapture.Grab(rect, 0.45, out w, out h);
+                // 透镜位移算进像素里（后台线程），Render 只贴一次图
+                if (bytes is not null) GlassCapture.Warp(bytes, w, h, 0.22, 0.56);
+            }
+            catch { }
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                try
+                {
+                    if (bytes is not null && w > 0 && h > 0) ApplyLens(bytes, w, h);
+                }
+                finally { System.Threading.Interlocked.Exchange(ref _lensBusy, 0); }
+            });
+        });
+    }
+
+    private void ApplyLens(byte[] bytes, int w, int h)
+    {
+        if (_lensBmp is null || _lensBmp.PixelSize.Width != w || _lensBmp.PixelSize.Height != h)
+        {
+            _lensBmp?.Dispose();
+            _lensBmp = GlassCapture.NewBitmap(w, h);
+            Lens.Source = _lensBmp;
+        }
+        if (GlassCapture.Blit(_lensBmp, bytes, w, h)) Lens.InvalidateVisual();
+
+        // 验证用：排除自身后抓到的画面不该是黑的；把亮度/尺寸写进日志（不需要截屏就能读）
+        if (Environment.GetEnvironmentVariable("F0_REFRACT_DEBUG") == "1")
+        {
+            long sum = 0; var n = 0;
+            for (int i = 0; i < bytes.Length - 3; i += 4 * 97) { sum += bytes[i] + bytes[i + 1] + bytes[i + 2]; n += 3; }
+            var avg = n == 0 ? 0 : sum / n;
+            try
+            {
+                var dir = System.IO.Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AI娘集中营-F0");
+                System.IO.Directory.CreateDirectory(dir);
+                System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "refract.log"),
+                    $"{DateTime.Now:HH:mm:ss}  cap={w}x{h}  avg={avg}{Environment.NewLine}");
+            }
+            catch { }
+        }
+    }
+
+    private void StopLens()
+    {
+        try { _lensTimer?.Stop(); } catch { }
+        _lensTimer = null;
+        if (_hwnd != IntPtr.Zero) GlassCapture.Exclude(_hwnd, false);
+        Lens.Source = null;
+        _lensBmp?.Dispose();
+        _lensBmp = null;
+        GlassCapture.Release();
     }
 
     private void BuildSections()
@@ -113,6 +249,30 @@ public partial class SettingsWindow : Window
 
         var general = NewSection(T("secGeneral"));
         general.Children.Add(Row(T("glass"), Check(_cfg.Glass, v => { _cfg.Glass = v; _cfg.Save(); Saved(); RefreshGlass(); }), T("glassHint")));
+
+        // 玻璃浓度：clear / normal / solid —— 浅色壁纸下的可读性兜底
+        var levelCodes = new[] { "clear", "normal", "solid" };
+        var levelNames = new[] { T("glassClear"), T("glassNormal"), T("glassSolid") };
+        var curLevel = string.IsNullOrWhiteSpace(_cfg.GlassLevel) ? "normal" : _cfg.GlassLevel;
+        var levelCombo = new ComboBox
+        {
+            Width = 168,
+            ItemsSource = levelNames,
+            SelectedIndex = Math.Max(0, Array.IndexOf(levelCodes, curLevel)),
+        };
+        levelCombo.SelectionChanged += (_, _) =>
+        {
+            var i = levelCombo.SelectedIndex;
+            if (i < 0 || i >= levelCodes.Length) return;
+            _cfg.GlassLevel = levelCodes[i];
+            _cfg.Save();
+            RefreshGlass();
+            Saved();
+        };
+        general.Children.Add(Row(T("glassLevel"), levelCombo, T("glassLevelHint")));
+        general.Children.Add(Row(T("refract"),
+            Check(_cfg.Refract, v => { _cfg.Refract = v; _cfg.Save(); Saved(); RefreshGlass(); }),
+            T("refractHint")));
         var petBgCombo = Combo(new[] { "无背景", "液态玻璃" }, _cfg.PetBg == "none" ? "无背景" : "液态玻璃", v =>
         {
             _cfg.PetBg = v == "无背景" ? "none" : "glass";
@@ -176,7 +336,7 @@ public partial class SettingsWindow : Window
             if (i < 0 || i >= bgCodes.Count) return;
             _cfg.UiBackground = bgCodes[i];
             _cfg.Save();
-            Backdrop.Apply(BgImage, Veil, _cfg.UiBackground, Shell, _cfg.Glass);
+            Backdrop.Apply(BgImage, Veil, _cfg.UiBackground, Shell, _cfg.Glass, true, _cfg.GlassLevel);
             UpdateLens();
             Saved();
         };
@@ -257,7 +417,7 @@ public partial class SettingsWindow : Window
                     // 设为背景时自动启用该角色，避免出现「当前背景但未启用」
                     _cfg.SetPetEnabled(id, true);
                     _cfg.Save();
-                    Backdrop.Apply(BgImage, Veil, _cfg.UiBackground, Shell, _cfg.Glass);
+                    Backdrop.Apply(BgImage, Veil, _cfg.UiBackground, Shell, _cfg.Glass, true, _cfg.GlassLevel);
                     UpdateLens();
                     Saved();
                     BuildSections();
@@ -342,7 +502,7 @@ public partial class SettingsWindow : Window
 
     private static ComboBox Combo(string[] items, string selected, Action<string> onChange)
     {
-        var cb = new ComboBox { Width = 90, ItemsSource = items, SelectedIndex = Math.Max(0, Array.IndexOf(items, selected)) };
+        var cb = new ComboBox { Width = 132, ItemsSource = items, SelectedIndex = Math.Max(0, Array.IndexOf(items, selected)) };
         cb.SelectionChanged += (_, _) => { if (cb.SelectedItem is string s) onChange(s); };
         return cb;
     }

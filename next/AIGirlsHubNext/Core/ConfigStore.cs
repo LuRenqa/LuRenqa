@@ -75,6 +75,23 @@ public sealed class ConfigStore
         set => Set("glass", value);
     }
 
+    /// <summary>玻璃不透明度档位：clear（几乎全透）/ normal（默认）/ solid（可读优先）。</summary>
+    public string GlassLevel
+    {
+        get => GetString("glassLevel", "normal");
+        set => Set("glassLevel", value);
+    }
+
+    /// <summary>
+    /// 真折射液态玻璃：抓「窗口背后的桌面」做透镜，需要把窗口排除出屏幕捕获。
+    /// 后果是本窗口不会被截图/录屏拍到 → 默认关闭。
+    /// </summary>
+    public bool Refract
+    {
+        get => GetBool("refract", false);
+        set => Set("refract", value);
+    }
+
     public bool OpenOnStart
     {
         get => GetBool("openOnStart", false);

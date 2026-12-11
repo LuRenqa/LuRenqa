@@ -179,3 +179,54 @@ dotnet run -c Release
 3. **界面背景下拉被裁**：`Row()` 改成控件一行、提示换行在下，提示 `TextWrapping=Wrap`，不再被窗口右边缘切掉。
 4. **监控窗两组按钮**：加 `SystemDecorations=None` + `ExtendClientAreaChromeHints=NoChrome`，系统标题栏按钮不再出现。
 
+
+## 回合 21 · 动效与界面效果（专项接手）
+
+先说结论：**动效系统从 0 到 1，玻璃从「静态白板」到「有反光面的玻璃 + 真折射」**。
+
+### 1. 动效系统（新增 `Motion.cs`）
+
+全工程原来 `Animation / Transition / Easing` 出现次数是 **0**，所有窗口都是硬切。现在有统一 token：
+
+| token | 值 | 用途 |
+|---|---|---|
+| `Fast / Base / Slow` | 120 / 200 / 320 ms | 按钮 / 面板 / 窗口 |
+| `OutCubic · InCubic · OutBack` | — | 进入 / 退出 / 回弹 |
+
+落地：
+- **按钮回弹**（`App.axaml` 全局 style）：按下 scale 0.96，松开弹回，全应用一次配好
+- **窗口开合**：`Motion.PopIn` 0.96→1 淡入；关闭走 `CloseAnimated` 反着来
+- **最大化/还原**：圆角 18↔0、margin 10↔0 补间（原来是突变）
+- **监控窗卡片**：建卡时淡入 + 上移 10px，GPU 卡后建自然错峰
+- **桌宠气泡**：淡入淡出同时上浮 8px
+- **右键菜单**：逐项 20ms 错峰入场（拿不到容器时安静跳过）
+- 关闭：`F0_NOANIM=1`
+
+### 2. 玻璃观感（`Backdrop.cs` 重写 + 新增 `Specular.cs`）
+
+- **跟随指针的镜面高光**：柔光斑跟着鼠标走、带阻尼拖尾，放在内容层之下不压字
+- **成对描边 + 内阴影**：外亮内暗两条 1px inset 线 + 内阴影体积 + 外阴影，靠 `BoxShadows(IsInset)`
+- **玻璃浓度档位**：透 / 标准 / 实（`settings.json: glassLevel`），浅色壁纸看不清字就调「实」
+- 关高斯模糊时的高光边改成上亮下暗的四段白渐变（iOS 高光，不再是彩虹边）
+
+### 3. 真折射液态玻璃（新增 `GlassCapture.cs` / `LiquidGlass.cs`，默认关）
+
+原理：`SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` 把自己排除出屏幕捕获 → 抓到的是窗口背后的真实桌面 → 按透镜映射（切比雪夫距离 + smoothstep，中心不动、边缘放大 22%）算进像素 → 贴回窗口内层，染色压在它上面保证可读。
+
+**代价**：开了这个模式，本窗口不会被截图/录屏捕获（OBS、Win+Shift+S 都拍不到）。所以默认关闭，设置里可开，提示写清楚了。
+
+踩过的坑（都记在代码注释里）：
+- 分格缩放放 `Render` 里 → 每帧上百次缩放绘制，Skia 临时表面把内存顶到 **2.2GB**、帧率掉到 **2.3fps**
+- 抓屏（20ms）+ 缩放（14ms）放 UI 线程 → 帧率 20fps
+- 最终方案：抓屏/缩放/透镜全部在后台线程算成字节，UI 线程只做 1ms 级 memcpy
+
+实测（Win10 19045 / 4K / RX 5700 XT）：
+
+| 场景 | 内存 | 帧率 |
+|---|---|---|
+| 基准（无折射） | 170 MB | 60.0 fps |
+| 折射开 | 204 MB | 59.9 fps |
+
+验证方式：折射开后本窗口从系统截图里消失（已确认）→ 用 debug 日志确认抓到的画面非黑（`cap=630x519 avg=83`）；透镜几何用 `F0_REFRACT_NOEXCLUDE=1 F0_REFRACT_OFFSET=-1600,0` 抓另一块桌面截图确认。
+
+回归：`--selftest` 17 passed / 0 failed。

@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:AIGirlsHubNext"
         x:Class="AIGirlsHubNext.SettingsWindow"
         Title="设置"
         Width="820" Height="680"
@@ -15,6 +16,19 @@
     <Border x:Name="Veil" Background="#00000000" />
     <Border x:Name="Shell" Margin="10" CornerRadius="18"
             Background="#F2F5FA" BorderBrush="#22000000" BorderThickness="1">
+      <Panel>
+        <!-- 折射玻璃层：抓桌面 → 边缘透镜放大（真折射模式才显示） -->
+        <local:LiquidGlass x:Name="Lens" IsVisible="False" Radius="18" />
+        <!-- 折射开启时，染色层压到透镜之上，保证文字可读 -->
+        <Border x:Name="Tint" IsHitTestVisible="False" Background="#00FFFFFF" />
+        <!-- 镜面高光层：跟随指针的柔光斑，位于内容层之下，不压文字 -->
+        <Canvas x:Name="SpecLayer" IsHitTestVisible="False" ClipToBounds="True">
+          <Ellipse x:Name="SpecBlob" Width="460" Height="300" Fill="#30FFFFFF">
+            <Ellipse.Effect>
+              <BlurEffect Radius="56" />
+            </Ellipse.Effect>
+          </Ellipse>
+        </Canvas>
       <Grid RowDefinitions="Auto,*,Auto">
         <Grid x:Name="Header" Grid.Row="0" ColumnDefinitions="*,Auto" Margin="22,14,14,6" Background="Transparent">
           <StackPanel>
@@ -38,6 +52,7 @@
           <Button x:Name="QuitBtn" Grid.Column="2" Content="退出程序" Height="30" />
         </Grid>
       </Grid>
+      </Panel>
     </Border>
   </Grid>
 </Window>

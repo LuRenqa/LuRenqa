@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using Avalonia;
@@ -33,6 +34,7 @@ public partial class PetWindow : Window
     private string[] _lines = Array.Empty<string>();
     private ScaleTransform _scale = new(1, 1);
     private TranslateTransform _move = new(0, 0);
+    private readonly TranslateTransform _bubbleMove = new(0, 8);
 
     private string Lang => I18n.Normalize(_cfg.Lang);
 
@@ -52,6 +54,8 @@ public partial class PetWindow : Window
         Icon = Icons.Load();
         PetImage.RenderTransformOrigin = new RelativePoint(0.5, 1, RelativeUnit.Relative);
         PetImage.RenderTransform = new TransformGroup { Children = { _scale, _move } };
+        Bubble.RenderTransform = _bubbleMove;
+        Motion.PopIn(this, Motion.Slow, fromScale: 0.98);
         Title = I18n.T("appTitle", Lang) + " F0.0.1-alpha";
         Opened += OnOpened;
         Closing += (_, _) => Metrics.Write("closing");
@@ -185,7 +189,7 @@ public partial class PetWindow : Window
         _scale.ScaleX = 1 + (breath - 1) * 0.35;
         _move.Y = 2.6 * Math.Sin(_t * 1.15);
 
-        // 气泡淡入/淡出
+        // 气泡：淡入淡出 + 上浮 8px（不是硬出现）
         if (_bubbleLeft > 0)
         {
             _bubbleLeft -= dt;
@@ -196,6 +200,7 @@ public partial class PetWindow : Window
         {
             Bubble.Opacity += (0 - Bubble.Opacity) * Math.Min(1, dt * 10);
         }
+        _bubbleMove.Y = 8 * (1 - Bubble.Opacity);
 
         Particles.Tick(dt);
         RequestNextFrame();
@@ -280,6 +285,24 @@ public partial class PetWindow : Window
         Add(I18n.T("menuQuit", l), () => Environment.Exit(0));
 
         Root.ContextMenu = menu;
+        menu.Opened += (_, _) =>
+            Dispatcher.UIThread.Post(() => StaggerMenu(menu), DispatcherPriority.Loaded);
+    }
+
+    /// <summary>菜单逐项入场（容器可能还没实例化，拿不到就安静跳过）。</summary>
+    private static void StaggerMenu(ItemsControl menu)
+    {
+        if (!Motion.Enabled) return;
+        try
+        {
+            var items = new List<Control>();
+            for (int i = 0; i < menu.ItemCount; i++)
+            {
+                if (menu.ContainerFromIndex(i) is Control c) items.Add(c);
+            }
+            Motion.Stagger(items, 0.02, Motion.Fast, 6);
+        }
+        catch { }
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
