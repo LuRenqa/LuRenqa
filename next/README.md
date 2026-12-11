@@ -325,3 +325,13 @@ dotnet run -c Release
 比上一版的 ~80ms 少一半。
 
 实测：单核 CPU **39%**（60fps 采样）、应用仍 59.7fps、内存 190MB。
+
+## 回合 29 · 修「两层」+ 再压延迟
+
+**两层**的根因：上一版把抓屏改成 `StretchBlt` 后，GDI 写进 DIB 的 alpha 是 0；
+位图却按 `AlphaFormat.Premul` 交给 Avalonia → 整块**透明**。
+于是「真实的桌面」透出来 + 只有边缘折射带（那里我把 alpha 写成 255）是抓屏内容 → 看着就是两层。
+修：位图改 `AlphaFormat.Opaque` + 位移后强制 alpha=255。
+
+**延迟**：上采样间隔已经 16ms，这轮补上「交图用 `DispatcherPriority.Render`」，
+让新图赶在下一帧合成前落地，少掉最多一整帧。

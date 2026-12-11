@@ -119,6 +119,12 @@ public static class GlassCpu
         return m;
     }
 
+    /// <summary>GDI 出来的像素 alpha 是 0，必须强制不透明，否则玻璃整块透明（会看到「两层」）。</summary>
+    private static void ForceOpaque(byte[] px, int len)
+    {
+        for (int i = 3; i < len; i += 4) px[i] = 255;
+    }
+
     private static byte[]? _dstA, _dstB;
     private static bool _flip;
 
@@ -135,6 +141,7 @@ public static class GlassCpu
         var dst = which ? _dstA! : _dstB!;
         Buffer.BlockCopy(src, 0, dst, 0, src.Length);
 
+        ForceOpaque(dst, src.Length);
         if (band <= 0.5 || Math.Abs(amount) <= 0.5) return dst;
 
         var map = GetMap(w, h, radius, band, amount);

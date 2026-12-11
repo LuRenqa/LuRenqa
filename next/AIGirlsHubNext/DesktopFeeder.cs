@@ -110,11 +110,12 @@ public sealed class DesktopFeeder
             }
             catch { }
 
+            // Render 优先级：赶在下一帧合成前把新图交上去，省掉最多一整帧
             Dispatcher.UIThread.Post(() =>
             {
                 try { if (bytes is not null && w > 0 && h > 0) Push(bytes, w, h); }
                 finally { Interlocked.Exchange(ref _busy, 0); }
-            });
+            }, DispatcherPriority.Render);
         });
     }
 
@@ -139,7 +140,7 @@ public sealed class DesktopFeeder
             if (bmp is null)
             {
                 bmp = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96),
-                    Avalonia.Platform.PixelFormat.Bgra8888, AlphaFormat.Premul);
+                    Avalonia.Platform.PixelFormat.Bgra8888, AlphaFormat.Opaque);
                 _pool[slot] = bmp;
             }
 
