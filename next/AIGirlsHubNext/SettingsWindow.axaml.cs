@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using SkiaSharp;
 using AIGirlsHubNext.Core;
 using AIGirlsHubNext.Native;
 
@@ -33,7 +34,12 @@ public partial class SettingsWindow : Window
         InitializeComponent();
         Icon = Icons.Load();
         Motion.PopIn(this);
+        // 调试：全屏视频/游戏在前台时把设置窗顶到最前面，方便截图验证
+        if (Environment.GetEnvironmentVariable("F0_SETTINGS_TOPMOST") == "1") Topmost = true;
         Specular.Attach(this, SpecLayer, SpecBlob);
+        // 跟随指针的交互高光（玻璃层可见时生效）
+        PointerMoved += (_, e) => { if (GlassFx.IsVisible) GlassFx.Pointer = e.GetPosition(GlassFx); };
+        PointerExited += (_, _) => { GlassFx.Pointer = null; };
         Title = T("appTitle");
         TitleText.Text = T("appTitle");
         SubText.Text = "F0.0.1-alpha（Avalonia / Skia）· settings.json v9";
@@ -57,7 +63,7 @@ public partial class SettingsWindow : Window
                 {
                     Shell.Margin = Motion.Lerp(fromMargin, toMargin, k);
                     Shell.CornerRadius = Motion.Lerp(fromRadius, toRadius, k);
-                }, () => { Lens.Radius = Shell.CornerRadius.TopLeft; });
+                }, () => { GlassFx.CornerRadius = Shell.CornerRadius; });
             }
         };
         QuitBtn.Click += (_, _) => Environment.Exit(0);
@@ -108,49 +114,127 @@ public partial class SettingsWindow : Window
         catch { }
     }
 
-    private bool LensOn => !_cfg.Glass && _cfg.UiBackground == "none";
-
-    private bool RefractOn => _cfg.Refract && LensOn;
-
     private Avalonia.Threading.DispatcherTimer? _lensTimer;
     private IntPtr _hwnd;
-    private WriteableBitmap? _lensBmp;
+    private SKBitmap? _glassBmp;
     private int _lensBusy;
+    private string _glassKey = "";
+
+    private bool IsWallpaper =>
+        _cfg.UiBackground is not ("none" or "black" or "white");
+
+    /// <summary>
+    /// 折射开关：壁纸模式折射壁纸本身（不需要抓屏，录屏也不会丢窗口），
+    /// 透明模式折射窗口背后的桌面（需要抓屏 + 排除自身）。
+    /// </summary>
+    private bool GlassOn => _cfg.Refract && (IsWallpaper || _cfg.UiBackground == "none");
 
     private void UpdateLens()
     {
-        if (!LensOn)
+        try
         {
-            StopLens();
-            Lens.IsVisible = false;
-            Tint.Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.FromArgb(0, 0xFF, 0xFF, 0xFF));
-            return;
+            // 先按当前配置把外壳/底图恢复成基准状态，再按需叠加玻璃层
+            Backdrop.Apply(BgImage, Veil, _cfg.UiBackground, Shell, _cfg.Glass, true, _cfg.GlassLevel);
+            GlassFx.CornerRadius = Shell.CornerRadius;
+            if (!GlassOn)
+            {
+                StopLens();
+                SpecLayer.IsVisible = true;
+                return;
+            }
+
+            SpecLayer.IsVisible = false;
+            GlassFx.IsVisible = true;
+            SetGlassParams();
+            // 玻璃层自己画背板，底下那张 BgImage 必须关掉，否则同一张图会画两遍、错位成重影
+            BgImage.IsVisible = false;
+
+            if (IsWallpaper)
+            {
+                StopDesktopCapture();
+                LoadWallpaperSource();
+            }
+            else
+            {
+                StartDesktopCapture();
+            }
+            RefreshGlassChrome();
         }
-        // 实时透明：不使用冻结截图，窗口直接透出桌面
-        BgImage.IsVisible = false;
-        if (RefractOn)
+        catch { }
+    }
+
+    private void SetGlassParams()
+    {
+        var lv = _cfg.GlassLevel;
+        if (IsWallpaper)
         {
-            StartLens();
-            // 透镜是不透明图，染色得压到它上面，否则文字被桌面吞掉
-            Tint.Background = new Avalonia.Media.SolidColorBrush(Backdrop.TintColor(_cfg.GlassLevel, _cfg.Glass));
+            // 壁纸模式：整幅图都在玻璃里，染色要够厚才压得住背景、保证文字可读
+            var a = lv switch { "clear" => 0x2E, "solid" => 0x9E, _ => 0x44 };
+            GlassFx.Tint = Color.FromArgb((byte)a, 0xFF, 0xFF, 0xFF);
         }
         else
         {
-            StopLens();
-            Lens.IsVisible = false;
-            Tint.Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.FromArgb(0, 0xFF, 0xFF, 0xFF));
+            GlassFx.Tint = Backdrop.TintColor(lv, _cfg.Glass);
         }
+
+        GlassFx.RefractionHeight = 46;
+        GlassFx.RefractionAmount = 30;
+        GlassFx.DepthEffect = 0.4;
+        GlassFx.Dispersion = 0.75;
+        GlassFx.HighlightOpacity = 0.9;
+        GlassFx.HighlightWidth = 1.1;
+        GlassFx.HighlightFalloff = 1.15;
+        GlassFx.ShowInteractiveHighlight = true;
     }
 
-    /// <summary>真折射：把壳排除出捕获 → 后台线程按 5fps 抓壳后的桌面 → 透镜层画边缘放大。</summary>
-    private void StartLens()
+    private void LoadWallpaperSource()
+    {
+        var id = _cfg.UiBackground;
+        if (_glassKey == "wp:" + id && GlassFx.Source is not null) return;
+        _glassKey = "wp:" + id;
+        var path = PetAssets.EsportsPath(id);
+        if (path is null) { GlassFx.IsVisible = false; return; }
+        try
+        {
+            var bmp = SKBitmap.Decode(path);
+            if (bmp is null) { GlassFx.IsVisible = false; return; }
+            var old = _glassBmp;
+            _glassBmp = bmp;
+            GlassFx.Fit = GlassFit.Uniform;
+            GlassFx.Source = bmp;
+
+            // 铺底：同一张图缩到 ~72px 再放大 = 免费的高斯模糊，填掉等比留白
+            var oldFill = _fillImage;
+            _fillImage = GlassLayer.MakeFill(bmp);
+            GlassFx.FillImage = _fillImage;
+            oldFill?.Dispose();
+            old?.Dispose();
+            RefreshGlassChrome();
+        }
+        catch { GlassFx.IsVisible = false; }
+    }
+
+    private SKImage? _fillImage;
+
+    /// <summary>玻璃层自己画染色和高光边，外壳就不该再画一遍。</summary>
+    private void RefreshGlassChrome()
+    {
+        try
+        {
+            if (!GlassOn) return;
+            Shell.Background = Brushes.Transparent;
+            Shell.BorderThickness = new Thickness(0);
+        }
+        catch { }
+    }
+
+    private void StartDesktopCapture()
     {
         if (_hwnd == IntPtr.Zero) return;
         if (_lensTimer is not null) return;
-        // 调试钩子：不做捕获排除/改抓其他区域，用来在截图里看清透镜几何
         if (Environment.GetEnvironmentVariable("F0_REFRACT_NOEXCLUDE") != "1") GlassCapture.Exclude(_hwnd, true);
-        Lens.Radius = Shell.CornerRadius.TopLeft;
-        Lens.IsVisible = true;
+        GlassFx.Fit = GlassFit.Fill;
+        _glassKey = "desk";
         _lensTimer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
         _lensTimer.Tick += (_, _) => PumpLens();
         _lensTimer.Start();
@@ -175,7 +259,7 @@ public partial class SettingsWindow : Window
             (int)Math.Round(Shell.Bounds.Height * sc));
     }
 
-    /// <summary>抓屏 + 缩放放到后台线程，UI 线程只做 1ms 级的字节搬运。</summary>
+    /// <summary>抓屏 + 缩放放后台线程，UI 线程只做 memcpy。</summary>
     private void PumpLens()
     {
         if (!IsVisible || _hwnd == IntPtr.Zero) return;
@@ -185,12 +269,7 @@ public partial class SettingsWindow : Window
         {
             byte[]? bytes = null;
             int w = 0, h = 0;
-            try
-            {
-                bytes = GlassCapture.Grab(rect, 0.45, out w, out h);
-                // 透镜位移算进像素里（后台线程），Render 只贴一次图
-                if (bytes is not null) GlassCapture.Warp(bytes, w, h, 0.22, 0.56);
-            }
+            try { bytes = GlassCapture.Grab(rect, 0.5, out w, out h); }
             catch { }
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
@@ -205,15 +284,20 @@ public partial class SettingsWindow : Window
 
     private void ApplyLens(byte[] bytes, int w, int h)
     {
-        if (_lensBmp is null || _lensBmp.PixelSize.Width != w || _lensBmp.PixelSize.Height != h)
+        if (_glassBmp is null || _glassBmp.Width != w || _glassBmp.Height != h)
         {
-            _lensBmp?.Dispose();
-            _lensBmp = GlassCapture.NewBitmap(w, h);
-            Lens.Source = _lensBmp;
+            var old = _glassBmp;
+            _glassBmp = new SKBitmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
+            GlassFx.Source = _glassBmp;
+            old?.Dispose();
         }
-        if (GlassCapture.Blit(_lensBmp, bytes, w, h)) Lens.InvalidateVisual();
+        var dst = _glassBmp.GetPixels();
+        if (dst != IntPtr.Zero)
+        {
+            System.Runtime.InteropServices.Marshal.Copy(bytes, 0, dst, Math.Min(bytes.Length, w * h * 4));
+            GlassFx.SourceVersion++;   // 触发重建 SKImage
+        }
 
-        // 验证用：排除自身后抓到的画面不该是黑的；把亮度/尺寸写进日志（不需要截屏就能读）
         if (Environment.GetEnvironmentVariable("F0_REFRACT_DEBUG") == "1")
         {
             long sum = 0; var n = 0;
@@ -231,15 +315,33 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void StopLens()
+    private void StopDesktopCapture()
     {
         try { _lensTimer?.Stop(); } catch { }
         _lensTimer = null;
         if (_hwnd != IntPtr.Zero) GlassCapture.Exclude(_hwnd, false);
-        Lens.Source = null;
-        _lensBmp?.Dispose();
-        _lensBmp = null;
         GlassCapture.Release();
+    }
+
+    private void StopLens()
+    {
+        StopDesktopCapture();
+        GlassFx.Source = null;
+        GlassFx.IsVisible = false;
+        _glassBmp?.Dispose();
+        _glassBmp = null;
+        GlassFx.FillImage = null;
+        _fillImage?.Dispose();
+        _fillImage = null;
+        _glassKey = "";
+        if (_hwnd != IntPtr.Zero)
+        {
+            try
+            {
+                if (_cfg.Glass) Glass.Apply(_hwnd); else Glass.Disable(_hwnd);
+            }
+            catch { }
+        }
     }
 
     private void BuildSections()
@@ -476,13 +578,13 @@ public partial class SettingsWindow : Window
         Grid.SetColumn(holder, 1);
         g.Children.Add(holder);
 
-        // 液态玻璃（无高斯模糊）：每一行内容各自套一个玻璃小框
-        if (!_cfg.Glass)
+        // 玻璃面板模式下，每一行内容自己带一个小玻璃框，保证文字对比度
+        if (!_cfg.Glass || GlassOn)
         {
             return new Border
             {
-                Background = Avalonia.Media.SolidColorBrush.Parse("#26FFFFFF"),
-                BorderBrush = Avalonia.Media.SolidColorBrush.Parse("#33FFFFFF"),
+                Background = Avalonia.Media.SolidColorBrush.Parse(GlassOn ? "#3DFFFFFF" : "#26FFFFFF"),
+                BorderBrush = Avalonia.Media.SolidColorBrush.Parse("#4DFFFFFF"),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(12),
                 Padding = new Thickness(10, 6, 10, 6),

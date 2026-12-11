@@ -230,3 +230,25 @@ dotnet run -c Release
 验证方式：折射开后本窗口从系统截图里消失（已确认）→ 用 debug 日志确认抓到的画面非黑（`cap=630x519 avg=83`）；透镜几何用 `F0_REFRACT_NOEXCLUDE=1 F0_REFRACT_OFFSET=-1600,0` 抓另一块桌面截图确认。
 
 回归：`--selftest` 17 passed / 0 failed。
+
+## 回合 22 · 液态玻璃 v2：真着色器折射（用户反馈「开启前后无差异」）
+
+**先找原因**：上一版的折射只在「透明背景 + 关高斯模糊」时才走，而用户配置是**角色壁纸**背景 → `GlassOn` 恒为 false，开关自然一点变化都没有。这是逻辑挡死的，不是效果弱。
+
+**重做**（参考 LiquidGlassAvaloniaUI 的 SKSL 管线：圆角 SDF → 边缘位移 → 七通道色散 → 边缘高光 → 交互高光）：
+
+| 文件 | 作用 |
+|---|---|
+| `GlassShaders.cs` | 三段 SKSL：透镜/色散、边缘高光、指针径向高光 |
+| `GlassLayer.cs` | `Control` + `ICustomDrawOperation` → `ISkiaSharpApiLeaseFeature` 拿 `SKCanvas` 画 |
+| `SettingsWindow` / `PerfWindow` | 壁纸模式：合成「 Cover 模糊铺底 + Uniform 主体 」→ 透镜去掰整幅图 |
+
+关键坑（都写进注释了）：
+- 本机 SkiaSharp 2.88.9 = **Skia m88 老方言**：子着色器用 `sample(content, c)` 不是 `content.eval(c)`；没有 `step/smoothstep`；函数不能返回 bool。先用 `.tmp-ctx/glassprobe` 编过再进主程序。
+- 运行时着色器里的 `coord` 是**设备像素**，不是 DIP。按 DIP 传 size/margin 会把 4K@175% 的整块面板当成边缘带 → 全屏扭曲。现在把画布切到「控件原点为 (0,0) 的设备像素坐标系」再算。
+- 壁纸模式必须先把「模糊铺底 + 等比主体」合成成一张图再上透镜，否则两侧空白没东西可折射，看起来还是没效果。
+- 同一张图不能既给 `BgImage` 又给玻璃层，会错位成重影。
+
+**效果**（同一窗口、同一次会话内 A/B）：面板换成玻璃、壁纸被透镜在四边拉扯、边缘高光、鼠标划过有跟随反光。A/B 像素差：平均 29/255，38% 像素变化 >24。
+
+**实测**：启动 515 ms、内存 226 MB（桌宠 + 设置 + 监控三窗）、59.9 fps；`--selftest` 17/17。

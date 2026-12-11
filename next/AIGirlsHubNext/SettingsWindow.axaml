@@ -17,10 +17,8 @@
     <Border x:Name="Shell" Margin="10" CornerRadius="18"
             Background="#F2F5FA" BorderBrush="#22000000" BorderThickness="1">
       <Panel>
-        <!-- 折射玻璃层：抓桌面 → 边缘透镜放大（真折射模式才显示） -->
-        <local:LiquidGlass x:Name="Lens" IsVisible="False" Radius="18" />
-        <!-- 折射开启时，染色层压到透镜之上，保证文字可读 -->
-        <Border x:Name="Tint" IsHitTestVisible="False" Background="#00FFFFFF" />
+        <!-- 液态玻璃：壁纸/桌面 → SKSL 透镜折射 + 色散 + 边缘高光（GPU） -->
+        <local:GlassLayer x:Name="GlassFx" IsVisible="False" />
         <!-- 镜面高光层：跟随指针的柔光斑，位于内容层之下，不压文字 -->
         <Canvas x:Name="SpecLayer" IsHitTestVisible="False" ClipToBounds="True">
           <Ellipse x:Name="SpecBlob" Width="460" Height="300" Fill="#30FFFFFF">

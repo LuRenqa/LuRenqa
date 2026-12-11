@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:AIGirlsHubNext"
         x:Class="AIGirlsHubNext.PerfWindow"
         Title="性能监控"
         Width="880" Height="980"
@@ -18,6 +19,8 @@
     <Border x:Name="Shell" Margin="10" CornerRadius="18" Background="#59FFFFFF"
             BorderBrush="#33FFFFFF" BorderThickness="1">
       <Panel>
+        <!-- 液态玻璃（SKSL 透镜）：壁纸模式折射壁纸 -->
+        <local:GlassLayer x:Name="GlassFx" IsVisible="False" />
         <!-- 镜面高光层（跟随指针，位于内容之下） -->
         <Canvas x:Name="SpecLayer" IsHitTestVisible="False" ClipToBounds="True">
           <Ellipse x:Name="SpecBlob" Width="520" Height="320" Fill="#2CFFFFFF">
