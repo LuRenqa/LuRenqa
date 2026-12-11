@@ -25,7 +25,7 @@ public sealed class DesktopFeeder
     private IntPtr _hwnd;
     private CancellationTokenSource? _cts;
     private int _busy;
-    private double _scale = 0.5;
+    private double _scale = 0.4;
 
     public DesktopFeeder(GlassLayer layer, Func<PixelRect?> rectProvider)
     {
@@ -42,7 +42,7 @@ public sealed class DesktopFeeder
     }
 
     /// <summary>刷新间隔（毫秒）。</summary>
-    public int IntervalMs { get; set; } = 80;
+    public int IntervalMs { get; set; } = 50;   // 20fps：便宜了才敢提速，画面跟手很多
 
     /// <summary>折射带宽度（DIP）。</summary>
     public double Band { get; set; } = 46;
@@ -95,6 +95,7 @@ public sealed class DesktopFeeder
             int w = 0, h = 0;
             try
             {
+                try { System.Threading.Thread.CurrentThread.Priority = System.Threading.ThreadPriority.BelowNormal; } catch { }
                 var exclude = Environment.GetEnvironmentVariable("F0_REFRACT_NOEXCLUDE") != "1";
                 if (exclude) GlassCapture.Exclude(_hwnd, true);
                 try { bytes = GlassCapture.Grab(rect, _scale, out w, out h); }
@@ -104,10 +105,7 @@ public sealed class DesktopFeeder
                 {
                     // 缩放后像素与 DIP 的比例：把折射参数从 DIP 换算到这一层
                     var sc = dipW > 4 ? (double)w / dipW : 1.0;
-                    GlassCpu.Warp(bytes, w, h,
-                        radiusSeed * sc,
-                        band * sc,
-                        amount * sc);
+                    bytes = GlassCpu.Warp(bytes, w, h, radiusSeed * sc, band * sc, amount * sc);
                 }
             }
             catch { }
