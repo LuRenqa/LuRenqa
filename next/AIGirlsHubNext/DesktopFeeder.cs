@@ -25,7 +25,7 @@ public sealed class DesktopFeeder
     private IntPtr _hwnd;
     private CancellationTokenSource? _cts;
     private int _busy;
-    private double _scale = 0.4;
+    private double _scale = 0.32;
 
     public DesktopFeeder(GlassLayer layer, Func<PixelRect?> rectProvider)
     {
@@ -42,7 +42,7 @@ public sealed class DesktopFeeder
     }
 
     /// <summary>刷新间隔（毫秒）。</summary>
-    public int IntervalMs { get; set; } = 50;   // 20fps：便宜了才敢提速，画面跟手很多
+    public int IntervalMs { get; set; } = 16;   // ~60fps：延迟 = 采样间隔 + 抓屏 + 呈现 ≈ 2 帧
 
     /// <summary>折射带宽度（DIP）。</summary>
     public double Band { get; set; } = 46;
@@ -118,12 +118,31 @@ public sealed class DesktopFeeder
         });
     }
 
+    private readonly WriteableBitmap?[] _pool = new WriteableBitmap?[3];
+    private int _poolIdx;
+    private int _poolW, _poolH;
+
     private void Push(byte[] bytes, int w, int h)
     {
         try
         {
-            var bmp = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96),
-                Avalonia.Platform.PixelFormat.Bgra8888, AlphaFormat.Premul);
+            if (_poolW != w || _poolH != h)
+            {
+                for (int i = 0; i < _pool.Length; i++) { _pool[i]?.Dispose(); _pool[i] = null; }
+                _poolW = w; _poolH = h;
+            }
+
+            var slot = _poolIdx;
+            _poolIdx = (_poolIdx + 1) % _pool.Length;
+
+            var bmp = _pool[slot];
+            if (bmp is null)
+            {
+                bmp = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96),
+                    Avalonia.Platform.PixelFormat.Bgra8888, AlphaFormat.Premul);
+                _pool[slot] = bmp;
+            }
+
             using (var fb = bmp.Lock())
             {
                 var rowBytes = Math.Min(w * 4, fb.RowBytes);
