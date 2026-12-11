@@ -106,18 +106,22 @@ public sealed class DesktopFeeder
 
     private void Apply(byte[] bytes, int w, int h)
     {
-        if (_bmp is null || _bmp.Width != w || _bmp.Height != h)
+        // 每帧一块**新的**位图：绝不能写进渲染线程正在采样的那块
+        // （复用缓冲 = 边写边采样 → 画面撕裂成横条，用户截图里的“缩放 BUG”就是这个）
+        SKBitmap bmp;
+        try
         {
-            _bmp = new SKBitmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
-            _layer.Source = _bmp;
+            bmp = new SKBitmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
+            var dst = bmp.GetPixels();
+            if (dst == IntPtr.Zero) return;
+            var n = Math.Min(bytes.Length, w * h * 4);
+            System.Runtime.InteropServices.Marshal.Copy(bytes, 0, dst, n);
         }
+        catch { return; }
 
-        var dst = _bmp.GetPixels();
-        if (dst != IntPtr.Zero)
-        {
-            System.Runtime.InteropServices.Marshal.Copy(bytes, 0, dst, Math.Min(bytes.Length, w * h * 4));
-            _layer.SourceVersion++;
-        }
+        _bmp = bmp;                  // 只保留最后一帧的托管引用
+        _layer.Source = bmp;         // 换引用 → 层里会重建 SKImage
+        _layer.SourceVersion++;
 
         if (Environment.GetEnvironmentVariable("F0_REFRACT_DEBUG") == "1")
         {

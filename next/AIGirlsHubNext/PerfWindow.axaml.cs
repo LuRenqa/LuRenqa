@@ -20,6 +20,10 @@ namespace AIGirlsHubNext;
 public partial class PerfWindow : Window
 {
     private readonly SensorService _svc = App.SharedSensors;
+
+    private Border _shell = null!;
+    private Border _veil = null!;
+    private Avalonia.Controls.Image _bgImage = null!;
     private readonly FpsMonitor _fps = new();
     private readonly SamplerStream _stream = new();
     private Sample? _last;
@@ -56,7 +60,6 @@ public partial class PerfWindow : Window
         InitializeComponent();
         Trace("xaml-loaded");
         Icon = Icons.Load();
-        _glassFx = this.FindControl<GlassLayer>("GlassFx")!;
         _shell = this.FindControl<Border>("Shell")!;
         _veil = this.FindControl<Border>("Veil")!;
         _bgImage = this.FindControl<Avalonia.Controls.Image>("BgImage")!;
@@ -78,8 +81,6 @@ public partial class PerfWindow : Window
 
         Opened += OnOpened;
         PropertyChanged += (_, e) => { if (e.Property == WindowStateProperty) AnimateChrome(); };
-        PointerMoved += OnGlassPointer;
-        PointerExited += (_, _) => { _glassFx.Pointer = null; };
         this.FindControl<Grid>("Header")!.PointerPressed += (_, e) =>
         {
             if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginMoveDrag(e);
@@ -87,7 +88,6 @@ public partial class PerfWindow : Window
         Trace("ctor-done");
         Closed += (_, _) =>
         {
-            try { _feeder?.Stop(); } catch { }
             _cts.Cancel();
             _fps.Dispose();
 
@@ -97,77 +97,6 @@ public partial class PerfWindow : Window
     }
 
     private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
-
-    private IntPtr _perfHwnd;
-    private Border _shell = null!;
-    private Border _veil = null!;
-    private Avalonia.Controls.Image _bgImage = null!;
-    private GlassLayer _glassFx = null!;
-    private DesktopFeeder? _feeder;
-
-    private DesktopFeeder Feeder => _feeder ??= new DesktopFeeder(GlassFx, () => LensRect());
-
-    /// <summary>折射开启 = 实时桌面液态玻璃（壁纸模式也一样，玻璃折射的是活的桌面）。</summary>
-    private void UpdateGlass()
-    {
-        try
-        {
-            var cfg = App.Config;
-            var on = cfg?.Refract == true;
-
-            _glassFx.CornerRadius = _shell.CornerRadius;
-            if (!on)
-            {
-                try { _feeder?.Stop(); } catch { }
-                _glassFx.IsVisible = false;
-                _glassFx.Source = null;
-                _glassFx.FillImage = null;
-                var ui0 = cfg?.UiBackground ?? "none";
-                _bgImage.IsVisible = ui0 is not ("none" or "black" or "white");
-                return;
-            }
-
-            var ui = cfg?.UiBackground ?? "none";
-            var lv = cfg?.GlassLevel ?? "normal";
-            _glassFx.Tint = Backdrop.TintColor(lv, cfg?.Glass ?? true);
-            _glassFx.RefractionHeight = 46;
-            _glassFx.RefractionAmount = 30;
-            _glassFx.DepthEffect = 0.4;
-            _glassFx.Dispersion = 0.75;
-            _glassFx.HighlightOpacity = 0.9;
-            _glassFx.HighlightWidth = 1.1;
-            _glassFx.HighlightFalloff = 1.15;
-            _glassFx.IsVisible = true;
-            _glassFx.FillImage = null;
-            _bgImage.IsVisible = false;
-            _shell.Background = Avalonia.Media.Brushes.Transparent;
-            _shell.BorderThickness = new Thickness(0);
-
-            var hwnd = _perfHwnd;
-            if (hwnd != IntPtr.Zero && !Feeder.Running) Feeder.Start(hwnd);
-        }
-        catch { }
-    }
-
-    private PixelRect? LensRect()
-    {
-        try
-        {
-            if (!IsVisible || _perfHwnd == IntPtr.Zero) return null;
-            if (_shell.Bounds.Width < 8 || _shell.Bounds.Height < 8) return null;
-            var p = _shell.PointToScreen(new Point(0, 0));
-            var sc = RenderScaling <= 0 ? 1 : RenderScaling;
-            return new PixelRect(p.X, p.Y,
-                (int)Math.Round(_shell.Bounds.Width * sc),
-                (int)Math.Round(_shell.Bounds.Height * sc));
-        }
-        catch { return null; }
-    }
-
-    private void OnGlassPointer(object? sender, Avalonia.Input.PointerEventArgs e)
-    {
-        if (_glassFx.IsVisible) _glassFx.Pointer = e.GetPosition(GlassFx);
-    }
 
     private void ToggleMax()
     {
@@ -202,11 +131,9 @@ public partial class PerfWindow : Window
     {
         Trace("opened");
         try { Backdrop.Apply(_bgImage, _veil, App.Config?.UiBackground ?? "none", Shell, App.Config?.Glass ?? true, true, App.Config?.GlassLevel ?? "normal"); } catch { }
-        UpdateGlass();
         try
         {
             var hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
-            _perfHwnd = hwnd;
             if (hwnd != IntPtr.Zero) { if (App.Config?.Glass ?? true) Glass.Apply(hwnd); else Glass.Disable(hwnd); }
         }
         catch { }
