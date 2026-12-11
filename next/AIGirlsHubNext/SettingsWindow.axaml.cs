@@ -38,8 +38,6 @@ public partial class SettingsWindow : Window
         if (Environment.GetEnvironmentVariable("F0_SETTINGS_TOPMOST") == "1") Topmost = true;
         Specular.Attach(this, SpecLayer, SpecBlob);
         // 跟随指针的交互高光（玻璃层可见时生效）
-        PointerMoved += (_, e) => { if (GlassFx.IsVisible) GlassFx.Pointer = e.GetPosition(GlassFx); };
-        PointerExited += (_, _) => { GlassFx.Pointer = null; };
         Title = T("appTitle");
         TitleText.Text = T("appTitle");
         SubText.Text = "F0.0.1-alpha（Avalonia / Skia）· settings.json v9";
@@ -157,9 +155,7 @@ public partial class SettingsWindow : Window
             GlassFx.IsVisible = true;
             SetGlassParams();
             BgImage.IsVisible = false;   // 玻璃自己画实时桌面，底图必须让位
-
             if (_hwnd != IntPtr.Zero && !Feeder.Running) Feeder.Start(_hwnd);
-            GlassFx.FillImage = null;
 
             RefreshGlassChrome();
         }
@@ -168,16 +164,12 @@ public partial class SettingsWindow : Window
 
     private void SetGlassParams()
     {
-        // 实时桌面模式下染色压到透镜之上，保证文字可读
+        // 染色压在图之上，保证文字可读
         GlassFx.Tint = Backdrop.TintColor(_cfg.GlassLevel, _cfg.Glass);
-        GlassFx.RefractionHeight = 46;
-        GlassFx.RefractionAmount = 30;
-        GlassFx.DepthEffect = 0.4;
-        GlassFx.Dispersion = 0.0;   // 不要彩虹边：色散会把边缘染成一条彩带，用户明确不要
-        GlassFx.HighlightOpacity = 0.9;
-        GlassFx.HighlightWidth = 1.1;
-        GlassFx.HighlightFalloff = 1.15;
-        GlassFx.ShowInteractiveHighlight = true;
+        GlassFx.CornerRadius = Shell.CornerRadius;
+        GlassFx.EdgeOpacity = 0.55;
+        Feeder.Band = 46;      // 折射带宽度（DIP）
+        Feeder.Amount = 30;    // 折射强度（DIP）
     }
 
     /// <summary>玻璃层自己画染色和高光边，外壳就不该再画一遍。</summary>
@@ -219,9 +211,8 @@ public partial class SettingsWindow : Window
     private void StopLens()
     {
         try { _feeder?.Stop(); } catch { }
-        GlassFx.Source = null;
+        GlassFx.SetBitmap(null);
         GlassFx.IsVisible = false;
-        GlassFx.FillImage = null;
         _glassBmp = null;
         _fillImage = null;
         _glassKey = "";

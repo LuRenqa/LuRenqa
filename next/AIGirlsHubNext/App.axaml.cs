@@ -68,7 +68,6 @@ public partial class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         Config = ConfigStore.Load();
-        GlassShaders.Warmup();
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {

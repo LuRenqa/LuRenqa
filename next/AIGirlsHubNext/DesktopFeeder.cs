@@ -2,18 +2,20 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using SkiaSharp;
 
 namespace AIGirlsHubNext;
 
 /// <summary>
-/// 实时桌面供料：把窗口背后那一块屏幕按 ~14fps 抓下来喂给 <see cref="GlassLayer"/>，
-/// 让玻璃折射的是**活的桌面**，而不是一张固定图。
+/// 实时桌面供料：抓窗口背后那一块屏幕 → 在后台线程做透镜位移 → 交给 <see cref="GlassLayer"/> 贴图。
 ///
-/// · 抓屏和缩放都在后台线程，UI 线程只做 memcpy；
-/// · 抓之前先把自己排除出屏幕捕获（WDA_EXCLUDEFROMCAPTURE），否则会抓到自己 → 无限套娃；
-/// · 代价：开启期间本窗口不会被截图/录屏拍到，所以它是开关项。
+/// · 抓屏、缩放、折射全在后台线程，UI 线程只做一次 memcpy；
+/// · 抓屏那一瞬间才把自己排除出捕获（WDA_EXCLUDEFROMCAPTURE），其余时间恢复，
+///   避免常驻排除导致 DWM 合成异常；
+/// · 每帧一张新的 WriteableBitmap，绝不写正在显示的那张（否则横向撕裂）。
 /// </summary>
 public sealed class DesktopFeeder
 {
@@ -23,7 +25,6 @@ public sealed class DesktopFeeder
     private IntPtr _hwnd;
     private CancellationTokenSource? _cts;
     private int _busy;
-    private SKBitmap? _bmp;
     private double _scale = 0.5;
 
     public DesktopFeeder(GlassLayer layer, Func<PixelRect?> rectProvider)
@@ -34,39 +35,27 @@ public sealed class DesktopFeeder
 
     public bool Running => _cts is not null;
 
-    /// <summary>抓屏倍率：0.5 够用（透镜本来就柔），越小越省 CPU。</summary>
     public double Scale
     {
         get => _scale;
         set => _scale = Math.Clamp(value, 0.2, 1.0);
     }
 
-    /// <summary>刷新间隔（毫秒）。默认 70ms ≈ 14fps。</summary>
-    public int IntervalMs { get; set; } = 70;
+    /// <summary>刷新间隔（毫秒）。</summary>
+    public int IntervalMs { get; set; } = 80;
+
+    /// <summary>折射带宽度（DIP）。</summary>
+    public double Band { get; set; } = 46;
+
+    /// <summary>折射强度（DIP）。</summary>
+    public double Amount { get; set; } = 30;
 
     public void Start(IntPtr hwnd)
     {
         _hwnd = hwnd;
         if (_cts is not null) return;
-        if (hwnd != IntPtr.Zero && Environment.GetEnvironmentVariable("F0_REFRACT_NOEXCLUDE") != "1")
-            GlassCapture.Exclude(hwnd, true);
-
-        _layer.Fit = GlassFit.Fill;
-        _layer.FillImage = null;
-
         _cts = new CancellationTokenSource();
         _ = Loop(_cts.Token);
-    }
-
-    /// <summary>自己转的循环：比 DispatcherTimer 稳，间隔可控，退出干净。</summary>
-    private async Task Loop(CancellationToken token)
-    {
-        while (!token.IsCancellationRequested)
-        {
-            try { Pump(); } catch { }
-            try { await Task.Delay(Math.Clamp(IntervalMs, 16, 500), token); }
-            catch { return; }
-        }
     }
 
     public void Stop()
@@ -74,60 +63,77 @@ public sealed class DesktopFeeder
         try { _cts?.Cancel(); } catch { }
         _cts?.Dispose();
         _cts = null;
-        if (_hwnd != IntPtr.Zero) GlassCapture.Exclude(_hwnd, false);
         _hwnd = IntPtr.Zero;
-        _layer.Source = null;
-        _bmp = null;
+        _layer.SetBitmap(null);
         GlassCapture.Release();
+    }
+
+    private async Task Loop(CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            try { Pump(); } catch { }
+            try { await Task.Delay(Math.Clamp(IntervalMs, 20, 500), token); }
+            catch { return; }
+        }
     }
 
     private void Pump()
     {
-        if (!_layer.IsVisible) return;
+        if (_hwnd == IntPtr.Zero || !_layer.IsVisible) return;
         if (_rectProvider() is not { } rect) return;
         if (Interlocked.Exchange(ref _busy, 1) == 1) return;
+
+        var band = Band;
+        var amount = Amount;
+        var radiusSeed = _layer.CornerRadius.TopLeft;
+        var dipW = _layer.Bounds.Width;
 
         _ = Task.Run(() =>
         {
             byte[]? bytes = null;
             int w = 0, h = 0;
-            try { bytes = GlassCapture.Grab(rect, _scale, out w, out h); }
+            try
+            {
+                var exclude = Environment.GetEnvironmentVariable("F0_REFRACT_NOEXCLUDE") != "1";
+                if (exclude) GlassCapture.Exclude(_hwnd, true);
+                try { bytes = GlassCapture.Grab(rect, _scale, out w, out h); }
+                finally { if (exclude) GlassCapture.Exclude(_hwnd, false); }
+
+                if (bytes is not null && w > 0 && h > 0)
+                {
+                    // 缩放后像素与 DIP 的比例：把折射参数从 DIP 换算到这一层
+                    var sc = dipW > 4 ? (double)w / dipW : 1.0;
+                    GlassCpu.Warp(bytes, w, h,
+                        radiusSeed * sc,
+                        band * sc,
+                        amount * sc);
+                }
+            }
             catch { }
+
             Dispatcher.UIThread.Post(() =>
             {
-                try
-                {
-                    if (bytes is not null && w > 0 && h > 0) Apply(bytes, w, h);
-                }
+                try { if (bytes is not null && w > 0 && h > 0) Push(bytes, w, h); }
                 finally { Interlocked.Exchange(ref _busy, 0); }
             });
         });
     }
 
-    private void Apply(byte[] bytes, int w, int h)
+    private void Push(byte[] bytes, int w, int h)
     {
-        // 每帧一块**新的**位图：绝不能写进渲染线程正在采样的那块
-        // （复用缓冲 = 边写边采样 → 画面撕裂成横条，用户截图里的“缩放 BUG”就是这个）
-        SKBitmap bmp;
         try
         {
-            bmp = new SKBitmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
-            var dst = bmp.GetPixels();
-            if (dst == IntPtr.Zero) return;
-            var n = Math.Min(bytes.Length, w * h * 4);
-            System.Runtime.InteropServices.Marshal.Copy(bytes, 0, dst, n);
+            var bmp = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96),
+                Avalonia.Platform.PixelFormat.Bgra8888, AlphaFormat.Premul);
+            using (var fb = bmp.Lock())
+            {
+                var rowBytes = Math.Min(w * 4, fb.RowBytes);
+                for (int row = 0; row < h; row++)
+                    System.Runtime.InteropServices.Marshal.Copy(bytes, row * w * 4, fb.Address + row * fb.RowBytes, rowBytes);
+            }
+            _layer.SetBitmap(bmp);
         }
-        catch { return; }
-
-        _bmp = bmp;                  // 只保留最后一帧的托管引用
-        _layer.Source = bmp;         // 换引用 → 层里会重建 SKImage
-        _layer.SourceVersion++;
-
-        if (Environment.GetEnvironmentVariable("F0_REFRACT_DEBUG") == "1")
-        {
-            long sum = 0; var n = 0;
-            for (int i = 0; i < bytes.Length - 3; i += 4 * 97) { sum += bytes[i] + bytes[i + 1] + bytes[i + 2]; n += 3; }
-            GlassLayer.GlassLog($"cap={w}x{h} avg={(n == 0 ? 0 : sum / n)}");
-        }
+        catch { }
     }
 }

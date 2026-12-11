@@ -281,3 +281,17 @@ dotnet run -c Release
 
 透镜里的七通道色散（`Dispersion = 0.75`）把 46 DIP 宽的折射带整圈染成了彩带。用户明确不要彩虹。
 → 默认 `Dispersion = 0`，透镜只做几何位移，颜色原样。着色器里的色散代码保留，需要时调一个数就能开。
+
+## 回合 26 · 彻底换掉 Skia 自定义绘制（修横向撕裂/缩放错乱）
+
+用户连续两次截图都看到十几条横向错位纹理。排查结论：
+- 抓屏内容本身是干净的（`F0_REFRACT_DUMP=1` 把抓到的位移图直接存 PNG，完全正常）；
+- 出问题的是**在真实窗口里用 `ICustomDrawOperation` + `canvas.SetMatrix` 自绘**：和 Avalonia 合成器的画布变换会互相干扰，再叠加 `WDA_EXCLUDEFROMCAPTURE` 的合成路径，就出现横向撕裂 / 内容被整体缩小。
+
+于是整条链路重写，**不再有任何 Skia 自定义绘制**：
+- `GlassCpu.cs`：把透镜数学（圆角矩形 SDF + circleMap + 梯度位移 + 双线性采样）搬到 C#，在后台线程直接算进像素；
+- `DesktopFeeder`：抓屏（只在抓的那 20ms 临时排除自己）→ 缩放 → CPU 位移 → 每帧一张新的 `WriteableBitmap`；
+- `GlassLayer`：只做 `DrawImage` + 染色 + 圆角高光，纯 Avalonia 控件。
+
+顺带好处：排除只在抓屏那一瞬间生效，**窗口大部分时间是能被录屏/截图拍到的**。
+实测：启动 511 ms、59.7 fps、200 MB（桌宠+设置），连续 20 秒不崩。
