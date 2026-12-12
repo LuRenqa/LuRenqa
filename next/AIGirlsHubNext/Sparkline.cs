@@ -22,6 +22,13 @@ public sealed class Sparkline : Control
         InvalidateVisual();
     }
 
+    /// <summary>清空历史（切小窗时用）。</summary>
+    public void Clear()
+    {
+        _values.Clear();
+        InvalidateVisual();
+    }
+
     public override void Render(DrawingContext ctx)
     {
         base.Render(ctx);
@@ -40,7 +47,8 @@ public sealed class Sparkline : Control
             bool first = true;
             for (int i = 0; i < _values.Count; i++)
             {
-                var x = w * i / Math.Max(1, Capacity - 1);
+                // 按当前点数铺满整宽（否则刚开始只有左边一小截）
+                var x = _values.Count > 1 ? w * i / (_values.Count - 1) : 0;
                 var y = h - (h - 4) * ((_values[i] - min) / span) - 2;
                 var p = new Point(Math.Min(w, x), y);
                 if (first) { g.BeginFigure(p, false); first = false; }

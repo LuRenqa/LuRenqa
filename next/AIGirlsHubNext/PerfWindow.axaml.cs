@@ -22,6 +22,15 @@ public partial class PerfWindow : Window
     private readonly SensorService _svc = App.SharedSensors;
 
     private Border _shell = null!;
+    private Grid _rootGrid = null!;
+    private StackPanel _toolbar = null!;
+    private ScrollViewer _cardsScroll = null!;
+    private StackPanel _miniPanel = null!;
+    private Border _miniHost = null!;
+    private TextBlock _miniFps = null!;
+    private TextBlock _miniLines = null!;
+    private Sparkline _miniSpark = null!;
+    private bool _mini;
     private Border _veil = null!;
     private Avalonia.Controls.Image _bgImage = null!;
     private readonly FpsMonitor _fps = new();
@@ -61,6 +70,10 @@ public partial class PerfWindow : Window
         Trace("xaml-loaded");
         Icon = Icons.Load();
         _shell = this.FindControl<Border>("Shell")!;
+        _rootGrid = this.FindControl<Grid>("RootGrid")!;
+        _toolbar = this.FindControl<StackPanel>("Toolbar")!;
+        _cardsScroll = this.FindControl<ScrollViewer>("CardsScroll")!;
+        BuildMiniPanel();
         _veil = this.FindControl<Border>("Veil")!;
         _bgImage = this.FindControl<Avalonia.Controls.Image>("BgImage")!;
         Motion.PopIn(this);
@@ -80,6 +93,7 @@ public partial class PerfWindow : Window
         this.FindControl<Button>("OpenBtn")!.Click += (_, _) => OpenLastReport();
 
         Opened += OnOpened;
+        if (Environment.GetEnvironmentVariable("F0_PERF_MINI") == "1") Opened += (_, _) => ToggleMini();
         PropertyChanged += (_, e) => { if (e.Property == WindowStateProperty) AnimateChrome(); };
         this.FindControl<Grid>("Header")!.PointerPressed += (_, e) =>
         {
@@ -119,12 +133,73 @@ public partial class PerfWindow : Window
         });
     }
 
+    /// <summary>beta 版那种小窗：只有一个帧率大数字 + 帧率曲线，其余全是文字。</summary>
+    private void BuildMiniPanel()
+    {
+        _miniFps = new TextBlock
+        {
+            Text = "—",
+            FontSize = 34,
+            FontWeight = FontWeight.Bold,
+            Foreground = new SolidColorBrush(Color.Parse("#16202E")),
+        };
+        _miniSpark = new Sparkline { Height = 54, Max = 100, Stroke = Color.Parse("#1D9E75") };
+        _miniLines = new TextBlock
+        {
+            FontSize = 12.5,
+            LineHeight = 19,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = new SolidColorBrush(Color.Parse("#2B3444")),
+            Text = "",
+        };
+        var back = new Button { Content = "标准", Height = 24, FontSize = 12, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left };
+        back.Click += (_, _) => ToggleMini();
+
+        _miniPanel = new StackPanel { Spacing = 8, IsVisible = false, Margin = new Thickness(0, 6, 0, 0) };
+        _miniPanel.Children.Add(back);
+        _miniPanel.Children.Add(_miniFps);
+        _miniPanel.Children.Add(_miniSpark);
+        _miniPanel.Children.Add(_miniLines);
+
+        _miniHost = new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#F2F7FAFD")),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(12, 8, 12, 10),
+            Margin = new Thickness(0, 6, 0, 0),
+            IsVisible = false,
+            Child = _miniPanel,
+        };
+        Grid.SetRow(_miniHost, 2);
+        _rootGrid.Children.Add(_miniHost);
+    }
+
     private void ToggleMini()
     {
-        var small = Width < 700;
-        Width = small ? 880 : 480;
-        Height = small ? 980 : 820;
+        _mini = !_mini;
         WindowState = WindowState.Normal;
+        if (_mini)
+        {
+            Width = 320;
+            Height = 470;
+            _toolbar.IsVisible = false;
+            _cardsScroll.IsVisible = false;
+            _miniPanel.IsVisible = true;
+            _miniHost.IsVisible = true;
+            _shell.Background = new SolidColorBrush(Color.Parse("#E8F2F6FC"));
+            _shell.BorderThickness = new Thickness(1);
+            _miniSpark.Clear();
+        }
+        else
+        {
+            Width = 880;
+            Height = 980;
+            _toolbar.IsVisible = true;
+            _cardsScroll.IsVisible = true;
+            _miniPanel.IsVisible = false;
+            _miniHost.IsVisible = false;
+            try { Backdrop.Apply(_bgImage, _veil, App.Config?.UiBackground ?? "none", _shell, App.Config?.Glass ?? true, true, App.Config?.GlassLevel ?? "normal"); } catch { }
+        }
     }
 
     private void OnOpened(object? sender, EventArgs e)
@@ -302,6 +377,10 @@ public partial class PerfWindow : Window
         }
     }
 
+    private static string Pct(double v) => v >= 0 ? $"{v:F0}%" : "—";
+    private static string Temp(double v) => v >= 0 ? $"{v:F0}°C" : "—";
+    private static string Watt(double v) => v >= 0 ? $"{v:F1}W" : "—";
+
     private sealed record Card(Border Box, TextBlock Value, TextBlock Sub, Sparkline Line);
 
     /// <summary>数值变化时轻轻放大一下，让数据「活」起来。</summary>
@@ -375,6 +454,21 @@ public partial class PerfWindow : Window
     {
         _sub.Text = $"采样：{_svc.Mode} · {DateTime.Now:HH:mm:ss}" + (_rec.Running ? $" · 记录中 {_rec.Seconds}s" : "");
 
+        if (_mini)
+        {
+            var fpsNow = pid > 0 ? targetFps : ownFps;
+            _miniFps.Text = fpsNow > 0 ? $"{fpsNow} 帧" : "—";
+            _miniSpark.Push(Math.Clamp(fpsNow, 0, 100));
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine($"CPU   {Pct(s.CpuLoad)}  {Temp(s.CpuTemp)}  {Watt(s.CpuPower)}");
+            for (int gi = 0; gi < s.GpuLoad.Length; gi++)
+                sb.AppendLine($"GPU{gi + 1} {(gi < s.GpuNames.Length && s.GpuNames[gi].Length > 0 ? "" : "")}{Pct(s.GpuLoad[gi])}  {Temp(s.GpuTemp[gi])}  {Watt(s.GpuPower[gi])}");
+            sb.AppendLine($"内存  {s.MemUsedMb:F0}/{s.MemTotalMb:F0} MB  {s.MemPct:F0}%");
+            sb.AppendLine($"磁盘  {Fmt(dRead)}/s ↓  {Fmt(dWrite)}/s ↑");
+            sb.AppendLine($"网络  {Fmt(rx)}/s ↓  {Fmt(tx)}/s ↑");
+            _miniLines.Text = sb.ToString().TrimEnd();
+        }
+
         if (_map.TryGetValue("fps", out var fpsCard))
         {
             var fps = pid > 0 ? targetFps : ownFps;
@@ -385,9 +479,9 @@ public partial class PerfWindow : Window
 
         if (_map.TryGetValue("cpu", out var cpu))
         {
-            cpu.Value.Text = $"{s.CpuLoad:F0}%  {s.CpuTemp:F0}°C  {s.CpuPower:F1}W";
+            cpu.Value.Text = $"{Pct(s.CpuLoad)}  {Temp(s.CpuTemp)}  {Watt(s.CpuPower)}";
             PulseValue(cpu.Value);
-            cpu.Sub.Text = s.CpuName;
+            cpu.Sub.Text = s.CpuTemp < 0 && s.CpuPower < 0 ? s.CpuName + " · 温度/功耗不可用（需 LHM 驱动权限）" : s.CpuName;
             cpu.Line.Push(Math.Clamp(s.CpuLoad, 0, 100));
         }
 
@@ -396,7 +490,7 @@ public partial class PerfWindow : Window
             var key = "gpu" + (i + 1);
             if (!_map.ContainsKey(key)) AddCard(key, $"GPU{i + 1}", "", "#8E6BD9", 2 + i);
             var g = _map[key];
-            g.Value.Text = $"{s.GpuLoad[i]:F0}%  {s.GpuTemp[i]:F0}°C  {s.GpuPower[i]:F0}W";
+            g.Value.Text = $"{Pct(s.GpuLoad[i])}  {Temp(s.GpuTemp[i])}  {Watt(s.GpuPower[i])}";
             g.Sub.Text = i < s.GpuNames.Length ? s.GpuNames[i] : "";
             g.Line.Push(Math.Clamp(s.GpuLoad[i], 0, 100));
         }

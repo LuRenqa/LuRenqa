@@ -135,6 +135,8 @@ public sealed class SensorService : IDisposable
             var sensors = hwType.GetProperty("Sensors")?.GetValue(hw) as System.Collections.IEnumerable;
             if (sensors is null) continue;
 
+            var isCpu = typeName.Contains("Cpu", StringComparison.OrdinalIgnoreCase);
+            var isGpu = typeName.Contains("Gpu", StringComparison.OrdinalIgnoreCase);
             double localLoad = -1, localTemp = -1, localPower = -1, localFan = -1;
             foreach (var sn in sensors)
             {
@@ -154,17 +156,59 @@ public sealed class SensorService : IDisposable
                         else if (sName.Contains("GPU Core", StringComparison.OrdinalIgnoreCase)) localLoad = Math.Max(localLoad, val);
                         break;
                     case "Temperature":
-                        if (sName.Contains("CPU Package") || sName.Contains("Core (Tctl")) localTemp = Math.Max(localTemp, val);
+                        if (isCpu) { if (val > 0 && val < 125) localTemp = Math.Max(localTemp, val); }
+                        else if (sName.Contains("CPU Package") || sName.Contains("Core (Tctl")) localTemp = Math.Max(localTemp, val);
                         else if (sName.Contains("GPU Core", StringComparison.OrdinalIgnoreCase) || sName.Contains("GPU Hot Spot", StringComparison.OrdinalIgnoreCase)) localTemp = Math.Max(localTemp, val);
                         break;
                     case "Power":
-                        if (sName.Contains("Package", StringComparison.OrdinalIgnoreCase) || sName.Contains("CPU", StringComparison.OrdinalIgnoreCase)) localPower = Math.Max(localPower, val);
+                        if (isCpu)
+                        {
+                            if (sName.Contains("Package", StringComparison.OrdinalIgnoreCase) || sName.Contains("PPT", StringComparison.OrdinalIgnoreCase)
+                                || sName.Contains("SoC", StringComparison.OrdinalIgnoreCase) || sName.Contains("Cores", StringComparison.OrdinalIgnoreCase)
+                                || sName.Contains("CPU", StringComparison.OrdinalIgnoreCase))
+                                localPower = Math.Max(localPower, val);
+                        }
+                        else if (sName.Contains("Package", StringComparison.OrdinalIgnoreCase) || sName.Contains("CPU", StringComparison.OrdinalIgnoreCase)) localPower = Math.Max(localPower, val);
                         else if (sName.Contains("GPU", StringComparison.OrdinalIgnoreCase)) localPower = Math.Max(localPower, val);
                         break;
                     case "Fan":
                         localFan = Math.Max(localFan, val);
                         break;
                 }
+            }
+
+            if (isCpu && (localTemp <= 0 || localPower <= 0))
+            {
+                // LHM 常把每核心温度/功耗挂在 SubHardware 下，顶层可能只有占用率
+                try
+                {
+                    var subs = hwType.GetProperty("SubHardware")?.GetValue(hw) as System.Collections.IEnumerable;
+                    if (subs is not null)
+                    {
+                        foreach (var sub in subs)
+                        {
+                            if (sub is null) continue;
+                            var st2 = sub.GetType();
+                            try { st2.GetMethod("Update")?.Invoke(sub, null); } catch { }
+                            var sens2 = st2.GetProperty("Sensors")?.GetValue(sub) as System.Collections.IEnumerable;
+                            if (sens2 is null) continue;
+                            foreach (var sn2 in sens2)
+                            {
+                                if (sn2 is null) continue;
+                                var t2 = sn2.GetType();
+                                var ty2 = t2.GetProperty("SensorType")?.GetValue(sn2)?.ToString() ?? "";
+                                var nm2 = t2.GetProperty("Name")?.GetValue(sn2) as string ?? "";
+                                var vo2 = t2.GetProperty("Value")?.GetValue(sn2);
+                                if (vo2 is null) continue;
+                                var v2 = Convert.ToDouble(vo2);
+                                if (double.IsNaN(v2)) continue;
+                                if (ty2 == "Temperature" && v2 > 0 && v2 < 125) localTemp = Math.Max(localTemp, v2);
+                                else if (ty2 == "Power" && v2 > 0 && (nm2.Contains("Package") || nm2.Contains("PPT") || nm2.Contains("Cores"))) localPower = Math.Max(localPower, v2);
+                            }
+                        }
+                    }
+                }
+                catch { }
             }
 
             if (typeName.Contains("Cpu", StringComparison.OrdinalIgnoreCase))
