@@ -105,7 +105,7 @@ public static class Backdrop
 
                 default:
                 {
-                    var bmp = PetAssets.LoadEsports(uiBackground, 1200);
+                    var bmp = PetAssets.LoadBackground(uiBackground, 1920) ?? PetAssets.LoadEsports(uiBackground, 1200);
                     if (bmp is null)
                     {
                         img.IsVisible = false;

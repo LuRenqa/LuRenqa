@@ -63,6 +63,36 @@ public static class PetAssets
 
     public static string? EsportsPath(string id) => Find(Path.Combine("esports", id + ".png"));
 
+    /// <summary>角色壁纸（assets/backgrounds/<id>.png），没有就用电竞立绘兜底。</summary>
+    public static string? BackgroundPath(string id)
+    {
+        var p = Find(Path.Combine("backgrounds", id + ".png"));
+        if (p is not null) return p;
+        foreach (var root in Roots())
+        {
+            var cand = new[]
+            {
+                Path.Combine(root, "assets", "backgrounds", id + ".png"),
+                Path.Combine(root, "Assets", "backgrounds", id + ".png"),
+                Path.Combine(root, "..", "Assets", "backgrounds", id + ".png"),
+            };
+            foreach (var c2 in cand) if (File.Exists(c2)) return Path.GetFullPath(c2);
+        }
+        return EsportsPath(id);
+    }
+
+    public static Bitmap? LoadBackground(string id, int decodeWidth = 1920)
+    {
+        var path = BackgroundPath(id);
+        if (path is null) return null;
+        try
+        {
+            using var fs = File.OpenRead(path);
+            return Bitmap.DecodeToWidth(fs, decodeWidth, BitmapInterpolationMode.HighQuality);
+        }
+        catch { return null; }
+    }
+
     public static string? IconPath(string id) => Find(Path.Combine("icons", id + ".png"));
 
     private static string? Find(string rel)

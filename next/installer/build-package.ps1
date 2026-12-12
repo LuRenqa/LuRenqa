@@ -52,6 +52,14 @@ foreach ($id in @('whale','neko','glm','grok','kimi','qwen','mimo','gptniang','x
   }
 }
 
+# 角色壁纸（仓库自带）：Assets/backgrounds/*.png -> assets/backgrounds
+$bgRepo = Join-Path (Split-Path -Parent $here) (Join-Path 'AIGirlsHubNext' (Join-Path 'Assets' 'backgrounds'))
+if (Test-Path $bgRepo) {
+  $bgDst = Join-Path $assetsOut 'backgrounds'
+  New-Item -ItemType Directory -Path $bgDst -Force | Out-Null
+  Copy-Item (Join-Path $bgRepo '*.png') $bgDst -Force
+}
+
 $mutter = Join-Path $assetsSrc 'mutter-lines.txt'
 if (Test-Path $mutter) { Copy-Item $mutter $assetsOut -Force }
 
