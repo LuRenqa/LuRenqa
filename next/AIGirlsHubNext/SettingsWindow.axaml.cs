@@ -96,6 +96,11 @@ public partial class SettingsWindow : Window
             catch { }
         };
         BuildSections();
+        // 打开时各分区依次淡入上浮
+        Opened += (_, _) =>
+        {
+            try { Motion.Stagger(Sections.Children.OfType<Control>().ToList(), 0.06, Motion.Base, 12); } catch { }
+        };
         Closed += (_, _) => StopLens();
     }
 
@@ -151,7 +156,7 @@ public partial class SettingsWindow : Window
                 return;
             }
 
-            SpecLayer.IsVisible = false;
+            SpecLayer.IsVisible = true;   // 玻璃模式下也保留跟随指针的柔光
             GlassFx.IsVisible = true;
             SetGlassParams();
             BgImage.IsVisible = false;   // 玻璃自己画实时桌面，底图必须让位
@@ -463,16 +468,25 @@ public partial class SettingsWindow : Window
         // 玻璃面板模式下，每一行内容自己带一个小玻璃框，保证文字对比度
         if (!_cfg.Glass || GlassOn)
         {
-            return new Border
+            var normal = Avalonia.Media.SolidColorBrush.Parse(GlassOn ? "#3DFFFFFF" : "#26FFFFFF");
+            var hover = Avalonia.Media.SolidColorBrush.Parse(GlassOn ? "#5CFFFFFF" : "#40FFFFFF");
+            var border = new Border
             {
-                Background = Avalonia.Media.SolidColorBrush.Parse(GlassOn ? "#3DFFFFFF" : "#26FFFFFF"),
+                Background = normal,
                 BorderBrush = Avalonia.Media.SolidColorBrush.Parse("#4DFFFFFF"),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(12),
                 Padding = new Thickness(10, 6, 10, 6),
                 Margin = new Thickness(0, 2, 0, 2),
                 Child = g,
+                Transitions = new Avalonia.Animation.Transitions
+                {
+                    new Avalonia.Animation.BrushTransition { Property = Border.BackgroundProperty, Duration = TimeSpan.FromMilliseconds(150) },
+                },
             };
+            border.PointerEntered += (_, _) => border.Background = hover;
+            border.PointerExited += (_, _) => border.Background = normal;
+            return border;
         }
         return g;
     }

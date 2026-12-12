@@ -25,7 +25,7 @@ public sealed class DesktopFeeder
     private IntPtr _hwnd;
     private CancellationTokenSource? _cts;
     private int _busy;
-    private double _scale = 0.32;
+    private double _scale = 0.30;
 
     public DesktopFeeder(GlassLayer layer, Func<PixelRect?> rectProvider)
     {
@@ -42,7 +42,7 @@ public sealed class DesktopFeeder
     }
 
     /// <summary>刷新间隔（毫秒）。</summary>
-    public int IntervalMs { get; set; } = 16;   // ~60fps：延迟 = 采样间隔 + 抓屏 + 呈现 ≈ 2 帧
+    public int IntervalMs { get; set; } = 16;   // ~60fps 采样：再快就抢 GPU 解码的 CPU 了
 
     /// <summary>折射带宽度（DIP）。</summary>
     public double Band { get; set; } = 46;
@@ -73,7 +73,7 @@ public sealed class DesktopFeeder
         while (!token.IsCancellationRequested)
         {
             try { Pump(); } catch { }
-            try { await Task.Delay(Math.Clamp(IntervalMs, 20, 500), token); }
+            try { await Task.Delay(Math.Clamp(IntervalMs, 8, 500), token); }
             catch { return; }
         }
     }

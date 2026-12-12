@@ -304,6 +304,20 @@ public partial class PerfWindow : Window
 
     private sealed record Card(Border Box, TextBlock Value, TextBlock Sub, Sparkline Line);
 
+    /// <summary>数值变化时轻轻放大一下，让数据「活」起来。</summary>
+    private static void PulseValue(TextBlock tb)
+    {
+        if (!Motion.Enabled) return;
+        var scale = new Avalonia.Media.ScaleTransform(1, 1);
+        tb.RenderTransformOrigin = new Avalonia.RelativePoint(0, 0.5, Avalonia.RelativeUnit.Relative);
+        tb.RenderTransform = scale;
+        Motion.Run(0.28, Motion.OutBack, k =>
+        {
+            var v = 1 + 0.06 * Math.Sin(Math.PI * Math.Min(1, k));
+            scale.ScaleX = v; scale.ScaleY = v;
+        }, () => { tb.RenderTransform = null; });
+    }
+
     private async Task Loop()
     {
         while (!_cts.IsCancellationRequested)
@@ -372,6 +386,7 @@ public partial class PerfWindow : Window
         if (_map.TryGetValue("cpu", out var cpu))
         {
             cpu.Value.Text = $"{s.CpuLoad:F0}%  {s.CpuTemp:F0}°C  {s.CpuPower:F1}W";
+            PulseValue(cpu.Value);
             cpu.Sub.Text = s.CpuName;
             cpu.Line.Push(Math.Clamp(s.CpuLoad, 0, 100));
         }
@@ -389,6 +404,7 @@ public partial class PerfWindow : Window
         if (_map.TryGetValue("mem", out var mem))
         {
             mem.Value.Text = $"{s.MemUsedMb:F0} / {s.MemTotalMb:F0} MB  {s.MemPct:F0}%";
+            PulseValue(mem.Value);
             mem.Line.Push(Math.Clamp(s.MemPct, 0, 100));
         }
 

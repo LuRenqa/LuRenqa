@@ -35,6 +35,7 @@ public partial class PetWindow : Window
     private ScaleTransform _scale = new(1, 1);
     private TranslateTransform _move = new(0, 0);
     private readonly TranslateTransform _bubbleMove = new(0, 8);
+    private double _pulse = 1;   // 点击时压一下再弹回
 
     private string Lang => I18n.Normalize(_cfg.Lang);
 
@@ -185,8 +186,8 @@ public partial class PetWindow : Window
 
         // 呼吸：轻微纵向缩放 + 缓慢上下浮动（围绕底边）
         var breath = 1 + 0.012 * Math.Sin(_t * 1.9);
-        _scale.ScaleY = breath;
-        _scale.ScaleX = 1 + (breath - 1) * 0.35;
+        _scale.ScaleY = breath * _pulse;
+        _scale.ScaleX = (1 + (breath - 1) * 0.35) * (1 + (1 - _pulse) * 0.6);
         _move.Y = 2.6 * Math.Sin(_t * 1.15);
 
         // 气泡：淡入淡出 + 上浮 8px（不是硬出现）
@@ -204,6 +205,12 @@ public partial class PetWindow : Window
 
         Particles.Tick(dt);
         RequestNextFrame();
+    }
+
+    /// <summary>点一下：卡通式的压扁—回弹。</summary>
+    private void ClickBounce()
+    {
+        Motion.Run(0.34, Motion.Linear, k => _pulse = 1 - 0.10 * Math.Sin(Math.PI * k), () => _pulse = 1);
     }
 
     private void ShowBubble(string text, double seconds = 2.8)
@@ -316,6 +323,7 @@ public partial class PetWindow : Window
         GlobalCursor.TryGet(out var ex, out var ey);
         if (Math.Abs(ex - sx) + Math.Abs(ey - sy) <= 4)
         {
+            ClickBounce();
             if (_cfg.SoundOn) Sound.PlayClick(_petId);
             if (_cfg.MutterOn && _lines.Length > 0) ShowBubble(_lines[_rnd.Next(_lines.Length)]);
         }
