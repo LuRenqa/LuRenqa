@@ -40,7 +40,7 @@ public partial class SettingsWindow : Window
         // 跟随指针的交互高光（玻璃层可见时生效）
         Title = T("appTitle");
         TitleText.Text = T("appTitle");
-        SubText.Text = "F0.0.1-alpha（Avalonia / Skia）· settings.json v9";
+        SubText.Text = "F0.0.2-alpha（Avalonia / Skia）· settings.json v9";
         CloseBtn.Click += (_, _) => Motion.CloseAnimated(this);
         MinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
         MaxBtn.Click += (_, _) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
@@ -391,7 +391,14 @@ public partial class SettingsWindow : Window
                 Grid.SetColumn(name, 1);
                 name.VerticalAlignment = VerticalAlignment.Center;
                 row.Children.Add(name);
-                var chk = Check(_cfg.IsPetEnabled(id), v => { _cfg.SetPetEnabled(id, v); _cfg.Save(); Saved(); App.SyncPets(); });
+                var chk = Check(_cfg.IsPetEnabled(id), v =>
+                {
+                    _cfg.SetPetEnabled(id, v);
+                    _cfg.Save();
+                    Saved();
+                    App.SyncPets();
+                    RefreshPets();
+                });
                 chk.Content = T("enable");
                 Grid.SetColumn(chk, 2);
                 chk.VerticalAlignment = VerticalAlignment.Center;

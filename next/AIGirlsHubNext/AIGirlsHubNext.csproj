@@ -8,10 +8,10 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <RootNamespace>AIGirlsHubNext</RootNamespace>
     <AssemblyName>AIGirlsHubNext</AssemblyName>
-    <InformationalVersion>F0.0.1-alpha</InformationalVersion>
-    <Version>0.0.1</Version>
-    <FileVersion>0.0.1.0</FileVersion>
-    <AssemblyVersion>0.0.1.0</AssemblyVersion>
+    <InformationalVersion>F0.0.2-alpha</InformationalVersion>
+    <Version>0.0.2</Version>
+    <FileVersion>0.0.2.0</FileVersion>
+    <AssemblyVersion>0.0.2.0</AssemblyVersion>
     <Product>AI娘集中营 F0</Product>
     <Company>阴阳同盟</Company>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>

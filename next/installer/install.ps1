@@ -1,5 +1,5 @@
 ﻿# ============================================================================
-# AI娘集中营 F0.0.1-alpha 安装脚本
+# AI娘集中营 F0.0.2-alpha 安装脚本
 # 默认装到 D:\AI娘集中营-F0（没有 D 盘则装到 %LOCALAPPDATA%\AI娘集中营-F0）
 # 用法：
 #   install.ps1                # 交互式
@@ -14,7 +14,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $appName = 'AI娘集中营 F0'
-$ver = 'F0.0.1-alpha'
+$ver = 'F0.0.2-alpha'
 
 function Say($m) { if (-not $Silent) { Write-Host $m } }
 

@@ -57,7 +57,7 @@ public partial class PetWindow : Window
         PetImage.RenderTransform = new TransformGroup { Children = { _scale, _move } };
         Bubble.RenderTransform = _bubbleMove;
         Motion.PopIn(this, Motion.Slow, fromScale: 0.98);
-        Title = I18n.T("appTitle", Lang) + " F0.0.1-alpha";
+        Title = I18n.T("appTitle", Lang) + " F0.0.2-alpha";
         Opened += OnOpened;
         Closing += (_, _) => Metrics.Write("closing");
         _hud.Tick += (_, _) => UpdateHud();
@@ -233,7 +233,7 @@ public partial class PetWindow : Window
         var l = Lang;
         var mode = _clickThrough ? I18n.T("hudClickOn", l) : I18n.T("hudClickOff", l);
         Hud.Text =
-            $"{I18n.T("hudVersion", l)} F0.0.1-alpha（Avalonia / Skia）· {_petId}\n" +
+            $"{I18n.T("hudVersion", l)} F0.0.2-alpha（Avalonia / Skia）· {_petId}\n" +
             $"{I18n.T("hudStartup", l)} {Metrics.StartupMs:F0} ms   {I18n.T("hudMemory", l)} {Metrics.WorkingSetMb} MB\n" +
             $"{I18n.T("hudFps", l)} {Metrics.FpsAvg:F1} fps（{I18n.T("hudWorst", l)} {Metrics.FpsWorst:F1}）  {I18n.T("hudParticles", l)} {_effParticles}\n" +
             $"{I18n.T("hudGlass", l)} {Metrics.GlassMode}   {mode}   lang={l}";

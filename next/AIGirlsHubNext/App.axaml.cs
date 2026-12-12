@@ -72,6 +72,11 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             _desktop = desktop;
+            if (!PetAssets.PetIds.Any(Config.IsPetEnabled))
+            {
+                Config.SetPetEnabled(string.IsNullOrWhiteSpace(Config.PetId) ? "neko" : Config.PetId, true);
+                Config.Save();
+            }
             SyncPetsInternal();
             TryInitTray(desktop, _window);
             WarmSensors();
@@ -91,7 +96,7 @@ public partial class App : Application
             _tray = new TrayIcon
             {
                 Icon = new WindowIcon(icon),
-                ToolTipText = I18n.T("appTitle", Lang) + " F0.0.1-alpha",
+                ToolTipText = I18n.T("appTitle", Lang) + " F0.0.2-alpha",
             };
             _tray.Menu = BuildTrayMenu(desktop, window);
             _tray.IsVisible = true;
@@ -105,17 +110,21 @@ public partial class App : Application
     private void SyncPetsInternal()
     {
         var cfg = Config!;
+        // 严格按「启用」列表创建窗口；关掉最后一只就全部关闭
+        var ids = PetAssets.PetIds.Where(cfg.IsPetEnabled).ToList();
         var current = string.IsNullOrWhiteSpace(cfg.PetId) ? "neko" : cfg.PetId;
-        var ids = new System.Collections.Generic.List<string> { current };
-        foreach (var id in PetAssets.PetIds)
-        {
-            if (cfg.IsPetEnabled(id) && !ids.Contains(id)) ids.Add(id);
-        }
 
         foreach (var w in _pets.Where(w => !ids.Contains(w.PetId)).ToList())
         {
             try { w.Close(); } catch { }
             _pets.Remove(w);
+        }
+
+        if (ids.Count > 0 && !ids.Contains(current))
+        {
+            cfg.PetId = ids[0];
+            cfg.Save();
+            current = ids[0];
         }
 
         for (int i = 0; i < ids.Count; i++)
@@ -133,7 +142,7 @@ public partial class App : Application
             _pets.Add(w);
         }
 
-        _window = _pets.FirstOrDefault() ?? _window;
+        _window = _pets.FirstOrDefault();
         Pet = _window;
         if (_desktop is not null && _window is not null) _desktop.MainWindow = _window;
         RefreshTray();
@@ -152,7 +161,7 @@ public partial class App : Application
         try
         {
             if (_tray is null || _desktop is null || _window is null) return;
-            _tray.ToolTipText = I18n.T("appTitle", Lang) + " F0.0.1-alpha";
+            _tray.ToolTipText = I18n.T("appTitle", Lang) + " F0.0.2-alpha";
             _tray.Menu = BuildTrayMenu(_desktop, _window);
         }
         catch { }
@@ -161,7 +170,7 @@ public partial class App : Application
     public void RebuildTrayMenu(IClassicDesktopStyleApplicationLifetime desktop, PetWindow window)
     {
         if (_tray is null) return;
-        _tray.ToolTipText = I18n.T("appTitle", Lang) + " F0.0.1-alpha";
+        _tray.ToolTipText = I18n.T("appTitle", Lang) + " F0.0.2-alpha";
         _tray.Menu = BuildTrayMenu(desktop, window);
     }
 

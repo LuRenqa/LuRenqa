@@ -1,5 +1,5 @@
 ﻿# ============================================================================
-# F0.0.1-alpha 打包：把 R2R 单文件发布 + 素材 + 安装/卸载脚本 组装成发布目录
+# F0.0.2-alpha 打包：把 R2R 单文件发布 + 素材 + 安装/卸载脚本 组装成发布目录
 # 用法：powershell -ExecutionPolicy Bypass -File build-package.ps1 [-SkipPublish]
 # ============================================================================
 param(
@@ -11,7 +11,7 @@ $here = $PSScriptRoot
 $next = Split-Path -Parent $here
 $proj = Join-Path $next 'AIGirlsHubNext'
 $dist = Join-Path $next 'dist'
-$out = Join-Path $dist 'F0.0.1-alpha'
+$out = Join-Path $dist 'F0.0.2-alpha'
 $assetsSrc = 'D:\AI娘集中营'
 
 if (-not $SkipPublish) {
