@@ -30,6 +30,7 @@ public sealed class DesktopFeeder
     private int _frameCount;
     public static double CaptureMs { get; private set; }
     public static double WarpMs { get; private set; }
+    public static double Luma { get; private set; }
     private long _windowStart = Environment.TickCount64;
 
     public DesktopFeeder(GlassLayer layer, Func<PixelRect?> rectProvider)
@@ -92,6 +93,7 @@ public sealed class DesktopFeeder
     {
         if (_hwnd == IntPtr.Zero || !_layer.IsVisible) return;
         if (_rectProvider() is not { } rect) return;
+        DxgiCapture.InitForRect(rect.X, rect.Y, rect.Width, rect.Height);
         if (Interlocked.Exchange(ref _busy, 1) == 1) return;
 
         var band = Band;
@@ -108,10 +110,25 @@ public sealed class DesktopFeeder
                 try { System.Threading.Thread.CurrentThread.Priority = System.Threading.ThreadPriority.BelowNormal; } catch { }
                 var exclude = Environment.GetEnvironmentVariable("F0_REFRACT_NOEXCLUDE") != "1";
                 var swCap = System.Diagnostics.Stopwatch.StartNew();
+                var dstW = Math.Max(1, (int)Math.Round(rect.Width * _scale));
+                var dstH = Math.Max(1, (int)Math.Round(rect.Height * _scale));
                 if (exclude) GlassCapture.Exclude(_hwnd, true);
-                try { bytes = GlassCapture.Grab(rect, _scale, out w, out h); }
+                try { bytes = DxgiCapture.Grab(rect.X, rect.Y, rect.Width, rect.Height, dstW, dstH); }
                 finally { if (exclude) GlassCapture.Exclude(_hwnd, false); }
+                if (bytes is not null) { w = dstW; h = dstH; }
+                else
+                {
+                    if (exclude) GlassCapture.Exclude(_hwnd, true);
+                    try { bytes = GlassCapture.Grab(rect, _scale, out w, out h); }
+                    finally { if (exclude) GlassCapture.Exclude(_hwnd, false); }
+                }
                 var capMs = swCap.Elapsed.TotalMilliseconds;
+                if (bytes is not null && bytes.Length > 64 && Environment.GetEnvironmentVariable("F0_GLASS_STATS") == "1")
+                {
+                    long sum = 0; int n2 = 0;
+                    for (int i = 0; i + 3 < bytes.Length; i += 4096) { sum += bytes[i] + bytes[i + 1] + bytes[i + 2]; n2++; }
+                    Luma = n2 > 0 ? sum / (n2 * 3.0) : 0;
+                }
 
                 if (bytes is not null && w > 0 && h > 0)
                 {
@@ -180,7 +197,7 @@ public sealed class DesktopFeeder
                     {
                         var dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AI娘集中营-F0");
                         System.IO.Directory.CreateDirectory(dir);
-                        System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "glass-stats.log"), DateTime.Now.ToString("HH:mm:ss") + "  fps=" + fps.ToString("0.0") + " cap=" + CaptureMs.ToString("0.0") + "ms warp=" + WarpMs.ToString("0.0") + "ms" + Environment.NewLine);
+                        System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "glass-stats.log"), DateTime.Now.ToString("HH:mm:ss") + "  fps=" + fps.ToString("0.0") + " cap=" + CaptureMs.ToString("0.0") + "ms warp=" + WarpMs.ToString("0.0") + "ms luma=" + Luma.ToString("0") + " dxgi=" + DxgiCapture.Status + Environment.NewLine);
                     }
                     catch { }
                 }

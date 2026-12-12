@@ -13,6 +13,8 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args.Any(a => a.Equals("--capture-test", StringComparison.OrdinalIgnoreCase)))
+            return CaptureProbe.Run(args);
         if (args.Any(a => a.Equals("--sound-test", StringComparison.OrdinalIgnoreCase)))
         {
             Sound.PlayClick(args.Length > 1 ? args[1] : "neko");
