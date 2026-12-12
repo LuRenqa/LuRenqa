@@ -113,7 +113,7 @@ public static class Backdrop
                         return;
                     }
                     img.Source = bmp;
-                    img.Stretch = Stretch.Uniform;                       // 等比完整显示：不裁头去尾
+                    img.Stretch = Stretch.UniformToFill;                 // beta 版：立绘铺满整个窗口
                     img.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
                     img.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
                     img.IsVisible = true;

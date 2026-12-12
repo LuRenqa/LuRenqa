@@ -78,7 +78,7 @@ public partial class SettingsWindow : Window
                                                   s.WorkingArea.Y + s.WorkingArea.Height - (int)pet.Height - 60);
             }
         };
-        Backdrop.Apply(BgImage, Veil, _cfg.UiBackground, Shell, _cfg.Glass, true, _cfg.GlassLevel);
+        Backdrop.Apply(BgImage, Veil, _cfg.UiBackground, Shell, EffectiveGlass, true, _cfg.GlassLevel);
         Opened += (_, _) =>
         {
             try
@@ -87,7 +87,7 @@ public partial class SettingsWindow : Window
                 if (hwnd != IntPtr.Zero)
                 {
                     _hwnd = hwnd;
-                    if (_cfg.Glass) { var mode = Glass.Apply(hwnd); } else Glass.Disable(hwnd);
+                    if (EffectiveGlass) { var mode = Glass.Apply(hwnd); } else Glass.Disable(hwnd);
                     UpdateLens();
                     // iOS 液态玻璃：外壳做半透明白，磨砂交给系统
                     if (_cfg.UiBackground == "none") Shell.Background = Avalonia.Media.SolidColorBrush.Parse("#59FFFFFF");
@@ -106,13 +106,13 @@ public partial class SettingsWindow : Window
 
     private void RefreshGlass()
     {
-        Backdrop.Apply(BgImage, Veil, _cfg.UiBackground, Shell, _cfg.Glass, true, _cfg.GlassLevel);
+        Backdrop.Apply(BgImage, Veil, _cfg.UiBackground, Shell, EffectiveGlass, true, _cfg.GlassLevel);
         UpdateLens();
         try
         {
             var hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
             if (hwnd == IntPtr.Zero) return;
-            if (_cfg.Glass) Glass.Apply(hwnd); else Glass.Disable(hwnd);
+            if (EffectiveGlass) Glass.Apply(hwnd); else Glass.Disable(hwnd);
         }
         catch { }
     }
@@ -136,7 +136,13 @@ public partial class SettingsWindow : Window
     /// 玻璃板都折射「窗口背后真实的桌面」，并且按 ~14fps 持续刷新（不是一张固定图）。
     /// 代价：开启期间本窗口不会被截图/录屏拍到。
     /// </summary>
-    private bool GlassOn => _cfg.Refract;
+    private bool HasWallpaper => _cfg.UiBackground is not ("none" or "black" or "white");
+
+    private bool EffectiveGlass => _cfg.Glass && _cfg.UiBackground == "none";
+
+    private bool EffectiveRefract => _cfg.Refract && _cfg.UiBackground == "none";
+
+    private bool GlassOn => EffectiveRefract;
 
     private DesktopFeeder? _feeder;
 
@@ -146,7 +152,7 @@ public partial class SettingsWindow : Window
     {
         try
         {
-            Backdrop.Apply(BgImage, Veil, _cfg.UiBackground, Shell, _cfg.Glass, true, _cfg.GlassLevel);
+            Backdrop.Apply(BgImage, Veil, _cfg.UiBackground, Shell, EffectiveGlass, true, _cfg.GlassLevel);
             GlassFx.CornerRadius = Shell.CornerRadius;
 
             if (!GlassOn)
@@ -170,7 +176,7 @@ public partial class SettingsWindow : Window
     private void SetGlassParams()
     {
         // 染色压在图之上，保证文字可读
-        GlassFx.Tint = Backdrop.TintColor(_cfg.GlassLevel, _cfg.Glass);
+        GlassFx.Tint = Backdrop.TintColor(_cfg.GlassLevel, EffectiveGlass);
         GlassFx.CornerRadius = Shell.CornerRadius;
         GlassFx.EdgeOpacity = 0.55;
         Feeder.Band = 46;      // 折射带宽度（DIP）
@@ -237,7 +243,9 @@ public partial class SettingsWindow : Window
         var l = Lang;
 
         var general = NewSection(T("secGeneral"));
-        general.Children.Add(Row(T("glass"), Check(_cfg.Glass, v => { _cfg.Glass = v; _cfg.Save(); Saved(); RefreshGlass(); }), T("glassHint")));
+        var glassChk = Check(_cfg.Glass, v => { _cfg.Glass = v; _cfg.Save(); Saved(); RefreshGlass(); });
+        glassChk.IsEnabled = _cfg.UiBackground == "none";
+        general.Children.Add(Row(T("glass"), glassChk, T("glassHint")));
 
         // 玻璃浓度：clear / normal / solid —— 浅色壁纸下的可读性兜底
         var levelCodes = new[] { "clear", "normal", "solid" };
@@ -259,9 +267,9 @@ public partial class SettingsWindow : Window
             Saved();
         };
         general.Children.Add(Row(T("glassLevel"), levelCombo, T("glassLevelHint")));
-        general.Children.Add(Row(T("refract"),
-            Check(_cfg.Refract, v => { _cfg.Refract = v; _cfg.Save(); Saved(); RefreshGlass(); }),
-            T("refractHint")));
+        var refractChk = Check(_cfg.Refract, v => { _cfg.Refract = v; _cfg.Save(); Saved(); RefreshGlass(); });
+        refractChk.IsEnabled = _cfg.UiBackground == "none";
+        general.Children.Add(Row(T("refract"), refractChk, T("refractHint")));
         var petBgCombo = Combo(new[] { "无背景", "液态玻璃" }, _cfg.PetBg == "none" ? "无背景" : "液态玻璃", v =>
         {
             _cfg.PetBg = v == "无背景" ? "none" : "glass";
@@ -324,8 +332,14 @@ public partial class SettingsWindow : Window
             var i = bgCombo.SelectedIndex;
             if (i < 0 || i >= bgCodes.Count) return;
             _cfg.UiBackground = bgCodes[i];
+            if (_cfg.UiBackground != "none")
+            {
+                // 折射/高斯模糊只对透明背景有意义，切到壁纸/纯色时自动关闭
+                _cfg.Refract = false;
+                _cfg.Glass = false;
+            }
             _cfg.Save();
-            Backdrop.Apply(BgImage, Veil, _cfg.UiBackground, Shell, _cfg.Glass, true, _cfg.GlassLevel);
+            Backdrop.Apply(BgImage, Veil, _cfg.UiBackground, Shell, EffectiveGlass, true, _cfg.GlassLevel);
             UpdateLens();
             Saved();
         };
@@ -413,7 +427,7 @@ public partial class SettingsWindow : Window
                     // 设为背景时自动启用该角色，避免出现「当前背景但未启用」
                     _cfg.SetPetEnabled(id, true);
                     _cfg.Save();
-                    Backdrop.Apply(BgImage, Veil, _cfg.UiBackground, Shell, _cfg.Glass, true, _cfg.GlassLevel);
+                    Backdrop.Apply(BgImage, Veil, _cfg.UiBackground, Shell, EffectiveGlass, true, _cfg.GlassLevel);
                     UpdateLens();
                     Saved();
                     BuildSections();
