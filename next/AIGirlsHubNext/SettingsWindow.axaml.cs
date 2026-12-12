@@ -37,6 +37,7 @@ public partial class SettingsWindow : Window
         // 调试：全屏视频/游戏在前台时把设置窗顶到最前面，方便截图验证
         if (Environment.GetEnvironmentVariable("F0_SETTINGS_TOPMOST") == "1") Topmost = true;
         Specular.Attach(this, SpecLayer, SpecBlob);
+        try { Avalonia.Media.RenderOptions.SetBitmapInterpolationMode(GlassFx, Avalonia.Media.Imaging.BitmapInterpolationMode.LowQuality); } catch { }
         // 跟随指针的交互高光（玻璃层可见时生效）
         Title = T("appTitle");
         TitleText.Text = T("appTitle");
@@ -46,7 +47,28 @@ public partial class SettingsWindow : Window
         MaxBtn.Click += (_, _) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
         Header.PointerPressed += (_, e) =>
         {
-            if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginMoveDrag(e);
+            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+            // 折射开启时不能用系统模态拖动：那会卡住 UI 线程，玻璃画面在拖动中冻结
+            if (!GlassOn) { BeginMoveDrag(e); return; }
+            _manualDrag = GlobalCursor.TryGet(out _dragCursorX, out _dragCursorY);
+            _dragWin = Position;
+            _pressPos = e.GetPosition(this);
+            if (_manualDrag) e.Pointer.Capture(Header);
+            e.Handled = true;
+        };
+        Header.PointerMoved += (_, e) =>
+        {
+            if (!_manualDrag) return;
+            if (GlobalCursor.TryGet(out var cx, out var cy))
+                Position = new PixelPoint(_dragWin.X + (cx - _dragCursorX), _dragWin.Y + (cy - _dragCursorY));
+            e.Handled = true;
+        };
+        Header.PointerReleased += (_, e) =>
+        {
+            if (!_manualDrag) return;
+            _manualDrag = false;
+            e.Pointer.Capture(null);
+            e.Handled = true;
         };
         PropertyChanged += (_, e) =>
         {
@@ -112,7 +134,8 @@ public partial class SettingsWindow : Window
         {
             var hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
             if (hwnd == IntPtr.Zero) return;
-            if (EffectiveGlass) Glass.Apply(hwnd); else Glass.Disable(hwnd);
+            if (GlassOn) Glass.Disable(hwnd);
+            else if (EffectiveGlass) Glass.Apply(hwnd); else Glass.Disable(hwnd);
         }
         catch { }
     }
@@ -136,6 +159,11 @@ public partial class SettingsWindow : Window
     /// 玻璃板都折射「窗口背后真实的桌面」，并且按 ~14fps 持续刷新（不是一张固定图）。
     /// 代价：开启期间本窗口不会被截图/录屏拍到。
     /// </summary>
+    private bool _manualDrag;
+    private PixelPoint _dragWin;
+    private int _dragCursorX, _dragCursorY;
+    private Point _pressPos;
+
     private bool HasWallpaper => _cfg.UiBackground is not ("none" or "black" or "white");
 
     private bool EffectiveGlass => _cfg.Glass && _cfg.UiBackground == "none";
@@ -162,6 +190,7 @@ public partial class SettingsWindow : Window
                 return;
             }
 
+            try { if (_hwnd != IntPtr.Zero) Glass.Disable(_hwnd); } catch { }
             SpecLayer.IsVisible = true;   // 玻璃模式下也保留跟随指针的柔光
             GlassFx.IsVisible = true;
             SetGlassParams();
