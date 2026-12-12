@@ -174,7 +174,31 @@ public partial class SettingsWindow : Window
 
     private DesktopFeeder? _feeder;
 
-    private DesktopFeeder Feeder => _feeder ??= new DesktopFeeder(GlassFx, () => LensRect());
+    private DesktopFeeder Feeder
+    {
+        get
+        {
+            if (_feeder is null)
+            {
+                _feeder = new DesktopFeeder(GlassFx, () => LensRect());
+                // 这台机器上抓不到有效帧（Win11 某些显卡/驱动）→ 自动关掉折射，别让用户对着闪屏
+                _feeder.Unusable += () =>
+                {
+                    try
+                    {
+                        if (!_cfg.Refract) return;
+                        _cfg.Refract = false;
+                        _cfg.Save();
+                        FootText.Text = "这台机器上抓屏折射不可用，已自动关闭（可改用高斯模糊）";
+                        UpdateLens();
+                        BuildSections();
+                    }
+                    catch { }
+                };
+            }
+            return _feeder;
+        }
+    }
 
     private void UpdateLens()
     {

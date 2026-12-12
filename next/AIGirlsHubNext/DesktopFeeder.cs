@@ -25,6 +25,12 @@ public sealed class DesktopFeeder
     private IntPtr _hwnd;
     private CancellationTokenSource? _cts;
     private int _busy;
+    private bool _excluded;            // 是不是已经把自己排除出捕获了
+    internal static int BlankFrames;   // 连续丢弃的无效帧数（全白/全黑）
+    private bool _reported;
+
+    /// <summary>连续抓不到有效帧时触发一次（上层据此自动关闭折射）。</summary>
+    public event Action? Unusable;
     private double _scale = 0.30;
     private long _lastPushMs;
     private int _frameCount;
@@ -60,6 +66,15 @@ public sealed class DesktopFeeder
     {
         _hwnd = hwnd;
         if (_cts is not null) return;
+
+        // ⚠ 常驻排除：每帧开关 WDA_EXCLUDEFROMCAPTURE 会让 Win11 的 DWM 反复重建窗口表面，
+        // 用户看到的就是「整块背景变白 + 不停闪」。所以这里只在开始/结束时设两次。
+        _excluded = false;
+        if (hwnd != IntPtr.Zero && Environment.GetEnvironmentVariable("F0_REFRACT_RECORDABLE") != "1")
+        {
+            GlassCapture.Exclude(hwnd, true);
+            _excluded = true;
+        }
         _cts = new CancellationTokenSource();
         _ = Loop(_cts.Token);
     }
@@ -67,6 +82,8 @@ public sealed class DesktopFeeder
     public void Stop()
     {
         try { _cts?.Cancel(); } catch { }
+        if (_excluded && _hwnd != IntPtr.Zero) GlassCapture.Exclude(_hwnd, false);
+        _excluded = false;
         _cts?.Dispose();
         _cts = null;
         _hwnd = IntPtr.Zero;
@@ -108,19 +125,35 @@ public sealed class DesktopFeeder
             try
             {
                 try { System.Threading.Thread.CurrentThread.Priority = System.Threading.ThreadPriority.BelowNormal; } catch { }
-                var exclude = Environment.GetEnvironmentVariable("F0_REFRACT_NOEXCLUDE") != "1";
+                // 可录屏模式才逐帧开关（代价：部分 Win11 机器会闪）
+                var recordable = Environment.GetEnvironmentVariable("F0_REFRACT_RECORDABLE") == "1";
                 var swCap = System.Diagnostics.Stopwatch.StartNew();
                 var dstW = Math.Max(1, (int)Math.Round(rect.Width * _scale));
                 var dstH = Math.Max(1, (int)Math.Round(rect.Height * _scale));
-                if (exclude) GlassCapture.Exclude(_hwnd, true);
+                if (recordable) GlassCapture.Exclude(_hwnd, true);
                 try { bytes = DxgiCapture.Grab(rect.X, rect.Y, rect.Width, rect.Height, dstW, dstH); }
-                finally { if (exclude) GlassCapture.Exclude(_hwnd, false); }
+                finally { if (recordable) GlassCapture.Exclude(_hwnd, false); }
                 if (bytes is not null) { w = dstW; h = dstH; }
                 else
                 {
-                    if (exclude) GlassCapture.Exclude(_hwnd, true);
+                    if (recordable) GlassCapture.Exclude(_hwnd, true);
                     try { bytes = GlassCapture.Grab(rect, _scale, out w, out h); }
-                    finally { if (exclude) GlassCapture.Exclude(_hwnd, false); }
+                    finally { if (recordable) GlassCapture.Exclude(_hwnd, false); }
+                }
+
+                // 抓到全白/全黑 = 这次抓屏不可用（Win11 的排除合成常见），直接丢弃这一帧，
+                // 保留上一帧，绝不让玻璃闪白。
+                if (bytes is not null && w > 0 && h > 0 && LooksBlank(bytes, w, h))
+                {
+                    bytes = null;
+                    BlankFrames++;
+                }
+                else if (bytes is not null) BlankFrames = 0;
+
+                if (BlankFrames > 120 && !_reported)
+                {
+                    _reported = true;
+                    try { Dispatcher.UIThread.Post(() => Unusable?.Invoke(), DispatcherPriority.Background); } catch { }
                 }
                 var capMs = swCap.Elapsed.TotalMilliseconds;
                 if (bytes is not null && bytes.Length > 64 && Environment.GetEnvironmentVariable("F0_GLASS_STATS") == "1")
@@ -149,6 +182,28 @@ public sealed class DesktopFeeder
                 finally { Interlocked.Exchange(ref _busy, 0); }
             }, DispatcherPriority.Render);
         });
+    }
+
+    /// <summary>整幅几乎全白或全黑 → 视为无效帧（Win11 排除合成下常见），丢弃并保留上一帧。</summary>
+    private static bool LooksBlank(byte[] px, int w, int h)
+    {
+        try
+        {
+            int total = w * h;
+            int step = Math.Max(1, total / 2048);
+            int white = 0, black = 0, n = 0;
+            for (int i = 0; i < total; i += step)
+            {
+                var o = i * 4;
+                var lum = (px[o] + px[o + 1] + px[o + 2]) / 3;
+                if (lum > 248) white++;
+                else if (lum < 8) black++;
+                n++;
+            }
+            if (n == 0) return true;
+            return white >= n * 0.9 || black >= n * 0.9;
+        }
+        catch { return false; }
     }
 
     private readonly WriteableBitmap?[] _pool = new WriteableBitmap?[3];
