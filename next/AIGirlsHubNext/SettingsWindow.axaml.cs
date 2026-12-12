@@ -181,6 +181,7 @@ public partial class SettingsWindow : Window
         GlassFx.EdgeOpacity = 0.55;
         Feeder.Band = 46;      // 折射带宽度（DIP）
         Feeder.Amount = 30;    // 折射强度（DIP）
+        Feeder.Scale = 0.18;   // 抓屏分辨率：越小越快（玻璃本来就要模糊）
     }
 
     /// <summary>玻璃层自己画染色和高光边，外壳就不该再画一遍。</summary>

@@ -64,12 +64,14 @@ public static class GlassCapture
 
     [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+    [DllImport("gdi32.dll")] private static extern bool BitBlt(IntPtr hdcDest, int x, int y, int w, int h, IntPtr hdcSrc, int sx, int sy, int rop);
     [DllImport("gdi32.dll")] private static extern bool StretchBlt(IntPtr hdcDest, int x, int y, int w, int h,
         IntPtr hdcSrc, int sx, int sy, int sw, int sh, int rop);
     [DllImport("gdi32.dll")] private static extern int SetStretchBltMode(IntPtr hdc, int mode);
     [DllImport("gdi32.dll")] private static extern bool SetBrushOrgEx(IntPtr hdc, int x, int y, IntPtr prev);
     private const int SRCCOPY = 0x00CC0020;
     private const int HALFTONE = 4;
+    private const int COLORONCOLOR = 3;
 
     /// <summary>
     /// 抓屏 + 缩放到 <paramref name="scale"/>，返回 BGRA 字节（长度 w*h*4）。
@@ -92,6 +94,12 @@ public static class GlassCapture
                 w = Math.Max(1, (int)Math.Round(bw * scale));
                 h = Math.Max(1, (int)Math.Round(bh * scale));
 
+                if (Environment.GetEnvironmentVariable("F0_GLASS_FASTCAP") == "1")
+                {
+                    var fast = GrabFast(r, w, h);
+                    if (fast is not null) return fast;
+                }
+
                 using var small = new Drawing.Bitmap(w, h, DrawingImaging.PixelFormat.Format32bppPArgb);
                 using (var g = Drawing.Graphics.FromImage(small))
                 {
@@ -99,7 +107,7 @@ public static class GlassCapture
                     var srcDc = GetDC(IntPtr.Zero);
                     try
                     {
-                        SetStretchBltMode(dstDc, HALFTONE);
+                        SetStretchBltMode(dstDc, COLORONCOLOR);
                         SetBrushOrgEx(dstDc, 0, 0, IntPtr.Zero);
                         if (!StretchBlt(dstDc, 0, 0, w, h, srcDc, r.X, r.Y, bw, bh, SRCCOPY))
                         {
@@ -127,6 +135,65 @@ public static class GlassCapture
                 finally { small.UnlockBits(data); }
                 return bytes;
             }
+        }
+        catch { return null; }
+    }
+
+    private static Drawing.Bitmap? _big;
+    private static int _bigW, _bigH;
+
+    /// <summary>1:1 BitBlt 抓全分辨率，再在内存里抽样缩到 w×h（比 StretchBlt 少一半以上耗时）。</summary>
+    private static byte[]? GrabFast(PixelRect r, int w, int h)
+    {
+        try
+        {
+            if (_big is null || _bigW != r.Width || _bigH != r.Height)
+            {
+                _big?.Dispose();
+                _big = new Drawing.Bitmap(r.Width, r.Height, DrawingImaging.PixelFormat.Format32bppPArgb);
+                _bigW = r.Width; _bigH = r.Height;
+            }
+
+            using (var g = Drawing.Graphics.FromImage(_big))
+            {
+                var dstDc = g.GetHdc();
+                var srcDc = GetDC(IntPtr.Zero);
+                try
+                {
+                    if (!BitBlt(dstDc, 0, 0, r.Width, r.Height, srcDc, r.X, r.Y, SRCCOPY)) return null;
+                }
+                finally
+                {
+                    if (srcDc != IntPtr.Zero) ReleaseDC(IntPtr.Zero, srcDc);
+                    g.ReleaseHdc(dstDc);
+                }
+            }
+
+            var data = _big.LockBits(new Drawing.Rectangle(0, 0, r.Width, r.Height),
+                DrawingImaging.ImageLockMode.ReadOnly, DrawingImaging.PixelFormat.Format32bppPArgb);
+            try
+            {
+                var bytes = new byte[w * h * 4];
+                var rowBytes = r.Width * 4;
+                var srcRow = new byte[rowBytes];
+                for (int y = 0; y < h; y++)
+                {
+                    var sy = Math.Min(r.Height - 1, y * r.Height / h);
+                    Marshal.Copy(data.Scan0 + sy * data.Stride, srcRow, 0, rowBytes);
+                    var o = y * w * 4;
+                    for (int x = 0; x < w; x++)
+                    {
+                        var sx = Math.Min(r.Width - 1, x * r.Width / w) * 4;
+                        bytes[o] = srcRow[sx];
+                        bytes[o + 1] = srcRow[sx + 1];
+                        bytes[o + 2] = srcRow[sx + 2];
+                        bytes[o + 3] = 255;
+                        o += 4;
+                    }
+                }
+                return bytes;
+            }
+            finally { _big.UnlockBits(data); }
         }
         catch { return null; }
     }

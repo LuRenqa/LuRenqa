@@ -44,15 +44,15 @@ public sealed class Specular
         _tx = p.X;
         _ty = p.Y;
         if (double.IsNaN(_x)) { _x = _tx; _y = _ty; }
-        // 轻微跟随（阻尼 0.35）：直接跟手会显得硬，微拖尾才有玻璃的黏滞感
+        // 跟手优先：阻尼 0.65，保留一点玻璃的黏滞但不拖尾
         Avalonia.Threading.Dispatcher.UIThread.Post(Apply, Avalonia.Threading.DispatcherPriority.Render);
     }
 
     private void Apply()
     {
         if (double.IsNaN(_tx)) return;
-        _x += (_tx - _x) * 0.35;
-        _y += (_ty - _y) * 0.35;
+        _x += (_tx - _x) * 0.65;
+        _y += (_ty - _y) * 0.65;
         Set(_x, _y);
         if (Math.Abs(_tx - _x) + Math.Abs(_ty - _y) > 0.6)
             Avalonia.Threading.Dispatcher.UIThread.Post(Apply, Avalonia.Threading.DispatcherPriority.Render);
