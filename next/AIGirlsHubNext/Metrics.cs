@@ -7,7 +7,7 @@ using System.Threading;
 
 namespace AIGirlsHubNext;
 
-/// <summary>F0.0.2-alpha 原型指标采集：冷启动、常驻内存、帧率。</summary>
+/// <summary>F0.0.3-alpha 原型指标采集：冷启动、常驻内存、帧率。</summary>
 public static class Metrics
 {
     private static int _frames;
@@ -66,7 +66,7 @@ public static class Metrics
             var gcMb = Math.Round(GC.GetTotalMemory(false) / 1024.0 / 1024.0, 1);
             var sb = new StringBuilder();
             sb.Append("{\n");
-            sb.Append("  \"version\": \"F0.0.2-alpha\",\n");
+            sb.Append("  \"version\": \"F0.0.3-alpha\",\n");
             sb.Append("  \"note\": \"").Append(Esc(note)).Append("\",\n");
             sb.Append("  \"at\": \"").Append(at).Append("\",\n");
             sb.Append("  \"startupMs\": ").Append(StartupMs.ToString("0.##", CultureInfo.InvariantCulture)).Append(",\n");

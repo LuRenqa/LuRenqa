@@ -31,7 +31,7 @@
         <Grid x:Name="Header" Grid.Row="0" ColumnDefinitions="*,Auto" Margin="22,14,14,6" Background="Transparent">
           <StackPanel>
             <TextBlock x:Name="TitleText" Text="AI娘集中营 · 独立版" FontSize="19" FontWeight="SemiBold" Foreground="#FF1C2433" />
-            <TextBlock x:Name="SubText" Text="F0.0.2-alpha（Avalonia / Skia）" FontSize="12" Foreground="#FF6B7688" Margin="0,2,0,0" />
+            <TextBlock x:Name="SubText" Text="F0.0.3-alpha（Avalonia / Skia）" FontSize="12" Foreground="#FF6B7688" Margin="0,2,0,0" />
           </StackPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
             <Button x:Name="MinBtn" Content="—" Width="36" Height="26" FontSize="13" />

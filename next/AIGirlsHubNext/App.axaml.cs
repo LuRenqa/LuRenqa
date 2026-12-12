@@ -96,7 +96,7 @@ public partial class App : Application
             _tray = new TrayIcon
             {
                 Icon = new WindowIcon(icon),
-                ToolTipText = I18n.T("appTitle", Lang) + " F0.0.2-alpha",
+                ToolTipText = I18n.T("appTitle", Lang) + " F0.0.3-alpha",
             };
             _tray.Menu = BuildTrayMenu(desktop, window);
             _tray.IsVisible = true;
@@ -161,7 +161,7 @@ public partial class App : Application
         try
         {
             if (_tray is null || _desktop is null || _window is null) return;
-            _tray.ToolTipText = I18n.T("appTitle", Lang) + " F0.0.2-alpha";
+            _tray.ToolTipText = I18n.T("appTitle", Lang) + " F0.0.3-alpha";
             _tray.Menu = BuildTrayMenu(_desktop, _window);
         }
         catch { }
@@ -170,7 +170,7 @@ public partial class App : Application
     public void RebuildTrayMenu(IClassicDesktopStyleApplicationLifetime desktop, PetWindow window)
     {
         if (_tray is null) return;
-        _tray.ToolTipText = I18n.T("appTitle", Lang) + " F0.0.2-alpha";
+        _tray.ToolTipText = I18n.T("appTitle", Lang) + " F0.0.3-alpha";
         _tray.Menu = BuildTrayMenu(desktop, window);
     }
 

@@ -34,7 +34,7 @@ public static class ReportWriter
         sb.Append(".plot{position:relative;margin-top:4px}.plot svg{cursor:crosshair}.cross{stroke:rgba(255,255,255,.32);stroke-width:1;display:none}.tip{position:absolute;top:0;left:0;background:#0b1220;border:1px solid #2a405c;color:#dbeaff;font-size:11.5px;padding:3px 7px;border-radius:6px;pointer-events:none;display:none;white-space:nowrap;transform:translate(-50%,-100%)}");
         sb.Append("</style></head><body><div class=\"wrap\">");
         sb.Append("<h1>性能记录报告</h1>");
-        sb.Append($"<div class=\"sub\">{rec.StartedAt:yyyy-MM-dd HH:mm:ss} · 时长 {dur} 秒 · 数据源 {rec.Source} · 由 AI娘集中营 F0.0.2-alpha 生成</div>");
+        sb.Append($"<div class=\"sub\">{rec.StartedAt:yyyy-MM-dd HH:mm:ss} · 时长 {dur} 秒 · 数据源 {rec.Source} · 由 AI娘集中营 F0.0.3-alpha 生成</div>");
         AppendConfig(sb, rec);
 
         if (s.Count == 0)
@@ -110,6 +110,8 @@ public static class ReportWriter
         sb.Append($"GPU：{gpus}<br>");
         sb.Append($"内存：{ram}<br>");
         sb.Append($"系统：{os} · {machine}（{Environment.ProcessorCount} 线程）");
+        if (string.Equals(rec.Source, "cim", StringComparison.OrdinalIgnoreCase))
+            sb.Append("<br>传感器：CIM 兜底（温度/功耗不可用；若已装 LibreHardwareMonitor 驱动仍为空，请尝试以管理员身份运行，或关闭 Win11 内存完整性）");
         sb.Append("</div></section>");
     }
 

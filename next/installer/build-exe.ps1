@@ -14,7 +14,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $repo = Split-Path -Parent (Split-Path -Parent $here)
-if (-not $PortableDir) { $PortableDir = Join-Path (Split-Path -Parent $here) 'dist\F0.0.2-alpha' }
+if (-not $PortableDir) { $PortableDir = Join-Path (Split-Path -Parent $here) 'dist\F0.0.3-alpha' }
 if (-not $OutFile) { $OutFile = Join-Path (Split-Path -Parent $here) 'dist\AI娘集中营F0-安装程序.exe' }
 if (-not (Test-Path -LiteralPath $PortableDir)) { throw ('找不到便携目录：' + $PortableDir + '（先运行 pack.ps1）') }
 
@@ -156,7 +156,7 @@ static class Boot
 
   if (-not $NoDesktop) {
     $desk = [Environment]::GetFolderPath('Desktop')
-    $dest = Join-Path $desk 'AI娘集中营F0.0.2-alpha-安装程序.exe'
+    $dest = Join-Path $desk 'AI娘集中营F0.0.3-alpha-安装程序.exe'
     Copy-Item -LiteralPath $OutFile -Destination $dest -Force
     Write-Output ('已复制到桌面：' + $dest)
   }

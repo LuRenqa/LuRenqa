@@ -41,7 +41,7 @@ public partial class SettingsWindow : Window
         // 跟随指针的交互高光（玻璃层可见时生效）
         Title = T("appTitle");
         TitleText.Text = T("appTitle");
-        SubText.Text = "F0.0.2-alpha（Avalonia / Skia）· settings.json v9";
+        SubText.Text = "F0.0.3-alpha（Avalonia / Skia）· settings.json v9";
         CloseBtn.Click += (_, _) => Motion.CloseAnimated(this);
         MinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
         MaxBtn.Click += (_, _) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
