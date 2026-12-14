@@ -258,19 +258,33 @@ public partial class PetWindow : Window
             menu.Items.Add(mi);
         }
 
+        void Toggle(string header, bool on, Action<bool> set)
+        {
+            var mi = new MenuItem { Header = header, ToggleType = MenuItemToggleType.CheckBox, IsChecked = on };
+            mi.Click += (_, _) =>
+            {
+                set(!on);
+                _cfg.Save();
+                BuildMenu();
+                UpdateHud();
+            };
+            menu.Items.Add(mi);
+        }
+
         var variant = _cfg.PetVariant ?? "form1";
         Select("状态1", variant == "form1", () => { _cfg.PetVariant = "form1"; _cfg.Save(); ApplyPet(_petId); });
         Select("状态2", variant == "form2", () => { _cfg.PetVariant = "form2"; _cfg.Save(); ApplyPet(_petId); });
-        Select("电竞：开", variant == "esports", () => { _cfg.PetVariant = "esports"; _cfg.Save(); ApplyPet(_petId); });
-        Select("电竞：关", variant != "esports", () => { _cfg.PetVariant = "form1"; _cfg.Save(); ApplyPet(_petId); });
 
         menu.Items.Add(new Separator());
-        Select("粒子：开", _cfg.ParticlesOn, () => { _cfg.ParticlesOn = true; _cfg.Save(); SetParticles(_particles); });
-        Select("粒子：关", !_cfg.ParticlesOn, () => { _cfg.ParticlesOn = false; _cfg.Save(); SetParticles(_particles); });
-        Select("音效：开", _cfg.SoundOn, () => { _cfg.SoundOn = true; _cfg.Save(); });
-        Select("音效：关", !_cfg.SoundOn, () => { _cfg.SoundOn = false; _cfg.Save(); });
-        Select("碎碎念：开", _cfg.MutterOn, () => { _cfg.MutterOn = true; _cfg.Save(); });
-        Select("碎碎念：关", !_cfg.MutterOn, () => { _cfg.MutterOn = false; _cfg.Save(); });
+        Toggle("电竞", variant == "esports", v =>
+        {
+            _cfg.PetVariant = v ? "esports" : "form1";
+            _cfg.Save();
+            ApplyPet(_petId);
+        });
+        Toggle("粒子", _cfg.ParticlesOn, v => { _cfg.ParticlesOn = v; SetParticles(_particles); });
+        Toggle("音效", _cfg.SoundOn, v => { _cfg.SoundOn = v; });
+        Toggle("碎碎念", _cfg.MutterOn, v => { _cfg.MutterOn = v; });
 
         menu.Items.Add(new Separator());
         Add("切换角色 / Switch pet", () =>

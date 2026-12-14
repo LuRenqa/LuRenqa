@@ -375,3 +375,14 @@ Win10 本机回归：折射保持开启 25s 未被误判关闭，60fps、188MB�
    「温度/功耗不可用（需 LHM 驱动权限）」。
 3. **读取更宽容**：CPU 硬件上任何 0–125°C 的 Temperature 传感器都收（Tctl/Tdie/CCD/Core 命名各版本不同）；
    功耗认 Package/PPT/SoC/Cores；顶层没有时再翻一遍 `SubHardware`（每核心温度常挂那里）。
+
+## 回合 33 · 菜单合并 / 窗口圆角去白边 / 中文字体截头
+
+1. **右键菜单合二为一**：电竞、粒子、音效、碎碎念 改成单个复选项（`MenuItemToggleType.CheckBox`），
+   不再「X：开 / X：关」两行；状态1/状态2 仍是二选一。
+2. **窗口外观**：设置窗改成和监控窗一样的无边框客户端（`ExtendClientAreaToDecorationsHint` + `NoChrome`），
+   并用 DWM 属性 33/34 设**圆角 + 去掉系统画的那圈边框**（Win11 浅色主题下那圈白边）。
+   Win10 没有这两个属性，调用失败但无害。
+3. **中文字被截头**：默认字体是 `Inter`（`WithInterFont()`），它没有中文字形，回退时行高按 Inter 算，
+   中文顶部就被切掉。改成 `FontManagerOptions.DefaultFamilyName = "Microsoft YaHei UI"`，
+   回退链 YaHei → Segoe UI。

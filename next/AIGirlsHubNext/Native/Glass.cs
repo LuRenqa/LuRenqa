@@ -6,6 +6,17 @@ namespace AIGirlsHubNext.Native;
 /// <summary>磨砂/透明与窗口样式（从 PowerShell 版原样搬过来的 P/Invoke）。</summary>
 public static class Glass
 {
+    /// <summary>
+    /// Win11 窗口外观：圆角 + 去掉系统画的那一圈边框（浅色主题下是白边）。
+    /// Win10 上这两个属性不存在，调用失败但无害。
+    /// </summary>
+    public static void ApplyModernChrome(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        try { int corner = 2; DwmSetWindowAttribute(hwnd, 33, ref corner, 4); } catch { }
+        try { int none = unchecked((int)0xFFFFFFFE); DwmSetWindowAttribute(hwnd, 34, ref none, 4); } catch { }
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct MARGINS { public int Left, Right, Top, Bottom; }
 

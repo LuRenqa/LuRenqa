@@ -5,6 +5,8 @@
         Title="设置"
         Width="820" Height="680"
         SystemDecorations="None"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaChromeHints="NoChrome"
         CanResize="True"
         Topmost="False"
         WindowStartupLocation="CenterScreen"

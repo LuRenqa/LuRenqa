@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using Avalonia;
+using Avalonia.Media;
 using AIGirlsHubNext.Core;
 
 namespace AIGirlsHubNext;
@@ -48,5 +49,16 @@ internal static class Program
         => AppBuilder.Configure<App>()
             .UsePlatformDetect()
             .WithInterFont()
+            // ⚠ 默认字体必须是中文字体：Inter 没有中文字形，走回退时行高按 Inter 算，
+            // 中文会被截掉字头（用户截图里的「字体显示不全」）。
+            .With(new FontManagerOptions
+            {
+                DefaultFamilyName = "Microsoft YaHei UI",
+                FontFallbacks = new[]
+                {
+                    new FontFallback { FontFamily = new FontFamily("Microsoft YaHei") },
+                    new FontFallback { FontFamily = new FontFamily("Segoe UI") },
+                },
+            })
             .LogToTrace();
 }

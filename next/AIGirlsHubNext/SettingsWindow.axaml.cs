@@ -35,7 +35,7 @@ public partial class SettingsWindow : Window
         Icon = Icons.Load();
         Motion.PopIn(this);
         // 调试：全屏视频/游戏在前台时把设置窗顶到最前面，方便截图验证
-        if (Environment.GetEnvironmentVariable("F0_SETTINGS_TOPMOST") == "1") Topmost = true;
+        if (Environment.GetEnvironmentVariable("F0_SETTINGS_TOPMOST") == "1") Opened += (_, _) => Topmost = true;
         Specular.Attach(this, SpecLayer, SpecBlob);
         try { Avalonia.Media.RenderOptions.SetBitmapInterpolationMode(GlassFx, Avalonia.Media.Imaging.BitmapInterpolationMode.LowQuality); } catch { }
         // 跟随指针的交互高光（玻璃层可见时生效）
@@ -109,6 +109,7 @@ public partial class SettingsWindow : Window
                 if (hwnd != IntPtr.Zero)
                 {
                     _hwnd = hwnd;
+                    Glass.ApplyModernChrome(hwnd);
                     if (EffectiveGlass) { var mode = Glass.Apply(hwnd); } else Glass.Disable(hwnd);
                     UpdateLens();
                     // iOS 液态玻璃：外壳做半透明白，磨砂交给系统
