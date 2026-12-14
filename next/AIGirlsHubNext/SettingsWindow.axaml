@@ -13,12 +13,12 @@
         TransparencyLevelHint="Transparent"
         Background="Transparent">
   <Grid>
-    <Image x:Name="BgImage" Stretch="UniformToFill" Opacity="0.85" IsVisible="False">
-</Image>
-    <Border x:Name="Veil" Background="#00000000" />
     <Border x:Name="Shell" Margin="10" CornerRadius="18"
-            Background="#F2F5FA" BorderBrush="#22000000" BorderThickness="1">
+            Background="#F2F5FA" BorderBrush="#22000000" BorderThickness="1" ClipToBounds="True">
       <Panel>
+        <Image x:Name="BgImage" Stretch="UniformToFill" Opacity="0.85" IsVisible="False">
+</Image>
+        <Border x:Name="Veil" Background="#00000000" />
         <!-- 液态玻璃：壁纸/桌面 → SKSL 透镜折射 + 色散 + 边缘高光（GPU） -->
         <local:GlassLayer x:Name="GlassFx" IsVisible="False" />
         <!-- 镜面高光层：跟随指针的柔光斑，位于内容层之下，不压文字 -->

@@ -13,11 +13,11 @@
         CanResize="True"
         RequestedThemeVariant="Light">
   <Grid>
-    <Image x:Name="BgImage" Stretch="UniformToFill" Opacity="0.85" IsVisible="False" />
-    <Border x:Name="Veil" Background="#00000000" />
     <Border x:Name="Shell" Margin="10" CornerRadius="18" Background="#59FFFFFF"
-            BorderBrush="#33FFFFFF" BorderThickness="1">
+            BorderBrush="#33FFFFFF" BorderThickness="1" ClipToBounds="True">
       <Panel>
+        <Image x:Name="BgImage" Stretch="UniformToFill" Opacity="0.85" IsVisible="False" />
+        <Border x:Name="Veil" Background="#00000000" />
         <!-- 镜面高光层（跟随指针，位于内容之下） -->
         <Canvas x:Name="SpecLayer" IsHitTestVisible="False" ClipToBounds="True">
           <Ellipse x:Name="SpecBlob" Width="520" Height="320" Fill="#2CFFFFFF">

@@ -386,3 +386,11 @@ Win10 本机回归：折射保持开启 25s 未被误判关闭，60fps、188MB�
 3. **中文字被截头**：默认字体是 `Inter`（`WithInterFont()`），它没有中文字形，回退时行高按 Inter 算，
    中文顶部就被切掉。改成 `FontManagerOptions.DefaultFamilyName = "Microsoft YaHei UI"`，
    回退链 YaHei → Segoe UI。
+
+## 回合 34 · 去掉窗口四周那一圈背景
+
+「周围这一圈」是 `BgImage`/`Veil` 铺在**窗口根 Grid** 上：外壳 `Shell` 有 10px 外距（为了投影），
+那 10px 里就露出了壁纸/底色，形成一圈边。
+
+修：把 `BgImage` + `Veil` 挪进 `Shell` 内部，并给 `Shell` 加 `ClipToBounds`，
+于是背景只在外壳的圆角矩形里，外面那圈变回透明。
