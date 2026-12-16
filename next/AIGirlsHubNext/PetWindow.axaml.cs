@@ -57,7 +57,7 @@ public partial class PetWindow : Window
         PetImage.RenderTransform = new TransformGroup { Children = { _scale, _move } };
         Bubble.RenderTransform = _bubbleMove;
         Motion.PopIn(this, Motion.Slow, fromScale: 0.98);
-        Title = I18n.T("appTitle", Lang) + " F0.0.3-alpha";
+        Title = I18n.T("appTitle", Lang) + " F0.0.4-alpha";
         Opened += OnOpened;
         Closing += (_, _) => Metrics.Write("closing");
         _hud.Tick += (_, _) => UpdateHud();
@@ -93,7 +93,7 @@ public partial class PetWindow : Window
         try
         {
             var glass = (_cfg.PetBg ?? "glass") != "none";
-            _effParticles = (glass && _cfg.ParticlesOn) ? _particles : 0;
+            _effParticles = (glass && _cfg.GetPetParticles(_petId)) ? _particles : 0;
             GlassCard.Background = Avalonia.Media.SolidColorBrush.Parse(glass ? "#26FFFFFF" : "#00FFFFFF");
             GlassCard.BorderBrush = Avalonia.Media.SolidColorBrush.Parse(glass ? "#55FFFFFF" : "#00FFFFFF");
             GlassCard.BorderThickness = new Avalonia.Thickness(glass ? 1 : 0);
@@ -116,7 +116,7 @@ public partial class PetWindow : Window
         catch { }
     }
 
-    private int VariantIndex => (_cfg.PetVariant ?? "form1") switch { "form2" => 1, "esports" => 2, _ => 0 };
+    private int VariantIndex => (_cfg.GetPetVariant(_petId) ?? "form1") switch { "form2" => 1, "esports" => 2, _ => 0 };
 
     private void ApplyPet(string id)
     {
@@ -222,7 +222,7 @@ public partial class PetWindow : Window
     private void SetParticles(int n)
     {
         _particles = n;
-        if ((_cfg.PetBg ?? "glass") == "none" || !_cfg.ParticlesOn) n = 0;
+        if ((_cfg.PetBg ?? "glass") == "none" || !_cfg.GetPetParticles(_petId)) n = 0;
         _effParticles = n;
         Particles.Seed(n);
         UpdateHud();
@@ -233,7 +233,7 @@ public partial class PetWindow : Window
         var l = Lang;
         var mode = _clickThrough ? I18n.T("hudClickOn", l) : I18n.T("hudClickOff", l);
         Hud.Text =
-            $"{I18n.T("hudVersion", l)} F0.0.3-alpha（Avalonia / Skia）· {_petId}\n" +
+            $"{I18n.T("hudVersion", l)} F0.0.4-alpha（Avalonia / Skia）· {_petId}\n" +
             $"{I18n.T("hudStartup", l)} {Metrics.StartupMs:F0} ms   {I18n.T("hudMemory", l)} {Metrics.WorkingSetMb} MB\n" +
             $"{I18n.T("hudFps", l)} {Metrics.FpsAvg:F1} fps（{I18n.T("hudWorst", l)} {Metrics.FpsWorst:F1}）  {I18n.T("hudParticles", l)} {_effParticles}\n" +
             $"{I18n.T("hudGlass", l)} {Metrics.GlassMode}   {mode}   lang={l}";
@@ -251,42 +251,11 @@ public partial class PetWindow : Window
             menu.Items.Add(mi);
         }
 
-        void Select(string header, bool on, Action run)
+        Add("角色设置 / Pet settings", () =>
         {
-            var mi = new MenuItem { Header = header, ToggleType = MenuItemToggleType.Radio, IsChecked = on };
-            mi.Click += (_, _) => { run(); BuildMenu(); UpdateHud(); };
-            menu.Items.Add(mi);
-        }
-
-        void Toggle(string header, bool on, Action<bool> set)
-        {
-            var mi = new MenuItem { Header = header, ToggleType = MenuItemToggleType.CheckBox, IsChecked = on };
-            mi.Click += (_, _) =>
-            {
-                set(!on);
-                _cfg.Save();
-                BuildMenu();
-                UpdateHud();
-            };
-            menu.Items.Add(mi);
-        }
-
-        var variant = _cfg.PetVariant ?? "form1";
-        Select("状态1", variant == "form1", () => { _cfg.PetVariant = "form1"; _cfg.Save(); ApplyPet(_petId); });
-        Select("状态2", variant == "form2", () => { _cfg.PetVariant = "form2"; _cfg.Save(); ApplyPet(_petId); });
-
-        menu.Items.Add(new Separator());
-        Toggle("电竞", variant == "esports", v =>
-        {
-            _cfg.PetVariant = v ? "esports" : "form1";
-            _cfg.Save();
-            ApplyPet(_petId);
+            try { new PetSettingsWindow(_cfg, _petId).ShowDialog(this); }
+            catch { }
         });
-        Toggle("粒子", _cfg.ParticlesOn, v => { _cfg.ParticlesOn = v; SetParticles(_particles); });
-        Toggle("音效", _cfg.SoundOn, v => { _cfg.SoundOn = v; });
-        Toggle("碎碎念", _cfg.MutterOn, v => { _cfg.MutterOn = v; });
-
-        menu.Items.Add(new Separator());
         Add("切换角色 / Switch pet", () =>
         {
             var list = PetAssets.PetIds;
@@ -306,24 +275,6 @@ public partial class PetWindow : Window
         Add(I18n.T("menuQuit", l), () => Environment.Exit(0));
 
         Root.ContextMenu = menu;
-        menu.Opened += (_, _) =>
-            Dispatcher.UIThread.Post(() => StaggerMenu(menu), DispatcherPriority.Loaded);
-    }
-
-    /// <summary>菜单逐项入场（容器可能还没实例化，拿不到就安静跳过）。</summary>
-    private static void StaggerMenu(ItemsControl menu)
-    {
-        if (!Motion.Enabled) return;
-        try
-        {
-            var items = new List<Control>();
-            for (int i = 0; i < menu.ItemCount; i++)
-            {
-                if (menu.ContainerFromIndex(i) is Control c) items.Add(c);
-            }
-            Motion.Stagger(items, 0.02, Motion.Fast, 6);
-        }
-        catch { }
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -338,8 +289,8 @@ public partial class PetWindow : Window
         if (Math.Abs(ex - sx) + Math.Abs(ey - sy) <= 4)
         {
             ClickBounce();
-            if (_cfg.SoundOn) Sound.PlayClick(_petId);
-            if (_cfg.MutterOn && _lines.Length > 0) ShowBubble(_lines[_rnd.Next(_lines.Length)]);
+            if (_cfg.GetPetSound(_petId)) Sound.PlayClick(_petId);
+            if (_cfg.GetPetMutter(_petId) && _lines.Length > 0) ShowBubble(_lines[_rnd.Next(_lines.Length)]);
         }
         e.Handled = true;
     }

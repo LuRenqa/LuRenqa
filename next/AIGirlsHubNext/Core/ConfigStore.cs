@@ -61,6 +61,66 @@ public sealed class ConfigStore
 
     public bool ParticlesOn { get => GetBool("particlesOn", true); set => Set("particlesOn", value); }
     public bool SoundOn { get => GetBool("soundOn", true); set => Set("soundOn", value); }
+
+    // ── 每只角色的个性设置（petSettings.<id>.{variant,particles,sound,mutter}）──
+    private JsonObject? PetNode(string id, bool create)
+    {
+        var all = _root["petSettings"] as JsonObject;
+        if (all is null)
+        {
+            if (!create) return null;
+            all = new JsonObject();
+            _root["petSettings"] = all;
+        }
+        var node = all[id] as JsonObject;
+        if (node is null && create)
+        {
+            node = new JsonObject();
+            all[id] = node;
+        }
+        return node;
+    }
+
+    private string GetPetSetting(string id, string key, string def)
+    {
+        try
+        {
+            var node = PetNode(id, false);
+            return node?[key]?.GetValue<string>() ?? def;
+        }
+        catch { return def; }
+    }
+
+    private bool GetPetSettingBool(string id, string key, bool def)
+    {
+        try
+        {
+            var node = PetNode(id, false);
+            return node?[key]?.GetValue<bool>() ?? def;
+        }
+        catch { return def; }
+    }
+
+    private void SetPetSetting(string id, string key, string v)
+    {
+        var node = PetNode(id, true)!;
+        node[key] = JsonValue.Create(v);
+    }
+
+    private void SetPetSetting(string id, string key, bool v)
+    {
+        var node = PetNode(id, true)!;
+        node[key] = JsonValue.Create(v);
+    }
+
+    public string GetPetVariant(string id) => GetPetSetting(id, "variant", PetVariant ?? "form1");
+    public void SetPetVariant(string id, string v) => SetPetSetting(id, "variant", v);
+    public bool GetPetParticles(string id) => GetPetSettingBool(id, "particles", ParticlesOn);
+    public void SetPetParticles(string id, bool v) => SetPetSetting(id, "particles", v);
+    public bool GetPetSound(string id) => GetPetSettingBool(id, "sound", SoundOn);
+    public void SetPetSound(string id, bool v) => SetPetSetting(id, "sound", v);
+    public bool GetPetMutter(string id) => GetPetSettingBool(id, "mutter", MutterOn);
+    public void SetPetMutter(string id, bool v) => SetPetSetting(id, "mutter", v);
     public bool MutterOn { get => GetBool("mutterOn", true); set => Set("mutterOn", value); }
 
     public string PetBg

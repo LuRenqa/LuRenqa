@@ -80,6 +80,7 @@ public static class I18n
         ["disableAll"] = new() { ["zh-CN"] = "全部关闭", ["zh-TW"] = "全部關閉", ["en"] = "Disable all" },
         ["enable"] = new() { ["zh-CN"] = "启用", ["zh-TW"] = "啟用", ["en"] = "Enable" },
         ["setAsBg"] = new() { ["zh-CN"] = "设为背景", ["zh-TW"] = "設為背景", ["en"] = "Set as BG" },
+        ["petSettings"] = new() { ["zh-CN"] = "设置", ["zh-TW"] = "設定", ["en"] = "Settings" },
         ["currentBg"] = new() { ["zh-CN"] = "当前背景", ["zh-TW"] = "目前背景", ["en"] = "Current BG" },
         ["savedAt"] = new() { ["zh-CN"] = "已保存", ["zh-TW"] = "已儲存", ["en"] = "Saved" },
         ["footHint"] = new() { ["zh-CN"] = "配置写入 settings.json（v9），与 PowerShell 版共用", ["zh-TW"] = "設定寫入 settings.json（v9），與 PowerShell 版共用", ["en"] = "Config written to settings.json (v9), shared with the PowerShell build" },

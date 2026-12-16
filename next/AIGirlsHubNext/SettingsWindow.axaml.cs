@@ -41,7 +41,7 @@ public partial class SettingsWindow : Window
         // 跟随指针的交互高光（玻璃层可见时生效）
         Title = T("appTitle");
         TitleText.Text = T("appTitle");
-        SubText.Text = "F0.0.3-alpha（Avalonia / Skia）· settings.json v9";
+        SubText.Text = "F0.0.4-alpha（Avalonia / Skia）· settings.json v9";
         CloseBtn.Click += (_, _) => Motion.CloseAnimated(this);
         MinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
         MaxBtn.Click += (_, _) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
@@ -455,7 +455,7 @@ public partial class SettingsWindow : Window
             listPanel.Children.Clear();
             foreach (var id in PetAssets.PetIds)
             {
-                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("52,*,110,120"), Height = 56 };
+                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("52,*,110,64,120"), Height = 56 };
                 var img = new Image { Source = PetAssets.LoadIcon(id), Width = 44, Height = 44, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center };
                 row.Children.Add(img);
                 var name = Text($"{PetNames[id]}   v1.0.0", 13.5, "#FF1C2433");
@@ -474,9 +474,19 @@ public partial class SettingsWindow : Window
                 Grid.SetColumn(chk, 2);
                 chk.VerticalAlignment = VerticalAlignment.Center;
                 row.Children.Add(chk);
+                var setBtn = new Button { Content = T("petSettings"), Height = 26, MinWidth = 56 };
+                Grid.SetColumn(setBtn, 3);
+                setBtn.VerticalAlignment = VerticalAlignment.Center;
+                setBtn.HorizontalAlignment = HorizontalAlignment.Center;
+                setBtn.Click += (_, _) =>
+                {
+                    try { new PetSettingsWindow(_cfg, id).ShowDialog(this); } catch { }
+                    App.RefreshPetsLook();
+                };
+                row.Children.Add(setBtn);
                 var isBg = _cfg.UiBackground == id;
                 var bgBtn = new Button { Content = isBg ? T("currentBg") : T("setAsBg"), Height = 26, IsEnabled = !isBg };
-                Grid.SetColumn(bgBtn, 3);
+                Grid.SetColumn(bgBtn, 4);
                 bgBtn.VerticalAlignment = VerticalAlignment.Center;
                 bgBtn.Click += (_, _) =>
                 {

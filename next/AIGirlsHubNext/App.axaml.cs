@@ -82,6 +82,11 @@ public partial class App : Application
             WarmSensors();
             if (Environment.GetEnvironmentVariable("F0_OPEN_PERF") == "1")
                 Avalonia.Threading.Dispatcher.UIThread.Post(OpenPerf, Avalonia.Threading.DispatcherPriority.Background);
+            if (Environment.GetEnvironmentVariable("F0_OPEN_PET_SETTINGS") is { Length: > 0 } petSettingsId)
+            {
+                var w = new PetSettingsWindow(Config, petSettingsId);
+                w.Show();
+            }
             if (Environment.GetEnvironmentVariable("F0_OPEN_SETTINGS") == "1")
                 Avalonia.Threading.Dispatcher.UIThread.Post(OpenSettings, Avalonia.Threading.DispatcherPriority.Background);
         }
@@ -96,7 +101,7 @@ public partial class App : Application
             _tray = new TrayIcon
             {
                 Icon = new WindowIcon(icon),
-                ToolTipText = I18n.T("appTitle", Lang) + " F0.0.3-alpha",
+                ToolTipText = I18n.T("appTitle", Lang) + " F0.0.4-alpha",
             };
             _tray.Menu = BuildTrayMenu(desktop, window);
             _tray.IsVisible = true;
@@ -161,7 +166,7 @@ public partial class App : Application
         try
         {
             if (_tray is null || _desktop is null || _window is null) return;
-            _tray.ToolTipText = I18n.T("appTitle", Lang) + " F0.0.3-alpha";
+            _tray.ToolTipText = I18n.T("appTitle", Lang) + " F0.0.4-alpha";
             _tray.Menu = BuildTrayMenu(_desktop, _window);
         }
         catch { }
@@ -170,7 +175,7 @@ public partial class App : Application
     public void RebuildTrayMenu(IClassicDesktopStyleApplicationLifetime desktop, PetWindow window)
     {
         if (_tray is null) return;
-        _tray.ToolTipText = I18n.T("appTitle", Lang) + " F0.0.3-alpha";
+        _tray.ToolTipText = I18n.T("appTitle", Lang) + " F0.0.4-alpha";
         _tray.Menu = BuildTrayMenu(desktop, window);
     }
 
