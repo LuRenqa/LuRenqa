@@ -8,6 +8,10 @@
     <!-- 按钮回弹：按下缩到 0.96，松开弹回（全应用统一，不用每个窗口各写一遍） -->
     <Style Selector="Button">
       <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+      <!-- Fluent 默认上下内边距 5px，配 28~30 高的按钮会把雅黑字挤到截头 → 压到 2px 并垂直居中 -->
+      <Setter Property="Padding" Value="10,2" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="Transitions">
         <Transitions>
           <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" Easing="CubicEaseOut" />

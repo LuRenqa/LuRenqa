@@ -119,6 +119,8 @@ public partial class SettingsWindow : Window
             catch { }
         };
         BuildSections();
+        if (Environment.GetEnvironmentVariable("F0_SETTINGS_BOTTOM") == "1")
+            Opened += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() => { try { Scroll.Offset = new Vector(0, Scroll.Extent.Height); } catch { } }, Avalonia.Threading.DispatcherPriority.Background);
         // 打开时各分区依次淡入上浮
         Opened += (_, _) =>
         {
