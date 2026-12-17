@@ -38,7 +38,9 @@ public sealed class SensorService : IDisposable
 
     public string Mode => _mode;
 
-    public bool TryLoadLhm()
+    public bool TryLoadLhm() { lock (_gate) return TryLoadLhmCore(); }
+
+    private bool TryLoadLhmCore()
     {
         // 先试 NuGet 包（0.9.6，自带 net8 目标，支持新硬件），再退回素材目录里的旧版
         if (TryInit(LoadPackaged())) return true;

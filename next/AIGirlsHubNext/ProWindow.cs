@@ -31,8 +31,8 @@ public sealed class ProWindow : Window
     private const string CBad = "#F87171";
 
     private readonly ConfigStore _cfg;
-    private int _tab; // 0 CPU 1 GPU 2 内存/主板 3 磁盘
-    private readonly Button[] _tabBtns = new Button[4];
+    private int _tab; // 0 CPU 1 GPU 2 主板 3 内存 4 磁盘
+    private readonly Button[] _tabBtns = new Button[5];
     private readonly Panel _content = new StackPanel { Spacing = 14 };
     private StackPanel _livePane = new() { Spacing = 4 };
     private readonly TextBlock _status = new() { FontSize = 11, Foreground = Brushes.Gray };
@@ -43,6 +43,7 @@ public sealed class ProWindow : Window
     private readonly Dictionary<string, TextBlock> _sumVals = new();
     private readonly Dictionary<string, (TextBlock Val, Sparkline Chart)> _detailRows = new();
     private StackPanel _cpuSummaryHost = new();
+    private StackPanel _curveHost = new() { Spacing = 2 };
     private StackPanel _detailHost = new() { Spacing = 2 };
     private string _detailSig = "";
     private bool _cpuDetail;
@@ -104,8 +105,8 @@ public sealed class ProWindow : Window
         grid.Children.Add(body);
 
         var side = new StackPanel { Background = new SolidColorBrush(Color.Parse("#0C1322")), Spacing = 4, Margin = new Thickness(0) };
-        var tabs = new[] { "处理器 CPU", "显卡 GPU", "内存 / 主板", "磁盘 SMART" };
-        for (int i = 0; i < 4; i++)
+        var tabs = new[] { "处理器 CPU", "显卡 GPU", "主板", "内存", "磁盘 SMART" };
+        for (int i = 0; i < 5; i++)
         {
             int idx = i;
             var b = MakeTabButton(tabs[i]);
@@ -141,7 +142,7 @@ public sealed class ProWindow : Window
 
         Content = grid;
 
-        if (int.TryParse(Environment.GetEnvironmentVariable("F0_PRO_TAB"), out var initTab)) _tab = Math.Clamp(initTab, 0, 3);
+        if (int.TryParse(Environment.GetEnvironmentVariable("F0_PRO_TAB"), out var initTab)) _tab = Math.Clamp(initTab, 0, 4);
         if (Environment.GetEnvironmentVariable("F0_PRO_TOPMOST") == "1") Topmost = true;
         if (Environment.GetEnvironmentVariable("F0_PRO_CPU_DETAIL") == "1") _cpuDetail = true;
         HighlightTabs();
@@ -181,7 +182,7 @@ public sealed class ProWindow : Window
     private void Tick()
     {
         if (Interlocked.Exchange(ref _busy, 1) == 1) return;
-        bool storage = _tab == 3;
+        bool storage = _tab == 4;
         Task.Run(() =>
         {
             try
@@ -213,6 +214,7 @@ public sealed class ProWindow : Window
         _content.Children.Clear();
         _livePane = new StackPanel { Spacing = 4 };
         _cpuBuilt = false;
+        _curveHost = new StackPanel { Spacing = 2 };
         _sumCharts.Clear();
         _sumVals.Clear();
         _detailRows.Clear();
@@ -223,7 +225,8 @@ public sealed class ProWindow : Window
             {
                 case 0: BuildCpu(); break;
                 case 1: BuildGpu(); break;
-                case 2: BuildMemory(); break;
+                case 2: BuildBoard(); break;
+                case 3: BuildMemory(); break;
                 default: BuildDisk(); break;
             }
         }
@@ -366,13 +369,36 @@ public sealed class ProWindow : Window
             _content.Children.Add(InfoCard("显卡", new Dictionary<string, string> { ["状态"] = "未检测到显卡" }, CAccent2));
         for (int i = 0; i < gpus.Count; i++)
             _content.Children.Add(InfoCard(gpus.Count > 1 ? "显卡 #" + (i + 1) : "显卡信息", gpus[i], CAccent));
-        _content.Children.Add(LiveCard("实时状态 / 传感器"));
+
+        var body = new StackPanel { Spacing = 8 };
+        _livePane = body;
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), RowDefinitions = new RowDefinitions("Auto,Auto") };
+        AddChartCell(grid, 0, 0, "gpu:temp", "核心温度", "#F59E0B");
+        AddChartCell(grid, 0, 1, "gpu:power", "显卡功耗", "#F87171");
+        AddChartCell(grid, 1, 0, "gpu:load", "占用率", CAccent);
+        AddChartCell(grid, 1, 1, "gpu:vram", "显存使用", CGood);
+        body.Children.Add(grid);
+        body.Children.Add(new TextBlock { Text = "全部 GPU 传感器曲线", FontSize = 12, Foreground = new SolidColorBrush(Color.Parse(CAccent)), Margin = new Thickness(0, 6, 0, 2) });
+        _curveHost = new StackPanel { Spacing = 2 };
+        body.Children.Add(_curveHost);
+        _content.Children.Add(Card("实时状态 / 传感器", body, CAccent2));
     }
 
-    // ── 内存 / 主板 ───────────────────────────────────────
-    private void BuildMemory()
+    // ── 主板 ─────────────────────────────────────────────
+    private void BuildBoard()
     {
         _content.Children.Add(InfoCard("主板 / BIOS", HardwareInfo.MainboardStatic(), CAccent));
+        var body = new StackPanel { Spacing = 6 };
+        _livePane = body;
+        body.Children.Add(new TextBlock { Text = "主板传感器曲线（温度 / 电压 / 风扇等）", FontSize = 12, Foreground = new SolidColorBrush(Color.Parse(CAccent)), Margin = new Thickness(0, 2, 0, 2) });
+        _curveHost = new StackPanel { Spacing = 2 };
+        body.Children.Add(_curveHost);
+        _content.Children.Add(Card("实时传感器（主板）", body, CAccent2));
+    }
+
+    // ── 内存 ─────────────────────────────────────────────
+    private void BuildMemory()
+    {
         var (mem, mods) = HardwareInfo.MemoryStatic();
         _content.Children.Add(InfoCard("内存概况", mem, CAccent2));
         for (int i = 0; i < mods.Count; i++)
@@ -381,7 +407,37 @@ public sealed class ProWindow : Window
             var dict = mods[i].Where(x => x.Key != "插槽").ToDictionary(x => x.Key, x => x.Value);
             _content.Children.Add(InfoCard(title, dict, CAccent));
         }
-        _content.Children.Add(LiveCard("实时状态"));
+
+        var body = new StackPanel { Spacing = 8 };
+        _livePane = body;
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), RowDefinitions = new RowDefinitions("Auto,Auto") };
+        AddChartCell(grid, 0, 0, "mem:pct", "内存占用", CAccent);
+        AddChartCell(grid, 0, 1, "mem:used", "已用内存", "#F59E0B");
+        AddChartCell(grid, 1, 0, "mem:avail", "可用内存", CGood);
+        body.Children.Add(grid);
+        body.Children.Add(new TextBlock { Text = "内存传感器曲线", FontSize = 12, Foreground = new SolidColorBrush(Color.Parse(CAccent)), Margin = new Thickness(0, 6, 0, 2) });
+        _curveHost = new StackPanel { Spacing = 2 };
+        body.Children.Add(_curveHost);
+        _content.Children.Add(Card("实时状态", body, CAccent2));
+    }
+
+    private void AddChartCell(Grid grid, int row, int col, string key, string title, string color)
+    {
+        var panel = new StackPanel { Spacing = 2, Margin = new Thickness(col == 0 ? 0 : 6, row == 0 ? 0 : 6, col == 0 ? 6 : 0, 0) };
+        var head = new DockPanel();
+        var label = new TextBlock { Text = title, FontSize = 12, Foreground = new SolidColorBrush(Color.Parse(CMuted)) };
+        var val = new TextBlock { Text = "—", FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(Color.Parse(color)), HorizontalAlignment = HorizontalAlignment.Right };
+        DockPanel.SetDock(label, Dock.Left);
+        head.Children.Add(label);
+        head.Children.Add(val);
+        panel.Children.Add(head);
+        var chart = new Sparkline { Height = 62, Stroke = Color.Parse(color) };
+        panel.Children.Add(chart);
+        Grid.SetRow(panel, row);
+        Grid.SetColumn(panel, col);
+        grid.Children.Add(panel);
+        _sumCharts[key] = chart;
+        _sumVals[key] = val;
     }
 
     // ── 磁盘 ─────────────────────────────────────────────
@@ -407,7 +463,7 @@ public sealed class ProWindow : Window
             var d = _disks[i];
             var row = DiskRowGrid(
                 d.Health,
-                d.TempC > 0 ? d.TempC.ToString("0") + "°C" : "—",
+                DiskTemp(d) > 0 ? DiskTemp(d).ToString("0") + "°C" : "—",
                 HardwareInfo.FmtBytes(d.SizeBytes),
                 d.Model,
                 string.IsNullOrEmpty(d.BusType) ? d.Interface : d.BusType,
@@ -452,10 +508,56 @@ public sealed class ProWindow : Window
         return g;
     }
 
+    private static double FindSensor(List<SensorReading> list, string name, double fallback = -1)
+    {
+        foreach (var s in list)
+        {
+            if (s.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && s.Value >= 0) return s.Value;
+        }
+        return fallback;
+    }
+
+    private static double FindSensorContain(List<SensorReading> list, string part, double fallback = -1)
+    {
+        foreach (var s in list)
+        {
+            if (s.Name.Contains(part, StringComparison.OrdinalIgnoreCase) && s.Value >= 0) return s.Value;
+        }
+        return fallback;
+    }
+
+    private List<SensorReading> DiskSensors(HardwareInfo.DiskInfo d)
+    {
+        var all = _sensors.Where(s => s.HardwareType.Contains("Storage", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (all.Count == 0) return all;
+        var model = (d.Model ?? "").Trim();
+        if (string.IsNullOrEmpty(model)) return all;
+        var first = model.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+        var exact = all.Where(s => s.Hardware.Equals(model, StringComparison.OrdinalIgnoreCase)
+                                   || (first.Length >= 4 && s.Hardware.Contains(first, StringComparison.OrdinalIgnoreCase))).ToList();
+        return exact.Count > 0 ? exact : all;
+    }
+
+    private double DiskTemp(HardwareInfo.DiskInfo d)
+    {
+        if (d.TempC > 0) return d.TempC;
+        return FindSensor(DiskSensors(d), "Temperature");
+    }
+
     private void FillDiskDetail()
     {
         if (_diskDetail is null || _selectedDisk < 0 || _selectedDisk >= _disks.Count) return;
         var d = _disks[_selectedDisk];
+        var sensors = DiskSensors(d);
+        var tempS = DiskTemp(d);
+        var hours = d.PowerOnHours >= 0 ? d.PowerOnHours : FindSensor(sensors, "Power On Hours", FindSensorContain(sensors, "PowerOn"));
+        var life = FindSensor(sensors, "Life");
+        var wear = d.Wear >= 0 ? d.Wear : -1;
+        var readErr = d.ReadErrors >= 0 ? d.ReadErrors : FindSensorContain(sensors, "Read Error");
+        var writeErr = d.WriteErrors >= 0 ? d.WriteErrors : FindSensorContain(sensors, "Write Error");
+        var dataRead = FindSensor(sensors, "Data Read");
+        var dataWritten = FindSensor(sensors, "Data Written");
+
         _diskDetail.Children.Clear();
         var rows = new Dictionary<string, string>
         {
@@ -466,18 +568,19 @@ public sealed class ProWindow : Window
             ["序列号"] = d.Serial,
             ["介质类型"] = d.MediaType,
             ["健康状态"] = d.Health,
-            ["温度"] = d.TempC > 0 ? d.TempC.ToString("0") + " °C" : "—（需要管理员 / 驱动支持）",
-            ["通电时间"] = d.PowerOnHours >= 0 ? d.PowerOnHours.ToString("0") + " 小时" : "—",
-            ["磨损（剩余寿命）"] = d.Wear >= 0 ? (d.Wear <= 100 ? (100 - d.Wear).ToString("0") + "%" : d.Wear.ToString("0")) : "—",
-            ["读取错误"] = d.ReadErrors >= 0 ? d.ReadErrors.ToString("0") : "—",
-            ["写入错误"] = d.WriteErrors >= 0 ? d.WriteErrors.ToString("0") : "—",
+            ["温度"] = tempS > 0 ? tempS.ToString("0") + " °C" : "—（需要管理员 / 驱动支持）",
+            ["通电时间"] = hours >= 0 ? hours.ToString("0") + " 小时" : "—",
+            ["剩余寿命"] = life >= 0 ? life.ToString("0") + " %"
+                : (wear >= 0 ? (wear <= 100 ? (100 - wear).ToString("0") + " %" : wear.ToString("0") + " %") : "—"),
+            ["读取错误"] = readErr >= 0 ? readErr.ToString("0") : "—",
+            ["写入错误"] = writeErr >= 0 ? writeErr.ToString("0") : "—",
+            ["累计读取"] = dataRead >= 0 ? dataRead.ToString("0.0") + " GB" : "—",
+            ["累计写入"] = dataWritten >= 0 ? dataWritten.ToString("0.0") + " GB" : "—",
             ["转速"] = d.SpindleRpm > 0 ? d.SpindleRpm.ToString("0") + " RPM" : "—",
         };
         _diskDetail.Children.Add(KeyGrid(rows));
         var sensorHost = new StackPanel { Spacing = 2, Margin = new Thickness(0, 6, 0, 0) };
-        var diskSensors = _sensors.Where(s => s.HardwareType.Contains("Storage", StringComparison.OrdinalIgnoreCase)
-                                               && (string.IsNullOrEmpty(d.Model) || s.Hardware.Contains(d.Model.Split(' ')[0], StringComparison.OrdinalIgnoreCase)))
-            .GroupBy(s => s.Name).Select(g => g.First()).Take(24).ToList();
+        var diskSensors = sensors.GroupBy(s => s.Name).Select(g => g.First()).Take(30).ToList();
         if (diskSensors.Count > 0)
         {
             sensorHost.Children.Add(new TextBlock { Text = "传感器读数（LibreHardwareMonitor / Storage）", FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse(CAccent)) });
@@ -491,57 +594,136 @@ public sealed class ProWindow : Window
         _diskDetail.Children.Add(sensorHost);
     }
 
-    // ── 实时数据 ─────────────────────────────────────────
     private void UpdateLive(bool record = false)
     {
-        if (_tab == 3) { FillDiskDetail(); return; }
-        if (_tab == 0) { UpdateCpuLive(record); return; }
-        _livePane.Children.Clear();
-        var want = _tab == 1 ? "Gpu" : "Memory";
-        var list = _sensors.Where(s => s.HardwareType.Contains(want, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (list.Count == 0)
+        switch (_tab)
         {
-            _livePane.Children.Add(new TextBlock
-            {
-                Text = "没有读到实时传感器（LibreHardwareMonitor 不可用或该硬件不支持）",
-                FontSize = 12, Foreground = new SolidColorBrush(Color.Parse(CMuted)),
-            });
-            return;
+            case 4: FillDiskDetail(); return;
+            case 0: UpdateCpuLive(record); return;
+            case 1: UpdateGpuLive(record); return;
+            case 2: UpdateBoardLive(record); return;
+            case 3: UpdateMemoryLive(record); return;
         }
-        if (_tab == 1)
+    }
+
+    private void UpdateChartStat(string key, string fmt, double? fixedMin = null, double? fixedMax = null)
+    {
+        var data = Snapshot(key);
+        double? mn = fixedMin, mx = fixedMax;
+        if (!mn.HasValue && data.Count > 0)
         {
-            var summary = new Dictionary<string, string>();
-            double? temp = list.Where(s => s.SensorType == "Temperature" && s.Value > 0).Select(s => (double?)s.Value).DefaultIfEmpty(null).Max();
-            if (temp is double t) summary["核心温度"] = t.ToString("0.0") + " °C";
-            var pw = list.Where(s => s.SensorType == "Power" && s.Value > 0).Select(s => (double?)s.Value).DefaultIfEmpty(null).Max();
-            if (pw is double p) summary["显卡功耗"] = p.ToString("0.0") + " W";
-            var ld = list.Where(s => s.SensorType == "Load" && s.Value >= 0).Select(s => s.Value).ToList();
-            if (ld.Count > 0) summary["占用率"] = ld.Max().ToString("0.0") + " %";
-            var fans = list.Where(s => s.SensorType == "Fan" && s.Value > 0).Select(s => s.Value).ToList();
-            if (fans.Count > 0) summary["风扇"] = fans.Max().ToString("0") + " RPM";
-            if (summary.Count > 0) _livePane.Children.Add(KeyGrid(summary));
+            var lo = data.Min(); var hi = data.Max();
+            var pad = Math.Max((hi - lo) * 0.25, Math.Max(Math.Abs(hi) * 0.05, 1));
+            mn = lo - pad; mx = hi + pad;
         }
-        else
+        if (_sumCharts.TryGetValue(key, out var chart)) chart.Set(data, mn, mx);
+        if (_sumVals.TryGetValue(key, out var val))
+            val.Text = data.Count > 0 ? data[^1].ToString(fmt) : "—";
+    }
+
+    private void UpdateGpuLive(bool record)
+    {
+        var gpu = _sensors.Where(s => s.HardwareType.Contains("Gpu", StringComparison.OrdinalIgnoreCase)).ToList();
+        double temp = -1, power = -1, load = -1, vram = -1;
+        if (gpu.Count > 0)
+        {
+            var temps = gpu.Where(s => s.SensorType == "Temperature" && s.Value > 0).Select(s => s.Value).ToList();
+            var powers = gpu.Where(s => s.SensorType == "Power" && s.Value > 0).Select(s => s.Value).ToList();
+            var loads = gpu.Where(s => s.SensorType == "Load" && s.Value >= 0 && s.Value <= 100).Select(s => s.Value).ToList();
+            if (temps.Count > 0) temp = temps.Max();
+            if (powers.Count > 0) power = powers.Max();
+            if (loads.Count > 0) load = loads.Max();
+            var memUsed = gpu.FirstOrDefault(s => s.Value > 0 && (s.Name.Contains("Dedicated Memory Used", StringComparison.OrdinalIgnoreCase) || s.Name.Equals("GPU Memory Used", StringComparison.OrdinalIgnoreCase)));
+            if (memUsed is not null) vram = memUsed.Value / 1024.0;
+        }
+        if (record)
+        {
+            if (temp > 0) AppendHist("gpu:temp", temp);
+            if (power > 0) AppendHist("gpu:power", power);
+            if (load >= 0) AppendHist("gpu:load", load);
+            if (vram >= 0) AppendHist("gpu:vram", vram);
+        }
+        UpdateChartStat("gpu:temp", "0.0 °C");
+        UpdateChartStat("gpu:power", "0.0 W");
+        UpdateChartStat("gpu:load", "0.0' %'", 0, 100);
+        UpdateChartStat("gpu:vram", "0.00 GB");
+        UpdateSensorCurveRows(_curveHost, "gpu:", "Gpu", record);
+    }
+
+    private void UpdateBoardLive(bool record)
+    {
+        UpdateSensorCurveRows(_curveHost, "mb:", "Motherboard", record);
+    }
+
+    private void UpdateMemoryLive(bool record)
+    {
+        try
         {
             var sm = App.SharedSensors.Sample();
-            var summary = new Dictionary<string, string>
+            if (record)
             {
-                ["已用内存"] = sm.MemUsedMb > 0 ? (sm.MemUsedMb / 1024.0).ToString("0.0") + " GB" : "—",
-                ["内存占用"] = sm.MemPct >= 0 ? sm.MemPct.ToString("0") + " %" : "—",
-                ["传感器数据源"] = sm.Source,
-            };
-            _livePane.Children.Add(KeyGrid(summary));
+                if (sm.MemPct >= 0) AppendHist("mem:pct", sm.MemPct);
+                if (sm.MemUsedMb > 0) AppendHist("mem:used", sm.MemUsedMb / 1024.0);
+                if (sm.MemTotalMb > 0) AppendHist("mem:avail", Math.Max(0, (sm.MemTotalMb - sm.MemUsedMb) / 1024.0));
+            }
+        }
+        catch { }
+        UpdateChartStat("mem:pct", "0.0' %'", 0, 100);
+        UpdateChartStat("mem:used", "0.0 GB");
+        UpdateChartStat("mem:avail", "0.0 GB");
+        UpdateSensorCurveRows(_curveHost, "mem:", "Memory", record);
+    }
+
+    /// <summary>通用传感器曲线列表（按类型分组，每项数值 + 小曲线）。</summary>
+    private void UpdateSensorCurveRows(StackPanel host, string prefix, string hwKeyword, bool record)
+    {
+        var list = _sensors.Where(s => s.HardwareType.Contains(hwKeyword, StringComparison.OrdinalIgnoreCase)).ToList();
+        var readings = list.GroupBy(s => s.SensorType + "|" + s.Name)
+            .Select(g => (g.First().SensorType, g.First().Name, g.First().Value)).ToList();
+        if (record)
+            foreach (var r in readings) AppendHist(prefix + r.SensorType + "|" + r.Name, r.Value);
+
+        var sig = string.Join(";", readings.Select(r => r.SensorType + "|" + r.Name).OrderBy(x => x));
+        if (sig != _detailSig)
+        {
+            _detailSig = sig;
+            host.Children.Clear();
+            _detailRows.Clear();
+            if (readings.Count == 0)
+            {
+                host.Children.Add(new TextBlock { Text = "未读到该硬件的实时传感器（LibreHardwareMonitor 不支持或驱动未加载）", FontSize = 12, Foreground = new SolidColorBrush(Color.Parse(CMuted)), Margin = new Thickness(0, 4) });
+            }
+            foreach (var g in readings.GroupBy(r => r.SensorType).OrderBy(g => TypeOrder(g.Key)))
+            {
+                host.Children.Add(new TextBlock
+                {
+                    Text = TypeTitle(g.Key), FontSize = 12, FontWeight = FontWeight.SemiBold,
+                    Foreground = new SolidColorBrush(Color.Parse(CAccent)), Margin = new Thickness(0, 8, 0, 2),
+                });
+                foreach (var r in g.OrderBy(x => x.Name))
+                {
+                    var row = new Grid { ColumnDefinitions = new ColumnDefinitions("210,80,*"), Height = 30 };
+                    var name = new TextBlock { Text = r.Name, FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse(CText)), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+                    var val = new TextBlock { Text = FormatSensor(new SensorReading { SensorType = r.SensorType, Value = r.Value }), FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse(CText)), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 6, 0) };
+                    var chart = new Sparkline { Height = 22, Stroke = Color.Parse(TypeColor(r.SensorType)), VerticalAlignment = VerticalAlignment.Center };
+                    Grid.SetColumn(val, 1);
+                    Grid.SetColumn(chart, 2);
+                    row.Children.Add(name); row.Children.Add(val); row.Children.Add(chart);
+                    host.Children.Add(row);
+                    _detailRows[prefix + r.SensorType + "|" + r.Name] = (val, chart);
+                }
+            }
         }
 
-        foreach (var group in list.GroupBy(s => s.Hardware).Take(8))
+        foreach (var kv in _detailRows)
         {
-            _livePane.Children.Add(new TextBlock
+            var hist = Snapshot(kv.Key);
+            kv.Value.Chart.Set(hist);
+            if (hist.Count > 0)
             {
-                Text = group.Key, FontSize = 11.5, FontWeight = FontWeight.SemiBold,
-                Foreground = new SolidColorBrush(Color.Parse(CAccent)), Margin = new Thickness(0, 6, 0, 0),
-            });
-            foreach (var s in group.GroupBy(x => x.Name).Select(g => g.First()).Take(28))
-                _livePane.Children.Add(LiveRow(s.Name, FormatSensor(s)));
+                var t = kv.Key.Substring(prefix.Length).Split('|', 2)[0];
+                kv.Value.Val.Text = FormatSensor(new SensorReading { SensorType = t, Value = hist[^1] });
+            }
         }
     }
 
@@ -605,7 +787,7 @@ public sealed class ProWindow : Window
         }
         UpdStat("sum:temp", "0.0 °C");
         UpdStat("sum:power", "0.0 W");
-        UpdStat("sum:load", "0.0 %", 0, 100);
+        UpdStat("sum:load", "0.0' %'", 0, 100);
         UpdStat("sum:freq", "0.00 GHz");
 
         // 所有 CPU 传感器历史始终记录（打开「详细」时立刻有曲线）

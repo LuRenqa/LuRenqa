@@ -195,7 +195,7 @@ public static class HardwareInfo
             var r = new Dictionary<string, string>
             {
                 ["名称"] = name,
-                ["显存"] = FmtBytes(SafeDouble(g["AdapterRAM"])),
+                ["显存"] = FmtBytes(VramBytes(name, SafeDouble(g["AdapterRAM"]))),
                 ["驱动版本"] = S(g, "DriverVersion"),
                 ["驱动日期"] = S(g, "DriverDate"),
                 ["厂商"] = S(g, "AdapterCompatibility"),
@@ -210,6 +210,38 @@ public static class HardwareInfo
             list.Add(r);
         }
         return list;
+    }
+
+    /// <summary>显存大小：优先显示适配器注册表的 QWORD 值（WMI AdapterRAM 对 &gt;4GB 会溢出）。</summary>
+    private static double VramBytes(string name, double fallback)
+    {
+        try
+        {
+            using var baseKey = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+                @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}");
+            if (baseKey is not null)
+            {
+                double best = 0;
+                foreach (var sub in baseKey.GetSubKeyNames())
+                {
+                    try
+                    {
+                        using var k = baseKey.OpenSubKey(sub);
+                        if (k is null) continue;
+                        var desc = k.GetValue("DriverDesc") as string ?? "";
+                        if (desc.Length == 0 || !(desc.Equals(name, StringComparison.OrdinalIgnoreCase) || desc.Contains(name, StringComparison.OrdinalIgnoreCase) || name.Contains(desc, StringComparison.OrdinalIgnoreCase))) continue;
+                        var qw = k.GetValue("HardwareInformation.qwMemorySize");
+                        if (qw is null) continue;
+                        var v = Convert.ToDouble(qw);
+                        if (v > best) best = v;
+                    }
+                    catch { }
+                }
+                if (best > fallback) return best;
+            }
+        }
+        catch { }
+        return fallback;
     }
 
     private static double SafeDouble(object? v)

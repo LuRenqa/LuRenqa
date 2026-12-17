@@ -14,6 +14,17 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args.Any(a => a.Equals("--probe-info", StringComparison.OrdinalIgnoreCase)))
+        {
+            foreach (var g in HardwareInfo.Gpus())
+                foreach (var kv in g) Console.WriteLine("GPU " + kv.Key + " = " + kv.Value);
+            var sensors = new Sensors.SensorService();
+            sensors.TryLoadLhm();
+            var list = sensors.ReadSensors(true);
+            foreach (var sr in list.Where(x => x.HardwareType.Contains("Gpu", StringComparison.OrdinalIgnoreCase) || x.HardwareType.Contains("Storage", StringComparison.OrdinalIgnoreCase)))
+                Console.WriteLine(sr.HardwareType + " | " + sr.Hardware + " | " + sr.SensorType + " | " + sr.Name + " = " + sr.Value);
+            return 0;
+        }
         if (args.Any(a => a.Equals("--capture-test", StringComparison.OrdinalIgnoreCase)))
             return CaptureProbe.Run(args);
         if (args.Any(a => a.Equals("--sound-test", StringComparison.OrdinalIgnoreCase)))
