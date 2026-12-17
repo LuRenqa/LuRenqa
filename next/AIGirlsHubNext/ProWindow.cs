@@ -31,8 +31,8 @@ public sealed class ProWindow : Window
     private const string CBad = "#F87171";
 
     private readonly ConfigStore _cfg;
-    private int _tab; // 0 CPU 1 GPU 2 主板 3 内存 4 磁盘
-    private readonly Button[] _tabBtns = new Button[5];
+    private int _tab; // 0 CPU 1 GPU 2 主板 3 内存 4 磁盘 5 显示器 6 键鼠
+    private readonly Button[] _tabBtns = new Button[7];
     private readonly Panel _content = new StackPanel { Spacing = 14 };
     private StackPanel _livePane = new() { Spacing = 4 };
     private readonly TextBlock _status = new() { FontSize = 11, Foreground = Brushes.Gray };
@@ -44,6 +44,11 @@ public sealed class ProWindow : Window
     private readonly Dictionary<string, (TextBlock Val, Sparkline Chart)> _detailRows = new();
     private StackPanel _cpuSummaryHost = new();
     private StackPanel _curveHost = new() { Spacing = 2 };
+    private readonly Dictionary<string, TextBlock> _inputVals = new();
+    private long _inKeys, _inClicks, _inWheel;
+    private double _inMove;
+    private readonly System.Diagnostics.Stopwatch _inClock = System.Diagnostics.Stopwatch.StartNew();
+    private double _inLastSec;
     private StackPanel _detailHost = new() { Spacing = 2 };
     private string _detailSig = "";
     private bool _cpuDetail;
@@ -105,8 +110,8 @@ public sealed class ProWindow : Window
         grid.Children.Add(body);
 
         var side = new StackPanel { Background = new SolidColorBrush(Color.Parse("#0C1322")), Spacing = 4, Margin = new Thickness(0) };
-        var tabs = new[] { "处理器 CPU", "显卡 GPU", "主板", "内存", "磁盘 SMART" };
-        for (int i = 0; i < 5; i++)
+        var tabs = new[] { "处理器 CPU", "显卡 GPU", "主板", "内存", "磁盘 SMART", "显示器", "键鼠" };
+        for (int i = 0; i < 7; i++)
         {
             int idx = i;
             var b = MakeTabButton(tabs[i]);
@@ -142,12 +147,12 @@ public sealed class ProWindow : Window
 
         Content = grid;
 
-        if (int.TryParse(Environment.GetEnvironmentVariable("F0_PRO_TAB"), out var initTab)) _tab = Math.Clamp(initTab, 0, 4);
+        if (int.TryParse(Environment.GetEnvironmentVariable("F0_PRO_TAB"), out var initTab)) _tab = Math.Clamp(initTab, 0, 6);
         if (Environment.GetEnvironmentVariable("F0_PRO_TOPMOST") == "1") Topmost = true;
         if (Environment.GetEnvironmentVariable("F0_PRO_CPU_DETAIL") == "1") _cpuDetail = true;
         HighlightTabs();
-        Opened += (_, _) => { BuildTab(); _timer.Tick += (_, _) => Tick(); _timer.Start(); };
-        Closed += (_, _) => _timer.Stop();
+        Opened += (_, _) => { BuildTab(); _timer.Tick += (_, _) => Tick(); _timer.Start(); InputMonitor.Install(); };
+        Closed += (_, _) => { _timer.Stop(); InputMonitor.Uninstall(); };
     }
 
     private Button MakeTabButton(string text)
@@ -227,7 +232,9 @@ public sealed class ProWindow : Window
                 case 1: BuildGpu(); break;
                 case 2: BuildBoard(); break;
                 case 3: BuildMemory(); break;
-                default: BuildDisk(); break;
+                case 4: BuildDisk(); break;
+                case 5: BuildDisplay(); break;
+                default: BuildInput(); break;
             }
         }
         catch (Exception ex)
@@ -477,6 +484,12 @@ public sealed class ProWindow : Window
         // 详情
         _diskDetail = new StackPanel { Spacing = 4 };
         _content.Children.Add(Card("磁盘详情 · S.M.A.R.T. / 可靠性", _diskDetail, CAccent2));
+
+        var curveBody = new StackPanel { Spacing = 6 };
+        curveBody.Children.Add(new TextBlock { Text = "选中磁盘的实时曲线（温度 / 寿命 / 累计读写等）", FontSize = 12, Foreground = new SolidColorBrush(Color.Parse(CAccent)) });
+        _curveHost = new StackPanel { Spacing = 2 };
+        curveBody.Children.Add(_curveHost);
+        _content.Children.Add(Card("磁盘实时曲线", curveBody, CAccent2));
         FillDiskDetail();
     }
 
@@ -598,25 +611,38 @@ public sealed class ProWindow : Window
     {
         switch (_tab)
         {
-            case 4: FillDiskDetail(); return;
+            case 4: FillDiskDetail(); UpdateDiskCurves(record); return;
             case 0: UpdateCpuLive(record); return;
             case 1: UpdateGpuLive(record); return;
             case 2: UpdateBoardLive(record); return;
             case 3: UpdateMemoryLive(record); return;
+            case 5: UpdateDisplayLive(record); return;
+            case 6: UpdateInputLive(record); return;
         }
+    }
+
+    private static (double mn, double mx) TightRange(List<double> data)
+    {
+        if (data.Count == 0) return (0, 1);
+        var lo = data.Min(); var hi = data.Max();
+        var span = hi - lo;
+        double pad;
+        if (span < 1e-9) pad = Math.Max(Math.Abs(hi) * 0.02, 0.5);
+        else pad = Math.Max(span * 0.15, Math.Max(Math.Abs(hi) * 0.002, 0.02));
+        return (lo - pad, hi + pad);
+    }
+
+    private static void SetTight(Sparkline chart, List<double> data)
+    {
+        if (data.Count == 0) { chart.Set(data, 0, 1); return; }
+        var (mn, mx) = TightRange(data);
+        chart.Set(data, mn, mx);
     }
 
     private void UpdateChartStat(string key, string fmt, double? fixedMin = null, double? fixedMax = null)
     {
         var data = Snapshot(key);
-        double? mn = fixedMin, mx = fixedMax;
-        if (!mn.HasValue && data.Count > 0)
-        {
-            var lo = data.Min(); var hi = data.Max();
-            var pad = Math.Max((hi - lo) * 0.25, Math.Max(Math.Abs(hi) * 0.05, 1));
-            mn = lo - pad; mx = hi + pad;
-        }
-        if (_sumCharts.TryGetValue(key, out var chart)) chart.Set(data, mn, mx);
+        if (_sumCharts.TryGetValue(key, out var chart)) SetTight(chart, data);
         if (_sumVals.TryGetValue(key, out var val))
             val.Text = data.Count > 0 ? data[^1].ToString(fmt) : "—";
     }
@@ -680,6 +706,21 @@ public sealed class ProWindow : Window
         var list = _sensors.Where(s => s.HardwareType.Contains(hwKeyword, StringComparison.OrdinalIgnoreCase)).ToList();
         var readings = list.GroupBy(s => s.SensorType + "|" + s.Name)
             .Select(g => (g.First().SensorType, g.First().Name, g.First().Value)).ToList();
+        UpdateCurveRowsFromReadings(host, prefix, readings, record);
+    }
+
+    private void UpdateDiskCurves(bool record)
+    {
+        if (_selectedDisk < 0 || _selectedDisk >= _disks.Count) return;
+        var d = _disks[_selectedDisk];
+        var sensors = DiskSensors(d);
+        var readings = sensors.GroupBy(s => s.SensorType + "|" + s.Name)
+            .Select(g => (g.First().SensorType, g.First().Name, g.First().Value)).ToList();
+        UpdateCurveRowsFromReadings(_curveHost, "disk:", readings, record);
+    }
+
+    private void UpdateCurveRowsFromReadings(StackPanel host, string prefix, List<(string SensorType, string Name, double Value)> readings, bool record)
+    {
         if (record)
             foreach (var r in readings) AppendHist(prefix + r.SensorType + "|" + r.Name, r.Value);
 
@@ -718,13 +759,126 @@ public sealed class ProWindow : Window
         foreach (var kv in _detailRows)
         {
             var hist = Snapshot(kv.Key);
-            kv.Value.Chart.Set(hist);
+            SetTight(kv.Value.Chart, hist);
             if (hist.Count > 0)
             {
                 var t = kv.Key.Substring(prefix.Length).Split('|', 2)[0];
                 kv.Value.Val.Text = FormatSensor(new SensorReading { SensorType = t, Value = hist[^1] });
             }
         }
+    }
+
+    // ── 显示器 ───────────────────────────────────────────
+    private void BuildDisplay()
+    {
+        var d = HardwareInfo.DisplayStatic();
+        try
+        {
+            var primary = Screens.Primary;
+            if (primary is not null)
+            {
+                d["主屏分辨率"] = primary.Bounds.Width + " × " + primary.Bounds.Height;
+                d["工作区"] = primary.WorkingArea.Width + " × " + primary.WorkingArea.Height;
+                d["缩放比例"] = (primary.Scaling * 100).ToString("0") + " %";
+            }
+        }
+        catch { }
+        _content.Children.Add(InfoCard("显示器 / 基础数据", d, CAccent));
+
+        var body = new StackPanel { Spacing = 8 };
+        _livePane = body;
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), RowDefinitions = new RowDefinitions("Auto") };
+        AddChartCell(grid, 0, 0, "disp:fps", "实时帧率", CAccent);
+        AddChartCell(grid, 0, 1, "disp:frame", "帧时间", "#F59E0B");
+        body.Children.Add(grid);
+        body.Children.Add(new TextBlock { Text = "帧率来自桌宠渲染主循环（Metrics，每秒统计）；曲线为最近 120 秒。", FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse(CMuted)) });
+        _content.Children.Add(Card("实时帧率", body, CAccent2));
+    }
+
+    private void UpdateDisplayLive(bool record)
+    {
+        var fps = Metrics.FpsAvg;
+        if (record && fps > 0)
+        {
+            AppendHist("disp:fps", fps);
+            AppendHist("disp:frame", 1000.0 / fps);
+        }
+        UpdateChartStat("disp:fps", "0.0 FPS");
+        UpdateChartStat("disp:frame", "0.0 ms");
+        if (_sumVals.TryGetValue("disp:fps", out var fpsVal) && fps > 0)
+            fpsVal.Text = fps.ToString("0.0") + " FPS  ·  最低 " + (Metrics.FpsWorst == double.MaxValue ? "—" : Metrics.FpsWorst.ToString("0.0"));
+    }
+
+    // ── 键鼠 ─────────────────────────────────────────────
+    private Control InputValue(string label, string init)
+    {
+        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("150,*") };
+        var l = new TextBlock { Text = label, FontSize = 12, Foreground = new SolidColorBrush(Color.Parse(CMuted)), Margin = new Thickness(0, 3) };
+        var v = new TextBlock { Text = init, FontSize = 12.5, Foreground = new SolidColorBrush(Color.Parse(CText)), Margin = new Thickness(0, 3) };
+        Grid.SetColumn(v, 1);
+        g.Children.Add(l); g.Children.Add(v);
+        _inputVals[label] = v;
+        return g;
+    }
+
+    private void BuildInput()
+    {
+        _inputVals.Clear();
+        var status = InputMonitor.Installed ? "已安装（全局监听）" : "未安装（可能被安全软件拦截）";
+        var info = new StackPanel { Spacing = 2 };
+        info.Children.Add(InputValue("监听状态", status));
+        info.Children.Add(InputValue("系统语言", System.Globalization.CultureInfo.CurrentCulture.Name));
+        info.Children.Add(InputValue("最近按键", InputMonitor.LastKey));
+        info.Children.Add(InputValue("按键总数", InputMonitor.Keys.ToString()));
+        info.Children.Add(InputValue("鼠标点击总数", InputMonitor.Clicks.ToString()));
+        info.Children.Add(InputValue("左键 / 右键 / 中键", InputMonitor.LeftClicks + " / " + InputMonitor.RightClicks + " / " + InputMonitor.MiddleClicks));
+        info.Children.Add(InputValue("滚轮次数", InputMonitor.WheelSteps.ToString()));
+        info.Children.Add(InputValue("鼠标移动累计", InputMonitor.MovePxTotal.ToString("0") + " 像素"));
+        _content.Children.Add(Card("键盘 / 鼠标", info, CAccent));
+
+        var body = new StackPanel { Spacing = 8 };
+        _livePane = body;
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), RowDefinitions = new RowDefinitions("Auto,Auto") };
+        AddChartCell(grid, 0, 0, "in:kps", "按键 / 秒", CAccent);
+        AddChartCell(grid, 0, 1, "in:cps", "点击 / 秒", "#F87171");
+        AddChartCell(grid, 1, 0, "in:mps", "移动 像素 / 秒", CGood);
+        AddChartCell(grid, 1, 1, "in:wps", "滚轮 / 秒", "#F59E0B");
+        body.Children.Add(grid);
+        _content.Children.Add(Card("实时输入曲线", body, CAccent2));
+    }
+
+    private void UpdateInputLive(bool record)
+    {
+        var now = _inClock.Elapsed.TotalSeconds;
+        var dt = Math.Max(0.2, now - _inLastSec);
+        _inLastSec = now;
+        var keys = InputMonitor.Keys;
+        var clicks = InputMonitor.Clicks;
+        var wheel = InputMonitor.WheelSteps;
+        var move = InputMonitor.MovePxTotal;
+        var kps = (keys - _inKeys) / dt;
+        var cps = (clicks - _inClicks) / dt;
+        var wps = (wheel - _inWheel) / dt;
+        var mps = (move - _inMove) / dt;
+        _inKeys = keys; _inClicks = clicks; _inWheel = wheel; _inMove = move;
+        if (record)
+        {
+            AppendHist("in:kps", kps);
+            AppendHist("in:cps", cps);
+            AppendHist("in:mps", mps);
+            AppendHist("in:wps", wps);
+        }
+        UpdateChartStat("in:kps", "0.0 /s");
+        UpdateChartStat("in:cps", "0.0 /s");
+        UpdateChartStat("in:wps", "0.0 /s");
+        UpdateChartStat("in:mps", "0.0 px/s");
+        if (_inputVals.TryGetValue("监听状态", out var st)) st.Text = InputMonitor.Installed ? "已安装（全局监听）" : "未安装（可能被安全软件拦截）";
+        if (_inputVals.TryGetValue("最近按键", out var lk)) lk.Text = InputMonitor.LastKey;
+        if (_inputVals.TryGetValue("按键总数", out var kt)) kt.Text = keys.ToString();
+        if (_inputVals.TryGetValue("鼠标点击总数", out var ct)) ct.Text = clicks.ToString();
+        if (_inputVals.TryGetValue("左键 / 右键 / 中键", out var bt)) bt.Text = InputMonitor.LeftClicks + " / " + InputMonitor.RightClicks + " / " + InputMonitor.MiddleClicks;
+        if (_inputVals.TryGetValue("滚轮次数", out var wt)) wt.Text = wheel.ToString();
+        if (_inputVals.TryGetValue("鼠标移动累计", out var mt)) mt.Text = move.ToString("0") + " 像素";
     }
 
     private void AppendHist(string key, double value)
@@ -774,14 +928,7 @@ public sealed class ProWindow : Window
         void UpdStat(string key, string fmt, double? fixedMin = null, double? fixedMax = null)
         {
             var data = Snapshot(key);
-            double? mn = fixedMin, mx = fixedMax;
-            if (!mn.HasValue && data.Count > 0)
-            {
-                var lo = data.Min(); var hi = data.Max();
-                var pad = Math.Max((hi - lo) * 0.25, Math.Max(Math.Abs(hi) * 0.05, 1));
-                mn = lo - pad; mx = hi + pad;
-            }
-            if (_sumCharts.TryGetValue(key, out var chart)) chart.Set(data, mn, mx);
+            if (_sumCharts.TryGetValue(key, out var chart)) SetTight(chart, data);
             if (_sumVals.TryGetValue(key, out var val))
                 val.Text = data.Count > 0 ? data[^1].ToString(fmt) : "—";
         }
@@ -834,7 +981,7 @@ public sealed class ProWindow : Window
         foreach (var kv in _detailRows)
         {
             var key = "cpu:" + kv.Key;
-            kv.Value.Chart.Set(Snapshot(key));
+            SetTight(kv.Value.Chart, Snapshot(key));
             if (_hist.TryGetValue(key, out var l) && l.Count > 0)
             {
                 var parts = kv.Key.Split('|', 2);

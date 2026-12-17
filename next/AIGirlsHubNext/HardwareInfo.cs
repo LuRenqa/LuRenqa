@@ -280,6 +280,33 @@ public static class HardwareInfo
         catch { return null; }
     }
 
+    // ── 显示器 ───────────────────────────────────────────
+    public static Dictionary<string, string> DisplayStatic()
+    {
+        var r = new Dictionary<string, string>();
+        try
+        {
+            var vcs = Wmi("SELECT * FROM Win32_VideoController");
+            var vc = vcs.FirstOrDefault(x => S(x, "CurrentHorizontalResolution") != "—") ?? vcs.FirstOrDefault();
+            if (vc is not null && S(vc, "CurrentHorizontalResolution") != "—")
+            {
+                r["分辨率（WMI）"] = S(vc, "CurrentHorizontalResolution") + " × " + S(vc, "CurrentVerticalResolution");
+                r["刷新率（WMI）"] = S(vc, "CurrentRefreshRate") + " Hz";
+                r["色彩模式"] = S(vc, "VideoModeDescription");
+            }
+            var dm = Wmi("SELECT * FROM Win32_DesktopMonitor").FirstOrDefault();
+            if (dm is not null)
+            {
+                r["显示器名称"] = S(dm, "Name");
+                r["显示器设备 ID"] = S(dm, "PNPDeviceID");
+            }
+            r["显卡"] = S(vc, "Name");
+            r["显卡驱动"] = S(vc, "DriverVersion");
+        }
+        catch { }
+        return r;
+    }
+
     // ── 磁盘 ─────────────────────────────────────────────
     public static List<DiskInfo> Disks()
     {
