@@ -37,6 +37,16 @@ public sealed class ProWindow : Window
     private StackPanel _livePane = new() { Spacing = 4 };
     private readonly TextBlock _status = new() { FontSize = 11, Foreground = Brushes.Gray };
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private const int HistMax = 120;
+    private readonly Dictionary<string, List<double>> _hist = new();
+    private readonly Dictionary<string, Sparkline> _sumCharts = new();
+    private readonly Dictionary<string, TextBlock> _sumVals = new();
+    private readonly Dictionary<string, (TextBlock Val, Sparkline Chart)> _detailRows = new();
+    private StackPanel _cpuSummaryHost = new();
+    private StackPanel _detailHost = new() { Spacing = 2 };
+    private string _detailSig = "";
+    private bool _cpuDetail;
+    private bool _cpuBuilt;
     private List<SensorReading> _sensors = new();
     private int _busy;
     private bool _firstLoad = true;
@@ -133,6 +143,7 @@ public sealed class ProWindow : Window
 
         if (int.TryParse(Environment.GetEnvironmentVariable("F0_PRO_TAB"), out var initTab)) _tab = Math.Clamp(initTab, 0, 3);
         if (Environment.GetEnvironmentVariable("F0_PRO_TOPMOST") == "1") Topmost = true;
+        if (Environment.GetEnvironmentVariable("F0_PRO_CPU_DETAIL") == "1") _cpuDetail = true;
         HighlightTabs();
         Opened += (_, _) => { BuildTab(); _timer.Tick += (_, _) => Tick(); _timer.Start(); };
         Closed += (_, _) => _timer.Stop();
@@ -179,7 +190,7 @@ public sealed class ProWindow : Window
                 Dispatcher.UIThread.Post(() =>
                 {
                     _sensors = list;
-                    UpdateLive();
+                    UpdateLive(true);
                     StatusMenu();
                     Interlocked.Exchange(ref _busy, 0);
                 });
@@ -201,6 +212,11 @@ public sealed class ProWindow : Window
     {
         _content.Children.Clear();
         _livePane = new StackPanel { Spacing = 4 };
+        _cpuBuilt = false;
+        _sumCharts.Clear();
+        _sumVals.Clear();
+        _detailRows.Clear();
+        _detailSig = "";
         try
         {
             switch (_tab)
@@ -215,7 +231,7 @@ public sealed class ProWindow : Window
         {
             _content.Children.Add(InfoCard("错误", new Dictionary<string, string> { ["读取失败"] = ex.Message }, CAccent2));
         }
-        UpdateLive();
+        UpdateLive(false);
         StatusMenu();
     }
 
@@ -284,7 +300,62 @@ public sealed class ProWindow : Window
     private void BuildCpu()
     {
         _content.Children.Add(InfoCard("处理器信息", HardwareInfo.CpuStatic(), CAccent));
-        _content.Children.Add(LiveCard("实时状态（LibreHardwareMonitor）"));
+
+        // 实时状态卡片（带「详细」按钮）
+        _cpuSummaryHost = new StackPanel { Spacing = 10 };
+        _detailHost = new StackPanel { Spacing = 2 };
+        var liveBody = new StackPanel { Spacing = 10 };
+        _livePane = liveBody;
+        _cpuBuilt = true;
+
+        // 2×2 关键指标曲线
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), RowDefinitions = new RowDefinitions("Auto,Auto") };
+        void AddStat(int row, int col, string key, string title, string unit, string color, double min, double max)
+        {
+            var panel = new StackPanel { Spacing = 2, Margin = new Thickness(col == 0 ? 0 : 6, row == 0 ? 0 : 6, col == 0 ? 6 : 0, 0) };
+            var head = new DockPanel();
+            var label = new TextBlock { Text = title, FontSize = 12, Foreground = new SolidColorBrush(Color.Parse(CMuted)) };
+            var val = new TextBlock { Text = "—", FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(Color.Parse(color)), HorizontalAlignment = HorizontalAlignment.Right };
+            DockPanel.SetDock(label, Dock.Left);
+            head.Children.Add(label);
+            head.Children.Add(val);
+            panel.Children.Add(head);
+            var chart = new Sparkline { Height = 62, Stroke = Color.Parse(color), Min = min, Max = max };
+            panel.Children.Add(chart);
+            Grid.SetRow(panel, row);
+            Grid.SetColumn(panel, col);
+            grid.Children.Add(panel);
+            _sumCharts[key] = chart;
+            _sumVals[key] = val;
+        }
+        AddStat(0, 0, "sum:temp", "温度", "°C", "#F59E0B", 20, 100);
+        AddStat(0, 1, "sum:power", "功耗", "W", "#F87171", 0, 200);
+        AddStat(1, 0, "sum:load", "占用", "%", CAccent, 0, 100);
+        AddStat(1, 1, "sum:freq", "频率", "GHz", CGood, 0, 6);
+        _cpuSummaryHost.Children.Add(grid);
+
+        // 详细 / 收起
+        var detailBtn = new Button
+        {
+            Content = _cpuDetail ? "收起详细" : "详细",
+            Height = 26, FontSize = 12, Padding = new Thickness(14, 0),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Background = new SolidColorBrush(Color.Parse("#172033")),
+            Foreground = new SolidColorBrush(Color.Parse(_cpuDetail ? CAccent : CText)),
+        };
+        detailBtn.Click += (_, _) => { _cpuDetail = !_cpuDetail; _cpuBuilt = false; _detailRows.Clear(); _detailSig = ""; BuildCpuTabRefresh(); };
+        _cpuSummaryHost.Children.Add(detailBtn);
+        _cpuSummaryHost.Children.Add(_detailHost);
+
+        liveBody.Children.Add(_cpuSummaryHost);
+        _content.Children.Add(Card("实时状态（LibreHardwareMonitor）", liveBody, CAccent2));
+    }
+
+    /// <summary>仅重建 CPU 页（切换「详细」时用，保留历史曲线）。</summary>
+    private void BuildCpuTabRefresh()
+    {
+        if (_tab != 0) return;
+        BuildTab();
     }
 
     // ── GPU ──────────────────────────────────────────────
@@ -421,11 +492,12 @@ public sealed class ProWindow : Window
     }
 
     // ── 实时数据 ─────────────────────────────────────────
-    private void UpdateLive()
+    private void UpdateLive(bool record = false)
     {
         if (_tab == 3) { FillDiskDetail(); return; }
+        if (_tab == 0) { UpdateCpuLive(record); return; }
         _livePane.Children.Clear();
-        var want = _tab switch { 0 => "Cpu", 1 => "Gpu", _ => "Memory" };
+        var want = _tab == 1 ? "Gpu" : "Memory";
         var list = _sensors.Where(s => s.HardwareType.Contains(want, StringComparison.OrdinalIgnoreCase)).ToList();
         if (list.Count == 0)
         {
@@ -436,21 +508,7 @@ public sealed class ProWindow : Window
             });
             return;
         }
-        // 汇总
-        if (_tab == 0)
-        {
-            var temps = list.Where(s => s.SensorType == "Temperature" && s.Value > 0 && s.Value < 125).Select(s => s.Value).ToList();
-            var powers = list.Where(s => s.SensorType == "Power" && s.Value > 0).Select(s => s.Value).ToList();
-            var loads = list.Where(s => s.SensorType == "Load" && s.Value >= 0).Select(s => s.Value).ToList();
-            var clocks = list.Where(s => s.SensorType == "Clock" && s.Value > 0).Select(s => s.Value).ToList();
-            var summary = new Dictionary<string, string>();
-            if (temps.Count > 0) summary["最高温度"] = temps.Max().ToString("0.0") + " °C";
-            if (powers.Count > 0) summary["封装功耗"] = powers.Max().ToString("0.0") + " W";
-            if (loads.Count > 0) summary["占用率"] = loads.Max().ToString("0.0") + " %";
-            if (clocks.Count > 0) summary["当前频率"] = (clocks.Average() / 1000.0).ToString("0.00") + " GHz";
-            if (summary.Count > 0) _livePane.Children.Add(KeyGrid(summary));
-        }
-        else if (_tab == 1)
+        if (_tab == 1)
         {
             var summary = new Dictionary<string, string>();
             double? temp = list.Where(s => s.SensorType == "Temperature" && s.Value > 0).Select(s => (double?)s.Value).DefaultIfEmpty(null).Max();
@@ -486,6 +544,150 @@ public sealed class ProWindow : Window
                 _livePane.Children.Add(LiveRow(s.Name, FormatSensor(s)));
         }
     }
+
+    private void AppendHist(string key, double value)
+    {
+        if (double.IsNaN(value) || double.IsInfinity(value)) return;
+        if (!_hist.TryGetValue(key, out var list))
+        {
+            list = new List<double>();
+            _hist[key] = list;
+        }
+        list.Add(value);
+        if (list.Count > HistMax) list.RemoveAt(0);
+    }
+
+    private List<double> Snapshot(string key)
+    {
+        return _hist.TryGetValue(key, out var list) ? list : new List<double>();
+    }
+
+    private void UpdateCpuLive(bool record)
+    {
+        var cpu = _sensors.Where(s => s.HardwareType.Contains("Cpu", StringComparison.OrdinalIgnoreCase)).ToList();
+
+        // 汇总指标
+        double temp = -1, power = -1, load = -1, freq = -1;
+        if (cpu.Count > 0)
+        {
+            var temps = cpu.Where(s => s.SensorType == "Temperature" && s.Value > 0 && s.Value < 125).Select(s => s.Value).ToList();
+            var powers = cpu.Where(s => s.SensorType == "Power" && s.Value > 0).Select(s => s.Value).ToList();
+            var loads = cpu.Where(s => s.SensorType == "Load" && s.Value >= 0 && s.Value <= 100).Select(s => s.Value).ToList();
+            var clocks = cpu.Where(s => s.SensorType == "Clock" && s.Value > 0).Select(s => s.Value).ToList();
+            if (temps.Count > 0) temp = temps.Max();
+            if (powers.Count > 0) power = powers.Max();
+            var totalLoad = cpu.FirstOrDefault(s => s.SensorType == "Load" && s.Name.Equals("CPU Total", StringComparison.OrdinalIgnoreCase));
+            if (totalLoad is not null && totalLoad.Value >= 0 && totalLoad.Value <= 100) load = totalLoad.Value;
+            else if (loads.Count > 0) load = loads.Max();
+            if (clocks.Count > 0) freq = clocks.Average() / 1000.0;
+        }
+        if (record)
+        {
+            if (temp > 0) AppendHist("sum:temp", temp);
+            if (power > 0) AppendHist("sum:power", power);
+            if (load >= 0) AppendHist("sum:load", load);
+            if (freq > 0) AppendHist("sum:freq", freq);
+        }
+
+        void UpdStat(string key, string fmt, double? fixedMin = null, double? fixedMax = null)
+        {
+            var data = Snapshot(key);
+            double? mn = fixedMin, mx = fixedMax;
+            if (!mn.HasValue && data.Count > 0)
+            {
+                var lo = data.Min(); var hi = data.Max();
+                var pad = Math.Max((hi - lo) * 0.25, Math.Max(Math.Abs(hi) * 0.05, 1));
+                mn = lo - pad; mx = hi + pad;
+            }
+            if (_sumCharts.TryGetValue(key, out var chart)) chart.Set(data, mn, mx);
+            if (_sumVals.TryGetValue(key, out var val))
+                val.Text = data.Count > 0 ? data[^1].ToString(fmt) : "—";
+        }
+        UpdStat("sum:temp", "0.0 °C");
+        UpdStat("sum:power", "0.0 W");
+        UpdStat("sum:load", "0.0 %", 0, 100);
+        UpdStat("sum:freq", "0.00 GHz");
+
+        // 所有 CPU 传感器历史始终记录（打开「详细」时立刻有曲线）
+        var readings = cpu.GroupBy(s => s.SensorType + "|" + s.Name).Select(g => (g.First().SensorType, g.First().Name, g.First().Value)).ToList();
+        if (record)
+            foreach (var r in readings) AppendHist("cpu:" + r.SensorType + "|" + r.Name, r.Value);
+
+        if (!_cpuDetail) return;
+
+        var sig = string.Join(";", readings.Select(r => r.SensorType + "|" + r.Name).OrderBy(x => x));
+        if (sig != _detailSig)
+        {
+            _detailSig = sig;
+            _detailHost.Children.Clear();
+            _detailRows.Clear();
+            var groups = readings.GroupBy(r => r.SensorType).OrderBy(g => TypeOrder(g.Key));
+            if (readings.Count == 0)
+            {
+                _detailHost.Children.Add(new TextBlock { Text = "尚未读到 CPU 传感器数据…", FontSize = 12, Foreground = new SolidColorBrush(Color.Parse(CMuted)) });
+            }
+            foreach (var g in groups)
+            {
+                _detailHost.Children.Add(new TextBlock
+                {
+                    Text = TypeTitle(g.Key), FontSize = 12, FontWeight = FontWeight.SemiBold,
+                    Foreground = new SolidColorBrush(Color.Parse(CAccent)), Margin = new Thickness(0, 8, 0, 2),
+                });
+                foreach (var r in g.OrderBy(x => x.Name))
+                {
+                    var row = new Grid { ColumnDefinitions = new ColumnDefinitions("210,80,*"), Height = 30 };
+                    var name = new TextBlock { Text = r.Name, FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse(CText)), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+                    var val = new TextBlock { Text = FormatSensor(new SensorReading { SensorType = r.SensorType, Value = r.Value }), FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse(CText)), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 6, 0) };
+                    var chart = new Sparkline { Height = 22, Stroke = Color.Parse(TypeColor(r.SensorType)), VerticalAlignment = VerticalAlignment.Center };
+                    Grid.SetColumn(val, 1);
+                    Grid.SetColumn(chart, 2);
+                    row.Children.Add(name); row.Children.Add(val); row.Children.Add(chart);
+                    _detailHost.Children.Add(row);
+                    _detailRows[r.SensorType + "|" + r.Name] = (val, chart);
+                }
+            }
+        }
+
+        // 每 tick 更新详细曲线与数值
+        foreach (var kv in _detailRows)
+        {
+            var key = "cpu:" + kv.Key;
+            kv.Value.Chart.Set(Snapshot(key));
+            if (_hist.TryGetValue(key, out var l) && l.Count > 0)
+            {
+                var parts = kv.Key.Split('|', 2);
+                var type = parts[0];
+                kv.Value.Val.Text = FormatSensor(new SensorReading { SensorType = type, Value = l[^1] });
+            }
+        }
+    }
+
+    private static int TypeOrder(string t) => t switch
+    {
+        "Temperature" => 0, "Load" => 1, "Clock" => 2, "Voltage" => 3, "Power" => 4, "Fan" => 5, _ => 9,
+    };
+
+    private static string TypeTitle(string t) => t switch
+    {
+        "Temperature" => "核心温度 °C",
+        "Load" => "线程 / 核心占用 %",
+        "Clock" => "频率 MHz",
+        "Voltage" => "电压 V",
+        "Power" => "功耗 W",
+        "Fan" => "风扇 RPM",
+        _ => t,
+    };
+
+    private static string TypeColor(string t) => t switch
+    {
+        "Temperature" => "#F59E0B",
+        "Load" => "#39D5FF",
+        "Clock" => "#4ADE80",
+        "Voltage" => "#C084FC",
+        "Power" => "#F87171",
+        "Fan" => "#38BDF8",
+        _ => "#94A3B8",
+    };
 
     private static Control LiveRow(string name, string value)
     {

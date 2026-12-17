@@ -22,6 +22,16 @@ public sealed class Sparkline : Control
         InvalidateVisual();
     }
 
+    /// <summary>直接替换整段历史（外部已有历史缓冲时用）。</summary>
+    public void Set(IList<double> values, double? min = null, double? max = null)
+    {
+        _values.Clear();
+        _values.AddRange(values);
+        if (min.HasValue) Min = min.Value;
+        if (max.HasValue) Max = max.Value;
+        InvalidateVisual();
+    }
+
     /// <summary>清空历史（切小窗时用）。</summary>
     public void Clear()
     {
