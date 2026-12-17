@@ -198,18 +198,18 @@ public partial class PerfWindow : Window
             _cardsScroll.IsVisible = true;
             _miniPanel.IsVisible = false;
             _miniHost.IsVisible = false;
-            try { Backdrop.Apply(_bgImage, _veil, App.Config?.UiBackground ?? "none", _shell, App.Config?.Glass ?? true, true, App.Config?.GlassLevel ?? "normal"); } catch { }
+            try { Backdrop.Apply(_bgImage, _veil, App.Config?.UiBackground ?? "none", _shell, false, true, App.Config?.GlassLevel ?? "normal"); } catch { }
         }
     }
 
     private void OnOpened(object? sender, EventArgs e)
     {
         Trace("opened");
-        try { Backdrop.Apply(_bgImage, _veil, App.Config?.UiBackground ?? "none", Shell, App.Config?.Glass ?? true, true, App.Config?.GlassLevel ?? "normal"); } catch { }
+        try { Backdrop.Apply(_bgImage, _veil, App.Config?.UiBackground ?? "none", Shell, false, true, App.Config?.GlassLevel ?? "normal"); } catch { }
         try
         {
             var hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
-            if (hwnd != IntPtr.Zero) { if (App.Config?.Glass ?? true) Glass.Apply(hwnd); else Glass.Disable(hwnd); }
+            if (hwnd != IntPtr.Zero) Glass.Disable(hwnd);
         }
         catch { }
 

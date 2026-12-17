@@ -110,10 +110,8 @@ public partial class SettingsWindow : Window
                 {
                     _hwnd = hwnd;
                     Glass.ApplyModernChrome(hwnd);
-                    if (EffectiveGlass) { var mode = Glass.Apply(hwnd); } else Glass.Disable(hwnd);
+                    Glass.Disable(hwnd);
                     UpdateLens();
-                    // iOS 液态玻璃：外壳做半透明白，磨砂交给系统
-                    if (_cfg.UiBackground == "none") Shell.Background = Avalonia.Media.SolidColorBrush.Parse("#59FFFFFF");
                 }
             }
             catch { }
@@ -142,8 +140,7 @@ public partial class SettingsWindow : Window
         {
             var hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
             if (hwnd == IntPtr.Zero) return;
-            if (GlassOn) Glass.Disable(hwnd);
-            else if (EffectiveGlass) Glass.Apply(hwnd); else Glass.Disable(hwnd);
+            Glass.Disable(hwnd);
         }
         catch { }
     }
@@ -174,11 +171,13 @@ public partial class SettingsWindow : Window
 
     private bool HasWallpaper => _cfg.UiBackground is not ("none" or "black" or "white");
 
-    private bool EffectiveGlass => _cfg.Glass && _cfg.UiBackground == "none";
+    // 高斯模糊 & 折射 都走同一条自绘管线（抓屏 → 高斯模糊 → 透镜 → 贴回外壳）。
+    // 不再用 DWM 磨砂：它会把窗口 10px 外距也一起糊，出现一圈难看的边框。
+    private bool EffectiveGlass => false;
 
     private bool EffectiveRefract => _cfg.Refract && _cfg.UiBackground == "none";
 
-    private bool GlassOn => EffectiveRefract;
+    private bool GlassOn => (_cfg.Refract || _cfg.Glass) && _cfg.UiBackground == "none";
 
     private DesktopFeeder? _feeder;
 
@@ -237,12 +236,17 @@ public partial class SettingsWindow : Window
     private void SetGlassParams()
     {
         // 染色压在图之上，保证文字可读
-        GlassFx.Tint = Backdrop.TintColor(_cfg.GlassLevel, EffectiveGlass);
+        var refract = _cfg.Refract;
+        var blur = _cfg.Glass;
+        GlassFx.Tint = Backdrop.TintColor(_cfg.GlassLevel, false);
         GlassFx.CornerRadius = Shell.CornerRadius;
         GlassFx.EdgeOpacity = 0.55;
-        Feeder.Band = 46;      // 折射带宽度（DIP）
-        Feeder.Amount = 30;    // 折射强度（DIP）
-        Feeder.Scale = 0.18;   // 抓屏分辨率：越小越快（玻璃本来就要模糊）
+        Feeder.Band = refract ? 46 : 0;     // 折射带宽度（DIP）
+        Feeder.Amount = refract ? 30 : 0;   // 折射强度（DIP）
+        Feeder.Blur = blur ? 34 : 0;        // 真高斯模糊半径（DIP）
+        // 抓屏分辨率：只折射要清晰；带模糊可以低一些省算力
+        Feeder.Scale = refract && !blur ? 0.55 : (blur && !refract ? 0.30 : 0.42);
+        Feeder.IntervalMs = refract && !blur ? 20 : 24;
     }
 
     /// <summary>玻璃层自己画染色和高光边，外壳就不该再画一遍。</summary>
@@ -293,7 +297,7 @@ public partial class SettingsWindow : Window
         {
             try
             {
-                if (_cfg.Glass) Glass.Apply(_hwnd); else Glass.Disable(_hwnd);
+                Glass.Disable(_hwnd);
             }
             catch { }
         }

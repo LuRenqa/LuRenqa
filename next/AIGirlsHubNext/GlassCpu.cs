@@ -119,6 +119,85 @@ public static class GlassCpu
         return m;
     }
 
+    /// <summary>
+    /// 真高斯近似：可分离 box blur（横向 + 纵向，跑 passes 遍，2 遍≈高斯）。
+    /// 就地改 <paramref name="px"/>，只动 RGB，alpha 固定 255。半径按抓屏分辨率（像素）。
+    /// </summary>
+    public static void Blur(byte[] px, int w, int h, int radius, int passes = 2)
+    {
+        if (radius < 1 || w < 3 || h < 3) return;
+        radius = Math.Min(radius, Math.Min(w, h) / 2);
+        if (radius < 1) return;
+        var tmp = new byte[px.Length];
+        for (int p = 0; p < passes; p++)
+        {
+            BoxH(px, tmp, w, h, radius);
+            BoxV(tmp, px, w, h, radius);
+        }
+        ForceOpaque(px, px.Length);
+    }
+
+    private static void BoxH(byte[] src, byte[] dst, int w, int h, int r)
+    {
+        int win = 2 * r + 1;
+        for (int y = 0; y < h; y++)
+        {
+            int row = y * w * 4;
+            int s0 = 0, s1 = 0, s2 = 0;
+            for (int i = -r; i <= r; i++)
+            {
+                int x = i < 0 ? 0 : (i >= w ? w - 1 : i);
+                int o = row + x * 4;
+                s0 += src[o]; s1 += src[o + 1]; s2 += src[o + 2];
+            }
+            for (int x = 0; x < w; x++)
+            {
+                int o = row + x * 4;
+                dst[o] = (byte)(s0 / win);
+                dst[o + 1] = (byte)(s1 / win);
+                dst[o + 2] = (byte)(s2 / win);
+                dst[o + 3] = 255;
+                int xo = x - r; if (xo < 0) xo = 0;
+                int xi = x + r + 1; if (xi >= w) xi = w - 1;
+                int oo = row + xo * 4, oi = row + xi * 4;
+                s0 += src[oi] - src[oo];
+                s1 += src[oi + 1] - src[oo + 1];
+                s2 += src[oi + 2] - src[oo + 2];
+            }
+        }
+    }
+
+    private static void BoxV(byte[] src, byte[] dst, int w, int h, int r)
+    {
+        int win = 2 * r + 1;
+        int stride = w * 4;
+        for (int x = 0; x < w; x++)
+        {
+            int col = x * 4;
+            int s0 = 0, s1 = 0, s2 = 0;
+            for (int i = -r; i <= r; i++)
+            {
+                int y = i < 0 ? 0 : (i >= h ? h - 1 : i);
+                int o = y * stride + col;
+                s0 += src[o]; s1 += src[o + 1]; s2 += src[o + 2];
+            }
+            for (int y = 0; y < h; y++)
+            {
+                int o = y * stride + col;
+                dst[o] = (byte)(s0 / win);
+                dst[o + 1] = (byte)(s1 / win);
+                dst[o + 2] = (byte)(s2 / win);
+                dst[o + 3] = 255;
+                int yo = y - r; if (yo < 0) yo = 0;
+                int yi = y + r + 1; if (yi >= h) yi = h - 1;
+                int oo = yo * stride + col, oi = yi * stride + col;
+                s0 += src[oi] - src[oo];
+                s1 += src[oi + 1] - src[oo + 1];
+                s2 += src[oi + 2] - src[oo + 2];
+            }
+        }
+    }
+
     /// <summary>GDI 出来的像素 alpha 是 0，必须强制不透明，否则玻璃整块透明（会看到「两层」）。</summary>
     private static void ForceOpaque(byte[] px, int len)
     {

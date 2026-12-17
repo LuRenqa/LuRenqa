@@ -50,7 +50,7 @@ public sealed class DesktopFeeder
     public double Scale
     {
         get => _scale;
-        set => _scale = Math.Clamp(value, 0.2, 1.0);
+        set => _scale = Math.Clamp(value, 0.15, 1.0);
     }
 
     /// <summary>刷新间隔（毫秒）。</summary>
@@ -61,6 +61,9 @@ public sealed class DesktopFeeder
 
     /// <summary>折射强度（DIP）。</summary>
     public double Amount { get; set; } = 30;
+
+    /// <summary>高斯模糊半径（DIP），0 = 不模糊（透明玻璃）。</summary>
+    public double Blur { get; set; } = 0;
 
     public void Start(IntPtr hwnd)
     {
@@ -168,6 +171,7 @@ public sealed class DesktopFeeder
                     // 缩放后像素与 DIP 的比例：把折射参数从 DIP 换算到这一层
                     var sc = dipW > 4 ? (double)w / dipW : 1.0;
                     var swWarp = System.Diagnostics.Stopwatch.StartNew();
+                    if (Blur > 0.5) GlassCpu.Blur(bytes, w, h, (int)Math.Round(Blur * sc), 2);
                     bytes = GlassCpu.Warp(bytes, w, h, radiusSeed * sc, band * sc, amount * sc);
                     WarpMs = swWarp.Elapsed.TotalMilliseconds;
                     CaptureMs = capMs;
