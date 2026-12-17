@@ -90,7 +90,7 @@ public sealed class SensorService : IDisposable
             if (_type is null) return false;
             _computer = Activator.CreateInstance(_type);
             if (_computer is null) return false;
-            foreach (var prop in new[] { "IsCpuEnabled", "IsGpuEnabled", "IsMemoryEnabled", "IsMotherboardEnabled" })
+            foreach (var prop in new[] { "IsCpuEnabled", "IsGpuEnabled", "IsMemoryEnabled", "IsMotherboardEnabled", "IsStorageEnabled" })
                 _type.GetProperty(prop)?.SetValue(_computer, true);
             _type.GetMethod("Open")?.Invoke(_computer, null);
             _mode = "lhm";

@@ -31,6 +31,40 @@ public static class HardwareInfo
         public double SpindleRpm = -1;
     }
 
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct MEMORYSTATUSEX
+    {
+        public uint dwLength;
+        public uint dwMemoryLoad;
+        public ulong ullTotalPhys;
+        public ulong ullAvailPhys;
+        public ulong ullTotalPageFile;
+        public ulong ullAvailPageFile;
+        public ulong ullTotalVirtual;
+        public ulong ullAvailVirtual;
+        public ulong ullAvailExtendedVirtual;
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+
+    /// <summary>瞬时读取内存状态（不依赖 LHM / 性能计数器）。</summary>
+    public static (double UsedMb, double TotalMb, double Pct) MemoryStatus()
+    {
+        try
+        {
+            var m = new MEMORYSTATUSEX { dwLength = (uint)System.Runtime.InteropServices.Marshal.SizeOf<MEMORYSTATUSEX>() };
+            if (GlobalMemoryStatusEx(ref m))
+            {
+                var total = m.ullTotalPhys / 1024.0 / 1024.0;
+                var avail = m.ullAvailPhys / 1024.0 / 1024.0;
+                return (Math.Round(total - avail, 0), Math.Round(total, 0), total > 0 ? Math.Round((total - avail) / total * 100, 1) : 0);
+            }
+        }
+        catch { }
+        return (-1, -1, -1);
+    }
+
     public static string FmtBytes(double bytes)
     {
         if (bytes <= 0) return "—";
@@ -74,8 +108,50 @@ public static class HardwareInfo
         catch { return "—"; }
     }
 
+    private static readonly object CacheLock = new();
+    private static Dictionary<string, string>? _cpuCache, _boardCache, _displayCache;
+    private static List<Dictionary<string, string>>? _gpuCache;
+    private static (Dictionary<string, string> Info, List<Dictionary<string, string>> Modules)? _memCache;
+    private static List<DiskInfo>? _diskCache;
+
+    public static void InvalidateCache()
+    {
+        lock (CacheLock)
+        {
+            _cpuCache = null; _boardCache = null; _displayCache = null;
+            _gpuCache = null; _memCache = null; _diskCache = null;
+        }
+    }
+
+    /// <summary>后台预热全部静态信息，避免专业模式打开/切页时卡顿。</summary>
+    public static void Warmup()
+    {
+        try { CpuStatic(); } catch { }
+        try { Gpus(); } catch { }
+        try { MainboardStatic(); } catch { }
+        try { MemoryStatic(); } catch { }
+        try { DisplayStatic(); } catch { }
+        try { Disks(); } catch { }
+    }
+
+    private static Dictionary<string, string> CopyDict(Dictionary<string, string> d) => new(d, StringComparer.Ordinal);
+
+    private static Dictionary<string, string> CopyDict(Dictionary<string, string> d, bool _) => new(d);
+
     // ── CPU ─────────────────────────────────────────────
+
     public static Dictionary<string, string> CpuStatic()
+    {
+        lock (CacheLock)
+        {
+            if (_cpuCache is not null) return CopyDict(_cpuCache);
+        }
+        var d = BuildCpuStatic();
+        lock (CacheLock) _cpuCache = d;
+        return CopyDict(d);
+    }
+
+    private static Dictionary<string, string> BuildCpuStatic()
     {
         var r = new Dictionary<string, string>();
         var cpu = Wmi("SELECT * FROM Win32_Processor").FirstOrDefault();
@@ -119,6 +195,17 @@ public static class HardwareInfo
     // ── 主板 / 内存 ──────────────────────────────────────
     public static Dictionary<string, string> MainboardStatic()
     {
+        lock (CacheLock)
+        {
+            if (_boardCache is not null) return CopyDict(_boardCache);
+        }
+        var d = BuildMainboardStatic();
+        lock (CacheLock) _boardCache = d;
+        return CopyDict(d);
+    }
+
+    private static Dictionary<string, string> BuildMainboardStatic()
+    {
         var r = new Dictionary<string, string>();
         var board = Wmi("SELECT * FROM Win32_BaseBoard").FirstOrDefault();
         var bios = Wmi("SELECT * FROM Win32_BIOS").FirstOrDefault();
@@ -137,6 +224,18 @@ public static class HardwareInfo
     }
 
     public static (Dictionary<string, string> Info, List<Dictionary<string, string>> Modules) MemoryStatic()
+    {
+        lock (CacheLock)
+        {
+            if (_memCache is not null)
+                return (CopyDict(_memCache.Value.Info), _memCache.Value.Modules.Select(m => CopyDict(m)).ToList());
+        }
+        var r = BuildMemoryStatic();
+        lock (CacheLock) _memCache = r;
+        return (CopyDict(r.Info), r.Modules.Select(m => CopyDict(m)).ToList());
+    }
+
+    private static (Dictionary<string, string> Info, List<Dictionary<string, string>> Modules) BuildMemoryStatic()
     {
         var r = new Dictionary<string, string>();
         var mods = new List<Dictionary<string, string>>();
@@ -186,6 +285,17 @@ public static class HardwareInfo
 
     // ── GPU ─────────────────────────────────────────────
     public static List<Dictionary<string, string>> Gpus()
+    {
+        lock (CacheLock)
+        {
+            if (_gpuCache is not null) return _gpuCache.Select(CopyDict).ToList();
+        }
+        var list = BuildGpus();
+        lock (CacheLock) _gpuCache = list;
+        return list.Select(CopyDict).ToList();
+    }
+
+    private static List<Dictionary<string, string>> BuildGpus()
     {
         var list = new List<Dictionary<string, string>>();
         var smi = NvidiaSmi();
@@ -283,6 +393,17 @@ public static class HardwareInfo
     // ── 显示器 ───────────────────────────────────────────
     public static Dictionary<string, string> DisplayStatic()
     {
+        lock (CacheLock)
+        {
+            if (_displayCache is not null) return CopyDict(_displayCache);
+        }
+        var d = BuildDisplayStatic();
+        lock (CacheLock) _displayCache = d;
+        return CopyDict(d);
+    }
+
+    private static Dictionary<string, string> BuildDisplayStatic()
+    {
         var r = new Dictionary<string, string>();
         try
         {
@@ -309,6 +430,17 @@ public static class HardwareInfo
 
     // ── 磁盘 ─────────────────────────────────────────────
     public static List<DiskInfo> Disks()
+    {
+        lock (CacheLock)
+        {
+            if (_diskCache is not null) return _diskCache.ToList();
+        }
+        var list = BuildDisks();
+        lock (CacheLock) _diskCache = list;
+        return list.ToList();
+    }
+
+    private static List<DiskInfo> BuildDisks()
     {
         var list = new List<DiskInfo>();
         var drives = Wmi("SELECT * FROM Win32_DiskDrive");

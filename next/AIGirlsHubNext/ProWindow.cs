@@ -61,6 +61,12 @@ public sealed class ProWindow : Window
     private List<HardwareInfo.DiskInfo> _disks = new();
     private int _selectedDisk;
     private StackPanel? _diskDetail;
+    private readonly ProRecorder _rec = new();
+    private Button? _recBtn;
+    private string _notify = "";
+    private Task? _warmTask;
+    private static ProWindow? _active;
+    private static bool _exitHooked;
 
     public ProWindow() : this(App.Config ?? ConfigStore.Load()) { }
 
@@ -80,7 +86,7 @@ public sealed class ProWindow : Window
         var grid = new Grid { RowDefinitions = new RowDefinitions("48,*,26") };
 
         // 顶栏
-        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), Background = new SolidColorBrush(Color.Parse("#0D1524")) };
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto"), Background = new SolidColorBrush(Color.Parse("#0D1524")) };
         header.PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginMoveDrag(e); };
 
         var titleStack = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(18, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -93,15 +99,28 @@ public sealed class ProWindow : Window
         titleStack.Children.Add(new TextBlock { Text = "HARDWARE INSPECTOR · 硬件检测", FontSize = 10, Foreground = new SolidColorBrush(Color.Parse(CAccent)), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(4, 0, 0, 5) });
         header.Children.Add(titleStack);
 
+        var recBtn = new Button { Content = "开始记录", Height = 28, FontSize = 12, Margin = new Thickness(0, 0, 8, 0), Background = new SolidColorBrush(Color.Parse("#172033")), Foreground = new SolidColorBrush(Color.Parse(CText)) };
+        recBtn.Click += (_, _) => { if (_rec.Running) StopRecording(); else StartRecording(); };
+        _recBtn = recBtn;
+        Grid.SetColumn(recBtn, 1);
+        recBtn.VerticalAlignment = VerticalAlignment.Center;
+        header.Children.Add(recBtn);
+
         var refresh = new Button { Content = "刷新", Height = 28, FontSize = 12, Margin = new Thickness(0, 0, 8, 0), Background = new SolidColorBrush(Color.Parse("#172033")), Foreground = new SolidColorBrush(Color.Parse(CText)) };
-        refresh.Click += (_, _) => { _firstLoad = true; BuildTab(); };
-        Grid.SetColumn(refresh, 1);
+        refresh.Click += async (_, _) =>
+        {
+            _firstLoad = true;
+            HardwareInfo.InvalidateCache();
+            try { await Task.Run(() => HardwareInfo.Warmup()); } catch { }
+            BuildTab();
+        };
+        Grid.SetColumn(refresh, 2);
         refresh.VerticalAlignment = VerticalAlignment.Center;
         header.Children.Add(refresh);
 
         var close = new Button { Content = "✕", Width = 40, Height = 28, FontSize = 13, Margin = new Thickness(0, 0, 12, 0), Background = new SolidColorBrush(Color.Parse("#172033")), Foreground = new SolidColorBrush(Color.Parse(CText)) };
         close.Click += (_, _) => Close();
-        Grid.SetColumn(close, 2);
+        Grid.SetColumn(close, 3);
         close.VerticalAlignment = VerticalAlignment.Center;
         header.Children.Add(close);
         grid.Children.Add(header);
@@ -154,27 +173,38 @@ public sealed class ProWindow : Window
         if (Environment.GetEnvironmentVariable("F0_PRO_CPU_DETAIL") == "1") _cpuDetail = true;
         if (Environment.GetEnvironmentVariable("F0_PRO_DETAIL") == "1") { _cpuDetail = _gpuDetail = _memDetail = true; }
         HighlightTabs();
-        Opened += (_, _) =>
+        _warmTask = Task.Run(() => { try { HardwareInfo.Warmup(); } catch { } });
+        _active = this;
+        if (!_exitHooked)
         {
+            _exitHooked = true;
+            AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+            {
+                try { _active?.SaveOnExit(); } catch { }
+            };
+        }
+        Opened += async (_, _) =>
+        {
+            _content.Children.Add(new TextBlock { Text = "正在读取硬件信息…", FontSize = 13, Foreground = new SolidColorBrush(Color.Parse(CMuted)) });
+            try { if (_warmTask is not null) await _warmTask; } catch { }
             BuildTab();
+            if (Environment.GetEnvironmentVariable("F0_PRO_AUTOREC") == "1")
+            {
+                StartRecording();
+                if (int.TryParse(Environment.GetEnvironmentVariable("F0_PRO_AUTOCLOSE"), out var closeSec) && closeSec > 0)
+                    _ = Task.Delay(closeSec * 1000).ContinueWith(_ => Dispatcher.UIThread.Post(Close));
+            }
             _timer.Tick += (_, _) => Tick();
             _timer.Start();
             InputMonitor.Install();
-            // 后台等 LHM 就绪后再开启磁盘传感器，避免首次读取被磁盘枚举卡住
-            Task.Run(async () =>
-            {
-                try
-                {
-                    for (int i = 0; i < 40; i++)
-                    {
-                        await Task.Delay(500);
-                        if (App.SharedSensors.Mode == "lhm") { App.SharedSensors.ReadSensors(true); break; }
-                    }
-                }
-                catch { }
-            });
         };
-        Closed += (_, _) => { _timer.Stop(); InputMonitor.Uninstall(); };
+        Closed += (_, _) =>
+        {
+            _timer.Stop();
+            InputMonitor.Uninstall();
+            try { if (_rec.Running) _rec.StopAndSave(); } catch { }
+            if (ReferenceEquals(_active, this)) _active = null;
+        };
     }
 
     private Button MakeTabButton(string text)
@@ -220,6 +250,7 @@ public sealed class ProWindow : Window
                     _sensors = list;
                     RecordAll();
                     UpdateLive(false);
+                    if (_rec.Running && DateTime.Now - _rec.StartedAt >= ProRecorder.Limit) StopRecording();
                     StatusMenu();
                     Interlocked.Exchange(ref _busy, 0);
                 });
@@ -234,7 +265,70 @@ public sealed class ProWindow : Window
     private void StatusMenu()
     {
         var mode = App.SharedSensors.Mode;
-        _status.Text = "传感器数据源：" + mode + "   ·   每 1 秒刷新   ·   专业模式下已禁用透明背景 / 折射 / 高斯模糊";
+        var recTxt = _rec.Running
+            ? "   ·   记录中 " + (DateTime.Now - _rec.StartedAt).ToString(@"hh\:mm\:ss") + " / 02:00:00"
+            : "";
+        var note = _notify.Length > 0 ? "   ·   " + _notify : "";
+        _status.Text = "传感器数据源：" + mode + "   ·   每 1 秒刷新   ·   专业模式下已禁用透明背景 / 折射 / 高斯模糊" + recTxt + note;
+    }
+
+    private void StartRecording()
+    {
+        if (_rec.Running) return;
+        try
+        {
+            var (mem, mods) = HardwareInfo.MemoryStatic();
+            var ctx = new ProRecordContext
+            {
+                StartedAt = DateTime.Now,
+                Cpu = HardwareInfo.CpuStatic(),
+                Gpus = HardwareInfo.Gpus(),
+                Board = HardwareInfo.MainboardStatic(),
+                MemoryInfo = mem,
+                MemoryModules = mods,
+                Disks = HardwareInfo.Disks(),
+                Display = HardwareInfo.DisplayStatic(),
+                SensorSource = App.SharedSensors.Mode,
+            };
+            try
+            {
+                var primary = Screens.Primary;
+                if (primary is not null)
+                {
+                    ctx.Display["主屏分辨率"] = primary.Bounds.Width + " × " + primary.Bounds.Height;
+                    ctx.Display["工作区"] = primary.WorkingArea.Width + " × " + primary.WorkingArea.Height;
+                    ctx.Display["缩放比例"] = (primary.Scaling * 100).ToString("0") + " %";
+                }
+            }
+            catch { }
+            _rec.Start(ctx);
+            _notify = "";
+            if (_recBtn is not null) _recBtn.Content = "停止记录";
+            StatusMenu();
+        }
+        catch { }
+    }
+
+    private void StopRecording()
+    {
+        if (!_rec.Running) return;
+        try
+        {
+            var path = _rec.StopAndSave();
+            _notify = "报告已保存：" + System.IO.Path.GetFileName(path);
+        }
+        catch (Exception ex)
+        {
+            _notify = "保存失败：" + ex.Message;
+        }
+        if (_recBtn is not null) _recBtn.Content = "开始记录";
+        StatusMenu();
+    }
+
+    private void SaveOnExit()
+    {
+        if (!_rec.Running) return;
+        try { _rec.StopAndSave(); } catch { }
     }
 
     private void BuildTab()
@@ -786,15 +880,30 @@ public sealed class ProWindow : Window
     /// <summary>每秒记录所有模块历史（进入专业模式即开始，切换页签不会丢曲线）。</summary>
     private void RecordAll()
     {
+        var vals = new Dictionary<string, double>();
+        var metas = new Dictionary<string, ProSeriesMeta>();
+        void Put(string key, string label, string cat, string group, double v)
+        {
+            if (double.IsNaN(v) || double.IsInfinity(v)) return;
+            vals[key] = v;
+            metas[key] = new ProSeriesMeta { Label = label, Category = cat, Group = group };
+        }
+
         // 显示器：桌宠帧率
         var fps = Metrics.FpsAvg;
         if (fps > 0)
         {
             AppendHist("disp:fps", fps);
             AppendHist("disp:frame", 1000.0 / fps);
+            Put("disp:fps", "实时帧率 (FPS)", "显示器", "帧率", fps);
+            Put("disp:frame", "帧时间 (ms)", "显示器", "帧率", 1000.0 / fps);
         }
 
         RecordInputRates();
+        Put("in:kps", "按键 / 秒", "键鼠", "输入速率", _inKps);
+        Put("in:cps", "点击 / 秒", "键鼠", "输入速率", _inCps);
+        Put("in:mps", "鼠标移动 (px/秒)", "键鼠", "输入速率", _inMps);
+        Put("in:wps", "滚轮 / 秒", "键鼠", "输入速率", _inWps);
 
         // CPU 汇总
         var cpu = _sensors.Where(s => s.HardwareType.Contains("Cpu", StringComparison.OrdinalIgnoreCase)).ToList();
@@ -804,13 +913,12 @@ public sealed class ProWindow : Window
             var powers = cpu.Where(s => s.SensorType == "Power" && s.Value > 0).Select(s => s.Value).ToList();
             var loads = cpu.Where(s => s.SensorType == "Load" && s.Value >= 0 && s.Value <= 100).Select(s => s.Value).ToList();
             var clocks = cpu.Where(s => s.SensorType == "Clock" && s.Value > 0).Select(s => s.Value).ToList();
-            if (temps.Count > 0) AppendHist("sum:temp", temps.Max());
-            if (powers.Count > 0) AppendHist("sum:power", powers.Max());
+            if (temps.Count > 0) { var v = temps.Max(); AppendHist("sum:temp", v); Put("sum:temp", "CPU 温度 (°C)", "CPU", "汇总", v); }
+            if (powers.Count > 0) { var v = powers.Max(); AppendHist("sum:power", v); Put("sum:power", "CPU 功耗 (W)", "CPU", "汇总", v); }
             var totalLoad = cpu.FirstOrDefault(s => s.SensorType == "Load" && s.Name.Equals("CPU Total", StringComparison.OrdinalIgnoreCase));
-            if (totalLoad is not null && totalLoad.Value >= 0 && totalLoad.Value <= 100) AppendHist("sum:load", totalLoad.Value);
-            else if (loads.Count > 0) AppendHist("sum:load", loads.Max());
-            if (clocks.Count > 0) AppendHist("sum:freq", clocks.Average() / 1000.0);
-            RecordSensors("cpu:", cpu, false);
+            if (totalLoad is not null && totalLoad.Value >= 0 && totalLoad.Value <= 100) { AppendHist("sum:load", totalLoad.Value); Put("sum:load", "CPU 占用 (%)", "CPU", "汇总", totalLoad.Value); }
+            else if (loads.Count > 0) { var v = loads.Max(); AppendHist("sum:load", v); Put("sum:load", "CPU 占用 (%)", "CPU", "汇总", v); }
+            if (clocks.Count > 0) { var v = clocks.Average() / 1000.0; AppendHist("sum:freq", v); Put("sum:freq", "CPU 频率 (GHz)", "CPU", "汇总", v); }
         }
 
         // GPU 汇总
@@ -820,28 +928,38 @@ public sealed class ProWindow : Window
             var temps = gpu.Where(s => s.SensorType == "Temperature" && s.Value > 0).Select(s => s.Value).ToList();
             var powers = gpu.Where(s => s.SensorType == "Power" && s.Value > 0).Select(s => s.Value).ToList();
             var loads = gpu.Where(s => s.SensorType == "Load" && s.Value >= 0 && s.Value <= 100).Select(s => s.Value).ToList();
-            if (temps.Count > 0) AppendHist("gpu:temp", temps.Max());
-            if (powers.Count > 0) AppendHist("gpu:power", powers.Max());
-            if (loads.Count > 0) AppendHist("gpu:load", loads.Max());
+            if (temps.Count > 0) { var v = temps.Max(); AppendHist("gpu:temp", v); Put("gpu:temp", "GPU 核心温度 (°C)", "GPU", "汇总", v); }
+            if (powers.Count > 0) { var v = powers.Max(); AppendHist("gpu:power", v); Put("gpu:power", "GPU 功耗 (W)", "GPU", "汇总", v); }
+            if (loads.Count > 0) { var v = loads.Max(); AppendHist("gpu:load", v); Put("gpu:load", "GPU 占用 (%)", "GPU", "汇总", v); }
             var memUsed = gpu.FirstOrDefault(s => s.Value > 0 && (s.Name.Contains("Dedicated Memory Used", StringComparison.OrdinalIgnoreCase) || s.Name.Equals("GPU Memory Used", StringComparison.OrdinalIgnoreCase)));
-            if (memUsed is not null) AppendHist("gpu:vram", memUsed.Value / 1024.0);
-            RecordSensors("gpu:", gpu, false);
+            if (memUsed is not null) { var v = memUsed.Value / 1024.0; AppendHist("gpu:vram", v); Put("gpu:vram", "GPU 显存使用 (GB)", "GPU", "汇总", v); }
         }
 
-        // 内存
-        try
+        // 内存（GlobalMemoryStatusEx，瞬时且不占 LHM 锁）
+        var ms = HardwareInfo.MemoryStatus();
+        if (ms.Pct >= 0) { AppendHist("mem:pct", ms.Pct); Put("mem:pct", "内存占用 (%)", "内存", "汇总", ms.Pct); }
+        if (ms.UsedMb > 0) { var v = ms.UsedMb / 1024.0; AppendHist("mem:used", v); Put("mem:used", "已用内存 (GB)", "内存", "汇总", v); }
+        if (ms.TotalMb > 0) { var v = Math.Max(0, (ms.TotalMb - ms.UsedMb) / 1024.0); AppendHist("mem:avail", v); Put("mem:avail", "可用内存 (GB)", "内存", "汇总", v); }
+
+        // 全部传感器历史 + 录制帧
+        void RecordSensorGroup(string prefix, string hw, string cat, bool includeHardware)
         {
-            var sm = App.SharedSensors.Sample();
-            if (sm.MemPct >= 0) AppendHist("mem:pct", sm.MemPct);
-            if (sm.MemUsedMb > 0) AppendHist("mem:used", sm.MemUsedMb / 1024.0);
-            if (sm.MemTotalMb > 0) AppendHist("mem:avail", Math.Max(0, (sm.MemTotalMb - sm.MemUsedMb) / 1024.0));
+            foreach (var g in _sensors.Where(s => s.HardwareType.Contains(hw, StringComparison.OrdinalIgnoreCase))
+                         .GroupBy(s => (includeHardware ? s.Hardware + "|" : "") + s.SensorType + "|" + s.Name))
+            {
+                var v = g.First();
+                var key = prefix + (includeHardware ? v.Hardware + "|" : "") + v.SensorType + "|" + v.Name;
+                AppendHist(key, v.Value);
+                Put(key, (includeHardware ? v.Hardware + " · " : "") + TranslateSensorName(v.Name), cat, TypeTitle(v.SensorType), v.Value);
+            }
         }
-        catch { }
-        RecordSensors("mem:", _sensors.Where(s => s.HardwareType.Contains("Memory", StringComparison.OrdinalIgnoreCase)).ToList(), false);
+        RecordSensorGroup("cpu:", "Cpu", "CPU", false);
+        RecordSensorGroup("gpu:", "Gpu", "GPU", false);
+        RecordSensorGroup("mem:", "Memory", "内存", false);
+        RecordSensorGroup("mb:", "Motherboard", "主板", false);
+        RecordSensorGroup("disk:", "Storage", "磁盘", true);
 
-        // 主板 / 磁盘（全部磁盘都记录）
-        RecordSensors("mb:", _sensors.Where(s => s.HardwareType.Contains("Motherboard", StringComparison.OrdinalIgnoreCase)).ToList(), false);
-        RecordSensors("disk:", _sensors.Where(s => s.HardwareType.Contains("Storage", StringComparison.OrdinalIgnoreCase)).ToList(), true);
+        if (_rec.Running) _rec.AddFrame(vals, metas);
     }
 
     private void RecordSensors(string prefix, List<SensorReading> list, bool includeHardware)
