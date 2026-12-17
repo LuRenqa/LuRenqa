@@ -17,6 +17,7 @@ public partial class App : Application
     public static PetWindow? Pet { get; private set; }
     public static SettingsWindow? Settings { get; set; }
     public static PerfWindow? Perf { get; set; }
+    public static ProWindow? Pro { get; set; }
 
     public static void OpenPerf()
     {
@@ -29,6 +30,17 @@ public partial class App : Application
         catch (Exception ex) { Console.WriteLine("perf failed: " + ex.Message); }
     }
 
+    public static void OpenPro()
+    {
+        try
+        {
+            if (Pro is { IsVisible: true }) { Pro.Activate(); return; }
+            Pro = new ProWindow(Config);
+            Pro.Show();
+        }
+        catch (Exception ex) { Console.WriteLine("pro failed: " + ex.Message); }
+    }
+
     public static void OpenSettings()
     {
         try
@@ -37,7 +49,7 @@ public partial class App : Application
             Settings = new SettingsWindow(Config);
             Settings.Show();
         }
-        catch (Exception ex) { Console.WriteLine("settings failed: " + ex.Message); }
+        catch (Exception ex) { Console.WriteLine("settings failed: " + ex.Message); try { System.IO.File.AppendAllText(System.IO.Path.Combine(Metrics.DataDir, "settings-error.log"), DateTime.Now + " " + ex + Environment.NewLine); } catch { } }
     }
     public static string Lang => I18n.Normalize(Config.Lang);
 
@@ -117,6 +129,8 @@ public partial class App : Application
             TryInitTray(desktop, _window);
             WarmSensors();
             StartAlertLoop();
+            if (Environment.GetEnvironmentVariable("F0_OPEN_PRO") == "1")
+                Avalonia.Threading.Dispatcher.UIThread.Post(OpenPro, Avalonia.Threading.DispatcherPriority.Background);
             if (Environment.GetEnvironmentVariable("F0_OPEN_PERF") == "1")
                 Avalonia.Threading.Dispatcher.UIThread.Post(OpenPerf, Avalonia.Threading.DispatcherPriority.Background);
             if (Environment.GetEnvironmentVariable("F0_OPEN_PET_SETTINGS") is { Length: > 0 } petSettingsId)
@@ -138,7 +152,7 @@ public partial class App : Application
             _tray = new TrayIcon
             {
                 Icon = new WindowIcon(icon),
-                ToolTipText = I18n.T("appTitle", Lang) + " F0.0.4-alpha",
+                ToolTipText = I18n.T("appTitle", Lang) + " F0.0.5-alpha",
             };
             _tray.Menu = BuildTrayMenu(desktop, window);
             _tray.IsVisible = true;
@@ -209,7 +223,7 @@ public partial class App : Application
         try
         {
             if (_tray is null || _desktop is null || _window is null) return;
-            _tray.ToolTipText = I18n.T("appTitle", Lang) + " F0.0.4-alpha";
+            _tray.ToolTipText = I18n.T("appTitle", Lang) + " F0.0.5-alpha";
             _tray.Menu = BuildTrayMenu(_desktop, _window);
         }
         catch { }
@@ -218,7 +232,7 @@ public partial class App : Application
     public void RebuildTrayMenu(IClassicDesktopStyleApplicationLifetime desktop, PetWindow window)
     {
         if (_tray is null) return;
-        _tray.ToolTipText = I18n.T("appTitle", Lang) + " F0.0.4-alpha";
+        _tray.ToolTipText = I18n.T("appTitle", Lang) + " F0.0.5-alpha";
         _tray.Menu = BuildTrayMenu(desktop, window);
     }
 
@@ -232,6 +246,8 @@ public partial class App : Application
         var settings = new NativeMenuItem("设置 / Settings");
         var perf = new NativeMenuItem("性能监控 / Monitor");
         perf.Click += (_, _) => OpenPerf();
+        var pro = new NativeMenuItem("专业模式 / Pro mode");
+        pro.Click += (_, _) => OpenPro();
         settings.Click += (_, _) => OpenSettings();
         var hide = new NativeMenuItem(I18n.T("menuHide", Lang));
         hide.Click += (_, _) => window.Hide();
@@ -242,6 +258,7 @@ public partial class App : Application
         menu.Items.Add(click);
         menu.Items.Add(settings);
         menu.Items.Add(perf);
+        if (Config.ProMode) menu.Items.Add(pro);
         menu.Items.Add(new NativeMenuItemSeparator());
         menu.Items.Add(quit);
         return menu;

@@ -30,6 +30,7 @@ public sealed class Sample
 public sealed class SensorService : IDisposable
 {
     private readonly object _gate = new();
+    private bool _storageOn;
     private object? _computer;
     private Type? _type;
     private string _mode = "none";
@@ -245,6 +246,67 @@ public sealed class SensorService : IDisposable
         return s;
     }
 
+    /// <summary>读出全部硬件传感器（专业模式用）。includeStorage=true 会尝试顺便打开磁盘传感器。</summary>
+    public List<SensorReading> ReadSensors(bool includeStorage)
+    {
+        lock (_gate)
+        {
+            var list = new List<SensorReading>();
+            if (_computer is null || _type is null) return list;
+            try
+            {
+                if (includeStorage && !_storageOn)
+                {
+                    try
+                    {
+                        _type.GetProperty("IsStorageEnabled")?.SetValue(_computer, true);
+                        _type.GetMethod("Close")?.Invoke(_computer, null);
+                        _type.GetMethod("Open")?.Invoke(_computer, null);
+                        _storageOn = true;
+                    }
+                    catch { }
+                }
+                var hwList = _type.GetProperty("Hardware")?.GetValue(_computer) as System.Collections.IEnumerable;
+                if (hwList is null) return list;
+                CollectSensors(hwList, list, 0);
+            }
+            catch { }
+            return list;
+        }
+    }
+
+    private static void CollectSensors(System.Collections.IEnumerable hwList, List<SensorReading> list, int depth)
+    {
+        if (depth > 2) return;
+        foreach (var hw in hwList)
+        {
+            if (hw is null) continue;
+            var hwType = hw.GetType();
+            var name = hwType.GetProperty("Name")?.GetValue(hw) as string ?? "";
+            var typeName = hwType.GetProperty("HardwareType")?.GetValue(hw)?.ToString() ?? "";
+            try { hwType.GetMethod("Update")?.Invoke(hw, null); } catch { }
+            var sensors = hwType.GetProperty("Sensors")?.GetValue(hw) as System.Collections.IEnumerable;
+            if (sensors is not null)
+            {
+                foreach (var sn in sensors)
+                {
+                    if (sn is null) continue;
+                    var st = sn.GetType();
+                    var stName = st.GetProperty("SensorType")?.GetValue(sn)?.ToString() ?? "";
+                    var sName = st.GetProperty("Name")?.GetValue(sn) as string ?? "";
+                    var vo = st.GetProperty("Value")?.GetValue(sn);
+                    if (vo is null) continue;
+                    double val;
+                    try { val = Convert.ToDouble(vo); } catch { continue; }
+                    if (double.IsNaN(val)) continue;
+                    list.Add(new SensorReading { HardwareType = typeName, Hardware = name, SensorType = stName, Name = sName, Value = val });
+                }
+            }
+            var subs = hwType.GetProperty("SubHardware")?.GetValue(hw) as System.Collections.IEnumerable;
+            if (subs is not null) CollectSensors(subs, list, depth + 1);
+        }
+    }
+
     private static void FillMemory(Sample s)
     {
         try
@@ -345,4 +407,13 @@ public sealed class SensorService : IDisposable
         try { _type?.GetMethod("Close")?.Invoke(_computer, null); } catch { }
         _computer = null;
     }
+}
+
+public sealed class SensorReading
+{
+    public string HardwareType = "";
+    public string Hardware = "";
+    public string SensorType = "";
+    public string Name = "";
+    public double Value;
 }

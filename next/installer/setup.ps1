@@ -8,7 +8,7 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
-$version = 'F0.0.4-alpha'
+$version = 'F0.0.5-alpha'
 $here = $PSScriptRoot
 $payload = Join-Path $here 'payload'
 if (-not (Test-Path $payload)) { $payload = $here }

@@ -41,7 +41,7 @@ public partial class SettingsWindow : Window
         // 跟随指针的交互高光（玻璃层可见时生效）
         Title = T("appTitle");
         TitleText.Text = T("appTitle");
-        SubText.Text = "F0.0.4-alpha（Avalonia / Skia）· settings.json v9";
+        SubText.Text = "F0.0.5-alpha（Avalonia / Skia）· settings.json v9";
         CloseBtn.Click += (_, _) => Motion.CloseAnimated(this);
         MinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
         MaxBtn.Click += (_, _) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
@@ -175,7 +175,7 @@ public partial class SettingsWindow : Window
     // 不再用 DWM 磨砂：它会把窗口 10px 外距也一起糊，出现一圈难看的边框。
     private bool EffectiveGlass => false;
 
-    private bool EffectiveRefract => _cfg.Refract && _cfg.UiBackground == "none";
+    private bool EffectiveRefract => _cfg.Refract && _cfg.UiBackground == "none" && !_cfg.ProMode;
 
     private bool GlassOn => (_cfg.Refract || _cfg.Glass) && _cfg.UiBackground == "none";
 
@@ -310,7 +310,7 @@ public partial class SettingsWindow : Window
 
         var general = NewSection(T("secGeneral"));
         var glassChk = Check(_cfg.Glass, v => { _cfg.Glass = v; _cfg.Save(); Saved(); RefreshGlass(); });
-        glassChk.IsEnabled = _cfg.UiBackground == "none";
+        glassChk.IsEnabled = _cfg.UiBackground == "none" && !_cfg.ProMode;
         general.Children.Add(Row(T("glass"), glassChk, T("glassHint")));
 
         // 玻璃浓度：clear / normal / solid —— 浅色壁纸下的可读性兜底
@@ -334,7 +334,7 @@ public partial class SettingsWindow : Window
         };
         general.Children.Add(Row(T("glassLevel"), levelCombo, T("glassLevelHint")));
         var refractChk = Check(_cfg.Refract, v => { _cfg.Refract = v; _cfg.Save(); Saved(); RefreshGlass(); });
-        refractChk.IsEnabled = _cfg.UiBackground == "none";
+        refractChk.IsEnabled = _cfg.UiBackground == "none" && !_cfg.ProMode;
         general.Children.Add(Row(T("refract"), refractChk, T("refractHint")));
         var petBgCombo = Combo(new[] { "无背景", "液态玻璃" }, _cfg.PetBg == "none" ? "无背景" : "液态玻璃", v =>
         {
@@ -344,6 +344,28 @@ public partial class SettingsWindow : Window
             Saved();
         });
         general.Children.Add(Row(T("petBg"), petBgCombo, T("petBgHint")));
+        var proRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        var proChk = Check(_cfg.ProMode, v =>
+        {
+            _cfg.ProMode = v;
+            if (v)
+            {
+                // 专业模式：必须不透明，且禁用折射/高斯模糊
+                if (_cfg.UiBackground == "none") _cfg.UiBackground = "black";
+                _cfg.Glass = false;
+                _cfg.Refract = false;
+            }
+            _cfg.Save();
+            Saved();
+            RefreshGlass();
+            BuildSections();
+        });
+        proChk.Content = T("proMode");
+        proRow.Children.Add(proChk);
+        var proBtn = new Button { Content = T("openProMode"), Height = 28, IsEnabled = _cfg.ProMode };
+        proBtn.Click += (_, _) => App.OpenPro();
+        proRow.Children.Add(proBtn);
+        general.Children.Add(Row(T("proMode"), proRow, T("proModeHint")));
         general.Children.Add(Row(T("openOnStart"), Check(_cfg.OpenOnStart, v => { _cfg.OpenOnStart = v; _cfg.Save(); Saved(); }), T("openOnStartHint")));
         var temps = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         temps.Children.Add(Combo(new[] { "65", "70", "75", "80", "85", "90", "95" }, Math.Clamp(_cfg.AlertCpu, 65, 95).ToString(),
@@ -391,6 +413,7 @@ public partial class SettingsWindow : Window
 
         var bgCodes = new List<string> { "none", "black", "white" };
         var bgNames = new List<string> { T("transparent"), T("black"), T("white") };
+        if (_cfg.ProMode) { bgCodes.Remove("none"); bgNames.RemoveAt(0); }
         foreach (var id in PetAssets.PetIds) { bgCodes.Add(id); bgNames.Add(PetNames[id] + " 壁纸"); }
         var bgCombo = new ComboBox { Width = 240, ItemsSource = bgNames.ToArray(), SelectedIndex = Math.Max(0, bgCodes.IndexOf(_cfg.UiBackground)) };
         bgCombo.SelectionChanged += (_, _) =>

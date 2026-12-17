@@ -204,6 +204,13 @@ public sealed class ConfigStore
         set => Set("refract", value);
     }
 
+    /// <summary>专业模式：硬件检测界面；开启后禁用透明背景 / 折射 / 高斯模糊。</summary>
+    public bool ProMode
+    {
+        get => GetBool("proMode", false);
+        set => Set("proMode", value);
+    }
+
     public bool OpenOnStart
     {
         get => GetBool("openOnStart", false);
