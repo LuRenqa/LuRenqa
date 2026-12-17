@@ -44,6 +44,42 @@ public partial class App : Application
     /// <summary>全局传感器服务：启动后后台预热 LHM，监控窗打开即用。</summary>
     public static AIGirlsHubNext.Sensors.SensorService SharedSensors { get; } = new();
 
+    private System.Threading.Timer? _alertTimer;
+    private static readonly long[] _alertAt = new long[3];
+
+    /// <summary>每 5 秒看一次温度/内存，超阈值让所有开启提醒的桌宠冒一句。</summary>
+    private void StartAlertLoop()
+    {
+        try
+        {
+            _alertTimer = new System.Threading.Timer(_ =>
+            {
+                try
+                {
+                    var cfg = Config;
+                    if (cfg is null) return;
+                    var s = SharedSensors.Sample();
+                    var now = Environment.TickCount64;
+                    string? msg = null; int slot = 0;
+                    if (s.CpuTemp >= cfg.AlertCpu && now - _alertAt[0] > 120000)
+                    { msg = "主人，CPU 有点烫啦（" + s.CpuTemp.ToString("0") + "°C），要不要先歇一会儿？"; slot = 0; }
+                    else if (s.GpuTemp.Length > 0 && s.GpuTemp.Max() >= cfg.AlertGpu && now - _alertAt[1] > 120000)
+                    { msg = "主人，显卡有点热啦（" + s.GpuTemp.Max().ToString("0") + "°C），注意散热哦！"; slot = 1; }
+                    else if (s.MemPct >= 92 && now - _alertAt[2] > 120000)
+                    { msg = "内存快用满啦（" + s.MemPct.ToString("0") + "%），要不要关掉点东西？"; slot = 2; }
+                    if (msg is null) return;
+                    _alertAt[slot] = now;
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                    {
+                        foreach (var w in _pets) w.ShowAlert(msg);
+                    });
+                }
+                catch { }
+            }, null, 8000, 5000);
+        }
+        catch { }
+    }
+
     private static void WarmSensors()
     {
         _ = Task.Run(async () =>
@@ -80,6 +116,7 @@ public partial class App : Application
             SyncPetsInternal();
             TryInitTray(desktop, _window);
             WarmSensors();
+            StartAlertLoop();
             if (Environment.GetEnvironmentVariable("F0_OPEN_PERF") == "1")
                 Avalonia.Threading.Dispatcher.UIThread.Post(OpenPerf, Avalonia.Threading.DispatcherPriority.Background);
             if (Environment.GetEnvironmentVariable("F0_OPEN_PET_SETTINGS") is { Length: > 0 } petSettingsId)

@@ -36,6 +36,7 @@ public partial class PetWindow : Window
     private TranslateTransform _move = new(0, 0);
     private readonly TranslateTransform _bubbleMove = new(0, 8);
     private double _pulse = 1;   // 点击时压一下再弹回
+    private readonly DispatcherTimer _mutterTimer = new() { Interval = TimeSpan.FromSeconds(60) };
 
     private string Lang => I18n.Normalize(_cfg.Lang);
 
@@ -64,6 +65,8 @@ public partial class PetWindow : Window
         _hud.Start();
         _hotkey.Tick += (_, _) => PollHotkey();
         _hotkey.Start();
+        _mutterTimer.Tick += (_, _) => AutoMutter();
+        _mutterTimer.Start();
         BuildMenu();
     }
 
@@ -100,6 +103,7 @@ public partial class PetWindow : Window
             ApplyPet(_petId);
             SetParticles(_effParticles);
             ApplyGlassMode();
+            ApplyPersonal();
         }
         catch { }
     }
@@ -112,6 +116,65 @@ public partial class PetWindow : Window
             var glass = (_cfg.PetBg ?? "glass") != "none";
             if (glass) Metrics.GlassMode = Glass.Apply(_hwnd);
             else { Glass.Disable(_hwnd); Metrics.GlassMode = "none"; }
+        }
+        catch { }
+    }
+
+
+    /// <summary>每只角色的个性外观：大小、气泡字号/字体、自动碎碎念节奏。</summary>
+    private void ApplyPersonal()
+    {
+        try
+        {
+            var f = Math.Clamp(_cfg.GetPetSize(_petId) / 340.0, 0.5, 2.3);
+            Width = 360 * f;
+            Height = 560 * f;
+
+            var ts = _cfg.GetPetTextScale(_petId);
+            BubbleText.FontSize = 13 * ts;
+            BubbleText.MaxWidth = 230 * ts;
+            var font = _cfg.GetPetMutterFont(_petId);
+            if (!string.IsNullOrWhiteSpace(font))
+            {
+                try { BubbleText.FontFamily = new Avalonia.Media.FontFamily(font); } catch { }
+            }
+            else
+            {
+                BubbleText.ClearValue(TextBlock.FontFamilyProperty);
+            }
+
+            _mutterTimer.Stop();
+            _mutterTimer.Interval = TimeSpan.FromSeconds(_cfg.GetPetMutterWait(_petId));
+            _mutterTimer.Start();
+        }
+        catch { }
+    }
+
+    private string[] EnabledLines()
+    {
+        var off = _cfg.GetPetMutterOff(_petId);
+        return _lines.Where(l => !off.Contains(l)).ToArray();
+    }
+
+    private void AutoMutter()
+    {
+        try
+        {
+            if (!_cfg.GetPetMutter(_petId)) return;
+            var lines = EnabledLines();
+            if (lines.Length == 0) return;
+            ShowBubble(lines[_rnd.Next(lines.Length)], 4.5);
+        }
+        catch { }
+    }
+
+    /// <summary>性能告警（温度阈值）由 App 定时调用。</summary>
+    public void ShowAlert(string message)
+    {
+        try
+        {
+            if (!_cfg.GetPetAlertOn(_petId)) return;
+            ShowBubble(message, 5);
         }
         catch { }
     }
@@ -261,6 +324,7 @@ public partial class PetWindow : Window
             var list = PetAssets.PetIds;
             var idx = Array.IndexOf(list, _petId);
             ApplyPet(list[(idx + 1 + list.Length) % list.Length]);
+            ApplyLook();
         });
         Add(I18n.T("menuClick", l), () =>
         {
@@ -289,8 +353,9 @@ public partial class PetWindow : Window
         if (Math.Abs(ex - sx) + Math.Abs(ey - sy) <= 4)
         {
             ClickBounce();
-            if (_cfg.GetPetSound(_petId)) Sound.PlayClick(_petId);
-            if (_cfg.GetPetMutter(_petId) && _lines.Length > 0) ShowBubble(_lines[_rnd.Next(_lines.Length)]);
+            if (_cfg.GetPetSound(_petId)) Sound.PlayClick(_petId, _cfg.GetPetSoundPick(_petId), _cfg.GetPetVolume(_petId));
+            var enabled = EnabledLines();
+            if (_cfg.GetPetMutter(_petId) && enabled.Length > 0) ShowBubble(enabled[_rnd.Next(enabled.Length)]);
         }
         e.Handled = true;
     }

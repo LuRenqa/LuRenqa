@@ -50,6 +50,10 @@ foreach ($id in @('whale','neko','glm','grok','kimi','qwen','mimo','gptniang','x
     $srcF = Join-Path $srcDir $f
     if (Test-Path $srcF) { Copy-Item $srcF $dstDir -Force }
   }
+  # 点击音效素材（mp3/wav）
+  foreach ($af in @(Get-ChildItem -LiteralPath $srcDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '\.(mp3|wav)$' })) {
+    Copy-Item $af.FullName $dstDir -Force
+  }
 }
 
 # 角色壁纸（仓库自带）：Assets/backgrounds/*.png -> assets/backgrounds

@@ -120,6 +120,58 @@ public sealed class ConfigStore
     public bool GetPetSound(string id) => GetPetSettingBool(id, "sound", SoundOn);
     public void SetPetSound(string id, bool v) => SetPetSetting(id, "sound", v);
     public bool GetPetMutter(string id) => GetPetSettingBool(id, "mutter", MutterOn);
+    private double GetPetSettingDouble(string id, string key, double def)
+    {
+        try
+        {
+            var node = PetNode(id, false);
+            return node?[key]?.GetValue<double>() ?? def;
+        }
+        catch { return def; }
+    }
+
+    private void SetPetSetting(string id, string key, double v)
+    {
+        var node = PetNode(id, true)!;
+        node[key] = JsonValue.Create(v);
+    }
+
+    public double GetPetSize(string id) => Math.Clamp(GetPetSettingDouble(id, "size", 340), 140, 760);
+    public void SetPetSize(string id, double px) => SetPetSetting(id, "size", Math.Clamp(px, 140, 760));
+    public double GetPetTextScale(string id) => Math.Clamp(GetPetSettingDouble(id, "textScale", 1.0), 0.7, 2.0);
+    public void SetPetTextScale(string id, double v) => SetPetSetting(id, "textScale", Math.Clamp(v, 0.7, 2.0));
+    public double GetPetVolume(string id) => Math.Clamp(GetPetSettingDouble(id, "volume", 0.8), 0, 1);
+    public void SetPetVolume(string id, double v) => SetPetSetting(id, "volume", Math.Clamp(v, 0, 1));
+    public string GetPetSoundPick(string id) => GetPetSetting(id, "soundPick", "");
+    public void SetPetSoundPick(string id, string v) => SetPetSetting(id, "soundPick", v ?? "");
+    public double GetPetMutterWait(string id) => Math.Clamp(GetPetSettingDouble(id, "mutterWait", 60), 10, 600);
+    public void SetPetMutterWait(string id, double v) => SetPetSetting(id, "mutterWait", Math.Clamp(v, 10, 600));
+    public string GetPetMutterFont(string id) => GetPetSetting(id, "mutterFont", "");
+    public void SetPetMutterFont(string id, string v) => SetPetSetting(id, "mutterFont", v ?? "");
+    public bool GetPetAlertOn(string id) => GetPetSettingBool(id, "alertOn", true);
+    public void SetPetAlertOn(string id, bool v) => SetPetSetting(id, "alertOn", v);
+
+    public string[] GetPetMutterOff(string id)
+    {
+        try
+        {
+            var node = PetNode(id, false);
+            if (node?["mutterOff"] is JsonArray arr)
+                return arr.Select(x => { try { return x?.GetValue<string>() ?? ""; } catch { return ""; } })
+                    .Where(x => x.Length > 0).ToArray();
+        }
+        catch { }
+        return System.Array.Empty<string>();
+    }
+
+    public void SetPetMutterOff(string id, string[] lines)
+    {
+        var node = PetNode(id, true)!;
+        var arr = new JsonArray();
+        foreach (var l in lines ?? System.Array.Empty<string>()) arr.Add(JsonValue.Create(l));
+        node["mutterOff"] = arr;
+    }
+
     public void SetPetMutter(string id, bool v) => SetPetSetting(id, "mutter", v);
     public bool MutterOn { get => GetBool("mutterOn", true); set => Set("mutterOn", value); }
 

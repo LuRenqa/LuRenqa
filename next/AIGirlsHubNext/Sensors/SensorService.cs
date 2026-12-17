@@ -29,6 +29,7 @@ public sealed class Sample
 /// </summary>
 public sealed class SensorService : IDisposable
 {
+    private readonly object _gate = new();
     private object? _computer;
     private Type? _type;
     private string _mode = "none";
@@ -101,7 +102,9 @@ public sealed class SensorService : IDisposable
         }
     }
 
-    public Sample Sample()
+    public Sample Sample() { lock (_gate) return SampleCore(); }
+
+    private Sample SampleCore()
     {
         if (_computer is not null && _type is not null)
         {
