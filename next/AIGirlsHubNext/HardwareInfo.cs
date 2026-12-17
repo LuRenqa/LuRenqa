@@ -152,7 +152,7 @@ public static class HardwareInfo
                 ["插槽"] = S(m, "DeviceLocator", S(m, "BankLabel")),
                 ["容量"] = FmtBytes(cap),
                 ["频率"] = S(m, "ConfiguredClockSpeed", S(m, "Speed")) + " MT/s",
-                ["厂商"] = S(m, "Manufacturer"),
+                ["厂商"] = S(m, "Manufacturer") is var mf && (mf == "Undefined" || mf == "—") ? "未识别" : mf,
                 ["颗粒"] = S(m, "PartNumber"),
                 ["序列号"] = S(m, "SerialNumber"),
                 ["类型"] = MemoryTypeName(S(m, "SMBIOSMemoryType", S(m, "MemoryType"))),

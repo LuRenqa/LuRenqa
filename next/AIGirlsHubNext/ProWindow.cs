@@ -41,7 +41,9 @@ public sealed class ProWindow : Window
     private readonly Dictionary<string, List<double>> _hist = new();
     private readonly Dictionary<string, Sparkline> _sumCharts = new();
     private readonly Dictionary<string, TextBlock> _sumVals = new();
-    private readonly Dictionary<string, (TextBlock Val, Sparkline Chart)> _detailRows = new();
+    private readonly Dictionary<string, (TextBlock Val, Sparkline Chart, string Type)> _detailRows = new();
+    private bool _gpuDetail, _memDetail;
+    private double _inKps, _inCps, _inMps, _inWps;
     private StackPanel _cpuSummaryHost = new();
     private StackPanel _curveHost = new() { Spacing = 2 };
     private readonly Dictionary<string, TextBlock> _inputVals = new();
@@ -88,7 +90,7 @@ public sealed class ProWindow : Window
             Background = new SolidColorBrush(Color.Parse(CAccent)),
         });
         titleStack.Children.Add(new TextBlock { Text = "AI娘集中营 · 专业模式", FontSize = 15, FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(Color.Parse(CText)), VerticalAlignment = VerticalAlignment.Center });
-        titleStack.Children.Add(new TextBlock { Text = "HARDWARE INSPECTOR", FontSize = 10, Foreground = new SolidColorBrush(Color.Parse(CAccent)), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(4, 0, 0, 5) });
+        titleStack.Children.Add(new TextBlock { Text = "HARDWARE INSPECTOR · 硬件检测", FontSize = 10, Foreground = new SolidColorBrush(Color.Parse(CAccent)), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(4, 0, 0, 5) });
         header.Children.Add(titleStack);
 
         var refresh = new Button { Content = "刷新", Height = 28, FontSize = 12, Margin = new Thickness(0, 0, 8, 0), Background = new SolidColorBrush(Color.Parse("#172033")), Foreground = new SolidColorBrush(Color.Parse(CText)) };
@@ -110,7 +112,7 @@ public sealed class ProWindow : Window
         grid.Children.Add(body);
 
         var side = new StackPanel { Background = new SolidColorBrush(Color.Parse("#0C1322")), Spacing = 4, Margin = new Thickness(0) };
-        var tabs = new[] { "处理器 CPU", "显卡 GPU", "主板", "内存", "磁盘 SMART", "显示器", "键鼠" };
+        var tabs = new[] { "处理器 CPU", "显卡 GPU", "主板", "内存", "磁盘 SMART · 健康检测", "显示器", "键鼠" };
         for (int i = 0; i < 7; i++)
         {
             int idx = i;
@@ -150,8 +152,28 @@ public sealed class ProWindow : Window
         if (int.TryParse(Environment.GetEnvironmentVariable("F0_PRO_TAB"), out var initTab)) _tab = Math.Clamp(initTab, 0, 6);
         if (Environment.GetEnvironmentVariable("F0_PRO_TOPMOST") == "1") Topmost = true;
         if (Environment.GetEnvironmentVariable("F0_PRO_CPU_DETAIL") == "1") _cpuDetail = true;
+        if (Environment.GetEnvironmentVariable("F0_PRO_DETAIL") == "1") { _cpuDetail = _gpuDetail = _memDetail = true; }
         HighlightTabs();
-        Opened += (_, _) => { BuildTab(); _timer.Tick += (_, _) => Tick(); _timer.Start(); InputMonitor.Install(); };
+        Opened += (_, _) =>
+        {
+            BuildTab();
+            _timer.Tick += (_, _) => Tick();
+            _timer.Start();
+            InputMonitor.Install();
+            // 后台等 LHM 就绪后再开启磁盘传感器，避免首次读取被磁盘枚举卡住
+            Task.Run(async () =>
+            {
+                try
+                {
+                    for (int i = 0; i < 40; i++)
+                    {
+                        await Task.Delay(500);
+                        if (App.SharedSensors.Mode == "lhm") { App.SharedSensors.ReadSensors(true); break; }
+                    }
+                }
+                catch { }
+            });
+        };
         Closed += (_, _) => { _timer.Stop(); InputMonitor.Uninstall(); };
     }
 
@@ -187,16 +209,17 @@ public sealed class ProWindow : Window
     private void Tick()
     {
         if (Interlocked.Exchange(ref _busy, 1) == 1) return;
-        bool storage = _tab == 4;
         Task.Run(() =>
         {
             try
             {
-                var list = App.SharedSensors.ReadSensors(storage);
+                // 每次读取全部硬件（含磁盘），保证所有模块的曲线从进入专业模式就开始记录
+                var list = App.SharedSensors.ReadSensors(false);
                 Dispatcher.UIThread.Post(() =>
                 {
                     _sensors = list;
-                    UpdateLive(true);
+                    RecordAll();
+                    UpdateLive(false);
                     StatusMenu();
                     Interlocked.Exchange(ref _busy, 0);
                 });
@@ -385,9 +408,22 @@ public sealed class ProWindow : Window
         AddChartCell(grid, 1, 0, "gpu:load", "占用率", CAccent);
         AddChartCell(grid, 1, 1, "gpu:vram", "显存使用", CGood);
         body.Children.Add(grid);
-        body.Children.Add(new TextBlock { Text = "全部 GPU 传感器曲线", FontSize = 12, Foreground = new SolidColorBrush(Color.Parse(CAccent)), Margin = new Thickness(0, 6, 0, 2) });
+        var detailBtn = new Button
+        {
+            Content = _gpuDetail ? "收起详细" : "详细",
+            Height = 26, FontSize = 12, Padding = new Thickness(14, 0),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Background = new SolidColorBrush(Color.Parse("#172033")),
+            Foreground = new SolidColorBrush(Color.Parse(_gpuDetail ? CAccent : CText)),
+        };
+        detailBtn.Click += (_, _) => { _gpuDetail = !_gpuDetail; _detailSig = ""; _detailRows.Clear(); BuildTab(); };
+        body.Children.Add(detailBtn);
         _curveHost = new StackPanel { Spacing = 2 };
-        body.Children.Add(_curveHost);
+        if (_gpuDetail)
+        {
+            body.Children.Add(new TextBlock { Text = "全部 GPU 传感器曲线", FontSize = 12, Foreground = new SolidColorBrush(Color.Parse(CAccent)), Margin = new Thickness(0, 6, 0, 2) });
+            body.Children.Add(_curveHost);
+        }
         _content.Children.Add(Card("实时状态 / 传感器", body, CAccent2));
     }
 
@@ -422,9 +458,22 @@ public sealed class ProWindow : Window
         AddChartCell(grid, 0, 1, "mem:used", "已用内存", "#F59E0B");
         AddChartCell(grid, 1, 0, "mem:avail", "可用内存", CGood);
         body.Children.Add(grid);
-        body.Children.Add(new TextBlock { Text = "内存传感器曲线", FontSize = 12, Foreground = new SolidColorBrush(Color.Parse(CAccent)), Margin = new Thickness(0, 6, 0, 2) });
+        var detailBtn = new Button
+        {
+            Content = _memDetail ? "收起详细" : "详细",
+            Height = 26, FontSize = 12, Padding = new Thickness(14, 0),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Background = new SolidColorBrush(Color.Parse("#172033")),
+            Foreground = new SolidColorBrush(Color.Parse(_memDetail ? CAccent : CText)),
+        };
+        detailBtn.Click += (_, _) => { _memDetail = !_memDetail; _detailSig = ""; _detailRows.Clear(); BuildTab(); };
+        body.Children.Add(detailBtn);
         _curveHost = new StackPanel { Spacing = 2 };
-        body.Children.Add(_curveHost);
+        if (_memDetail)
+        {
+            body.Children.Add(new TextBlock { Text = "内存传感器曲线", FontSize = 12, Foreground = new SolidColorBrush(Color.Parse(CAccent)), Margin = new Thickness(0, 6, 0, 2) });
+            body.Children.Add(_curveHost);
+        }
         _content.Children.Add(Card("实时状态", body, CAccent2));
     }
 
@@ -598,7 +647,7 @@ public sealed class ProWindow : Window
         {
             sensorHost.Children.Add(new TextBlock { Text = "传感器读数（LibreHardwareMonitor / Storage）", FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse(CAccent)) });
             foreach (var s in diskSensors)
-                sensorHost.Children.Add(LiveRow(s.Name, FormatSensor(s)));
+                sensorHost.Children.Add(LiveRow(TranslateSensorName(s.Name), FormatSensor(s)));
         }
         else
         {
@@ -649,64 +698,33 @@ public sealed class ProWindow : Window
 
     private void UpdateGpuLive(bool record)
     {
-        var gpu = _sensors.Where(s => s.HardwareType.Contains("Gpu", StringComparison.OrdinalIgnoreCase)).ToList();
-        double temp = -1, power = -1, load = -1, vram = -1;
-        if (gpu.Count > 0)
-        {
-            var temps = gpu.Where(s => s.SensorType == "Temperature" && s.Value > 0).Select(s => s.Value).ToList();
-            var powers = gpu.Where(s => s.SensorType == "Power" && s.Value > 0).Select(s => s.Value).ToList();
-            var loads = gpu.Where(s => s.SensorType == "Load" && s.Value >= 0 && s.Value <= 100).Select(s => s.Value).ToList();
-            if (temps.Count > 0) temp = temps.Max();
-            if (powers.Count > 0) power = powers.Max();
-            if (loads.Count > 0) load = loads.Max();
-            var memUsed = gpu.FirstOrDefault(s => s.Value > 0 && (s.Name.Contains("Dedicated Memory Used", StringComparison.OrdinalIgnoreCase) || s.Name.Equals("GPU Memory Used", StringComparison.OrdinalIgnoreCase)));
-            if (memUsed is not null) vram = memUsed.Value / 1024.0;
-        }
-        if (record)
-        {
-            if (temp > 0) AppendHist("gpu:temp", temp);
-            if (power > 0) AppendHist("gpu:power", power);
-            if (load >= 0) AppendHist("gpu:load", load);
-            if (vram >= 0) AppendHist("gpu:vram", vram);
-        }
         UpdateChartStat("gpu:temp", "0.0 °C");
         UpdateChartStat("gpu:power", "0.0 W");
-        UpdateChartStat("gpu:load", "0.0' %'", 0, 100);
+        UpdateChartStat("gpu:load", "0.0' %'");
         UpdateChartStat("gpu:vram", "0.00 GB");
-        UpdateSensorCurveRows(_curveHost, "gpu:", "Gpu", record);
+        if (_gpuDetail) UpdateSensorCurveRows(_curveHost, "gpu:", "Gpu");
     }
 
     private void UpdateBoardLive(bool record)
     {
-        UpdateSensorCurveRows(_curveHost, "mb:", "Motherboard", record);
+        UpdateSensorCurveRows(_curveHost, "mb:", "Motherboard");
     }
 
     private void UpdateMemoryLive(bool record)
     {
-        try
-        {
-            var sm = App.SharedSensors.Sample();
-            if (record)
-            {
-                if (sm.MemPct >= 0) AppendHist("mem:pct", sm.MemPct);
-                if (sm.MemUsedMb > 0) AppendHist("mem:used", sm.MemUsedMb / 1024.0);
-                if (sm.MemTotalMb > 0) AppendHist("mem:avail", Math.Max(0, (sm.MemTotalMb - sm.MemUsedMb) / 1024.0));
-            }
-        }
-        catch { }
-        UpdateChartStat("mem:pct", "0.0' %'", 0, 100);
+        UpdateChartStat("mem:pct", "0.0' %'");
         UpdateChartStat("mem:used", "0.0 GB");
         UpdateChartStat("mem:avail", "0.0 GB");
-        UpdateSensorCurveRows(_curveHost, "mem:", "Memory", record);
+        if (_memDetail) UpdateSensorCurveRows(_curveHost, "mem:", "Memory");
     }
 
     /// <summary>通用传感器曲线列表（按类型分组，每项数值 + 小曲线）。</summary>
-    private void UpdateSensorCurveRows(StackPanel host, string prefix, string hwKeyword, bool record)
+    private void UpdateSensorCurveRows(StackPanel host, string prefix, string hwKeyword)
     {
         var list = _sensors.Where(s => s.HardwareType.Contains(hwKeyword, StringComparison.OrdinalIgnoreCase)).ToList();
-        var readings = list.GroupBy(s => s.SensorType + "|" + s.Name)
-            .Select(g => (g.First().SensorType, g.First().Name, g.First().Value)).ToList();
-        UpdateCurveRowsFromReadings(host, prefix, readings, record);
+        var readings = list.GroupBy(s => s.Hardware + "|" + s.SensorType + "|" + s.Name)
+            .Select(g => (g.First().Hardware, g.First().SensorType, g.First().Name, g.First().Value)).ToList();
+        UpdateCurveRowsFromReadings(host, prefix, readings, false);
     }
 
     private void UpdateDiskCurves(bool record)
@@ -714,17 +732,17 @@ public sealed class ProWindow : Window
         if (_selectedDisk < 0 || _selectedDisk >= _disks.Count) return;
         var d = _disks[_selectedDisk];
         var sensors = DiskSensors(d);
-        var readings = sensors.GroupBy(s => s.SensorType + "|" + s.Name)
-            .Select(g => (g.First().SensorType, g.First().Name, g.First().Value)).ToList();
-        UpdateCurveRowsFromReadings(_curveHost, "disk:", readings, record);
+        var readings = sensors.GroupBy(s => s.Hardware + "|" + s.SensorType + "|" + s.Name)
+            .Select(g => (g.First().Hardware, g.First().SensorType, g.First().Name, g.First().Value)).ToList();
+        UpdateCurveRowsFromReadings(_curveHost, "disk:", readings, true);
     }
 
-    private void UpdateCurveRowsFromReadings(StackPanel host, string prefix, List<(string SensorType, string Name, double Value)> readings, bool record)
+    private void UpdateCurveRowsFromReadings(StackPanel host, string prefix, List<(string Hardware, string SensorType, string Name, double Value)> readings, bool includeHardware)
     {
-        if (record)
-            foreach (var r in readings) AppendHist(prefix + r.SensorType + "|" + r.Name, r.Value);
+        string KeyOf((string Hardware, string SensorType, string Name, double Value) r)
+            => prefix + (includeHardware ? r.Hardware + "|" : "") + r.SensorType + "|" + r.Name;
 
-        var sig = string.Join(";", readings.Select(r => r.SensorType + "|" + r.Name).OrderBy(x => x));
+        var sig = string.Join(";", readings.Select(r => KeyOf(r)).OrderBy(x => x));
         if (sig != _detailSig)
         {
             _detailSig = sig;
@@ -743,15 +761,15 @@ public sealed class ProWindow : Window
                 });
                 foreach (var r in g.OrderBy(x => x.Name))
                 {
-                    var row = new Grid { ColumnDefinitions = new ColumnDefinitions("210,80,*"), Height = 30 };
-                    var name = new TextBlock { Text = r.Name, FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse(CText)), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+                    var row = new Grid { ColumnDefinitions = new ColumnDefinitions("260,80,*"), Height = 30 };
+                    var name = new TextBlock { Text = TranslateSensorName(r.Name), FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse(CText)), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
                     var val = new TextBlock { Text = FormatSensor(new SensorReading { SensorType = r.SensorType, Value = r.Value }), FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse(CText)), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 6, 0) };
                     var chart = new Sparkline { Height = 22, Stroke = Color.Parse(TypeColor(r.SensorType)), VerticalAlignment = VerticalAlignment.Center };
                     Grid.SetColumn(val, 1);
                     Grid.SetColumn(chart, 2);
                     row.Children.Add(name); row.Children.Add(val); row.Children.Add(chart);
                     host.Children.Add(row);
-                    _detailRows[prefix + r.SensorType + "|" + r.Name] = (val, chart);
+                    _detailRows[KeyOf(r)] = (val, chart, r.SensorType);
                 }
             }
         }
@@ -761,11 +779,197 @@ public sealed class ProWindow : Window
             var hist = Snapshot(kv.Key);
             SetTight(kv.Value.Chart, hist);
             if (hist.Count > 0)
-            {
-                var t = kv.Key.Substring(prefix.Length).Split('|', 2)[0];
-                kv.Value.Val.Text = FormatSensor(new SensorReading { SensorType = t, Value = hist[^1] });
-            }
+                kv.Value.Val.Text = FormatSensor(new SensorReading { SensorType = kv.Value.Type, Value = hist[^1] });
         }
+    }
+
+    /// <summary>每秒记录所有模块历史（进入专业模式即开始，切换页签不会丢曲线）。</summary>
+    private void RecordAll()
+    {
+        // 显示器：桌宠帧率
+        var fps = Metrics.FpsAvg;
+        if (fps > 0)
+        {
+            AppendHist("disp:fps", fps);
+            AppendHist("disp:frame", 1000.0 / fps);
+        }
+
+        RecordInputRates();
+
+        // CPU 汇总
+        var cpu = _sensors.Where(s => s.HardwareType.Contains("Cpu", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (cpu.Count > 0)
+        {
+            var temps = cpu.Where(s => s.SensorType == "Temperature" && s.Value > 0 && s.Value < 125).Select(s => s.Value).ToList();
+            var powers = cpu.Where(s => s.SensorType == "Power" && s.Value > 0).Select(s => s.Value).ToList();
+            var loads = cpu.Where(s => s.SensorType == "Load" && s.Value >= 0 && s.Value <= 100).Select(s => s.Value).ToList();
+            var clocks = cpu.Where(s => s.SensorType == "Clock" && s.Value > 0).Select(s => s.Value).ToList();
+            if (temps.Count > 0) AppendHist("sum:temp", temps.Max());
+            if (powers.Count > 0) AppendHist("sum:power", powers.Max());
+            var totalLoad = cpu.FirstOrDefault(s => s.SensorType == "Load" && s.Name.Equals("CPU Total", StringComparison.OrdinalIgnoreCase));
+            if (totalLoad is not null && totalLoad.Value >= 0 && totalLoad.Value <= 100) AppendHist("sum:load", totalLoad.Value);
+            else if (loads.Count > 0) AppendHist("sum:load", loads.Max());
+            if (clocks.Count > 0) AppendHist("sum:freq", clocks.Average() / 1000.0);
+            RecordSensors("cpu:", cpu, false);
+        }
+
+        // GPU 汇总
+        var gpu = _sensors.Where(s => s.HardwareType.Contains("Gpu", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (gpu.Count > 0)
+        {
+            var temps = gpu.Where(s => s.SensorType == "Temperature" && s.Value > 0).Select(s => s.Value).ToList();
+            var powers = gpu.Where(s => s.SensorType == "Power" && s.Value > 0).Select(s => s.Value).ToList();
+            var loads = gpu.Where(s => s.SensorType == "Load" && s.Value >= 0 && s.Value <= 100).Select(s => s.Value).ToList();
+            if (temps.Count > 0) AppendHist("gpu:temp", temps.Max());
+            if (powers.Count > 0) AppendHist("gpu:power", powers.Max());
+            if (loads.Count > 0) AppendHist("gpu:load", loads.Max());
+            var memUsed = gpu.FirstOrDefault(s => s.Value > 0 && (s.Name.Contains("Dedicated Memory Used", StringComparison.OrdinalIgnoreCase) || s.Name.Equals("GPU Memory Used", StringComparison.OrdinalIgnoreCase)));
+            if (memUsed is not null) AppendHist("gpu:vram", memUsed.Value / 1024.0);
+            RecordSensors("gpu:", gpu, false);
+        }
+
+        // 内存
+        try
+        {
+            var sm = App.SharedSensors.Sample();
+            if (sm.MemPct >= 0) AppendHist("mem:pct", sm.MemPct);
+            if (sm.MemUsedMb > 0) AppendHist("mem:used", sm.MemUsedMb / 1024.0);
+            if (sm.MemTotalMb > 0) AppendHist("mem:avail", Math.Max(0, (sm.MemTotalMb - sm.MemUsedMb) / 1024.0));
+        }
+        catch { }
+        RecordSensors("mem:", _sensors.Where(s => s.HardwareType.Contains("Memory", StringComparison.OrdinalIgnoreCase)).ToList(), false);
+
+        // 主板 / 磁盘（全部磁盘都记录）
+        RecordSensors("mb:", _sensors.Where(s => s.HardwareType.Contains("Motherboard", StringComparison.OrdinalIgnoreCase)).ToList(), false);
+        RecordSensors("disk:", _sensors.Where(s => s.HardwareType.Contains("Storage", StringComparison.OrdinalIgnoreCase)).ToList(), true);
+    }
+
+    private void RecordSensors(string prefix, List<SensorReading> list, bool includeHardware)
+    {
+        foreach (var g in list.GroupBy(s => (includeHardware ? s.Hardware + "|" : "") + s.SensorType + "|" + s.Name))
+        {
+            var v = g.First();
+            AppendHist(prefix + (includeHardware ? v.Hardware + "|" : "") + v.SensorType + "|" + v.Name, v.Value);
+        }
+    }
+
+    private void RecordInputRates()
+    {
+        var now = _inClock.Elapsed.TotalSeconds;
+        var dt = Math.Max(0.2, now - _inLastSec);
+        _inLastSec = now;
+        var keys = InputMonitor.Keys;
+        var clicks = InputMonitor.Clicks;
+        var wheel = InputMonitor.WheelSteps;
+        var move = InputMonitor.MovePxTotal;
+        _inKps = (keys - _inKeys) / dt;
+        _inCps = (clicks - _inClicks) / dt;
+        _inWps = (wheel - _inWheel) / dt;
+        _inMps = (move - _inMove) / dt;
+        _inKeys = keys; _inClicks = clicks; _inWheel = wheel; _inMove = move;
+        AppendHist("in:kps", _inKps);
+        AppendHist("in:cps", _inCps);
+        AppendHist("in:mps", _inMps);
+        AppendHist("in:wps", _inWps);
+    }
+
+    private static readonly Dictionary<string, string> SensorZh = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Temperature"] = "温度",
+        ["Life"] = "剩余寿命",
+        ["Data Read"] = "累计读取",
+        ["Data Written"] = "累计写入",
+        ["Power On Hours"] = "通电时间",
+        ["Read Error Total"] = "读取错误总数",
+        ["Write Error Total"] = "写入错误总数",
+        ["GPU Core"] = "GPU 核心",
+        ["GPU Hot Spot"] = "GPU 热点",
+        ["GPU Memory"] = "GPU 显存",
+        ["GPU Memory Total"] = "GPU 显存总量",
+        ["GPU Memory Used"] = "GPU 显存已用",
+        ["GPU Memory Free"] = "GPU 显存空闲",
+        ["GPU Package"] = "GPU 封装功耗",
+        ["GPU Fan"] = "GPU 风扇",
+        ["Fullscreen FPS"] = "全屏帧率",
+        ["D3D 3D"] = "Direct3D 3D 引擎",
+        ["D3D Copy"] = "Direct3D 复制引擎",
+        ["D3D Dedicated Memory Total"] = "专用显存总量",
+        ["D3D Dedicated Memory Used"] = "专用显存已用",
+        ["D3D Dedicated Memory Free"] = "专用显存空闲",
+        ["D3D Shared Memory Total"] = "共享显存总量",
+        ["D3D Shared Memory Used"] = "共享显存已用",
+        ["D3D Shared Memory Free"] = "共享显存空闲",
+        ["CPU Total"] = "CPU 总占用",
+        ["CPU Core Max"] = "CPU 核心最高",
+        ["Package"] = "封装功耗",
+        ["Cores (Average)"] = "核心平均",
+        ["Cores (Average Effective)"] = "核心平均有效",
+        ["Memory Used"] = "内存已用",
+        ["Memory Available"] = "内存可用",
+        ["Memory Total"] = "内存总量",
+        ["CPU Package"] = "CPU 封装",
+        ["CPU Cores"] = "CPU 核心",
+        ["CPU Core"] = "CPU 核心",
+        ["Tdie"] = "核心温度",
+        ["Tctl"] = "控制温度",
+        ["Vcore"] = "核心电压",
+        ["VID"] = "电压标识",
+        ["DRAM"] = "内存电压",
+        ["SoC"] = "SoC 电压",
+        ["GPU"] = "显卡",
+        ["CPU"] = "处理器",
+        ["System"] = "系统",
+        ["Temperature #1"] = "温度传感器 1",
+        ["Temperature #2"] = "温度传感器 2",
+        ["Fan #1"] = "风扇 1",
+        ["Fan #2"] = "风扇 2",
+        ["Fan #3"] = "风扇 3",
+        ["Fan #4"] = "风扇 4",
+        ["Voltage #1"] = "电压 1",
+        ["Voltage #2"] = "电压 2",
+    };
+
+    private static string TranslateSensorName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return name;
+        if (SensorZh.TryGetValue(name, out var zh)) return name + "（" + zh + "）";
+        try
+        {
+            if (name.StartsWith("CPU Core #", StringComparison.OrdinalIgnoreCase))
+                return name + "（CPU 核心 " + name.Substring(10) + "）";
+            if (name.StartsWith("Core #", StringComparison.OrdinalIgnoreCase))
+            {
+                var rest = name.Substring(6).Trim();
+                var idx = 0; while (idx < rest.Length && char.IsDigit(rest[idx])) idx++;
+                var num = rest.Substring(0, idx);
+                var tail = rest.Substring(idx).Trim().ToLowerInvariant();
+                var cn = tail switch
+                {
+                    "(effective)" => "核心 " + num + "（有效）",
+                    "(smu)" => "核心 " + num + "（SMU）",
+                    "vid" => "核心 " + num + "（电压）",
+                    _ => "核心 " + num,
+                };
+                return name + "（" + cn + "）";
+            }
+            if (name.StartsWith("D3D ", StringComparison.OrdinalIgnoreCase))
+            {
+                var rest = name.Substring(4);
+                if (rest.StartsWith("Compute", StringComparison.OrdinalIgnoreCase)) return name + "（Direct3D 计算引擎）";
+                if (rest.StartsWith("Video", StringComparison.OrdinalIgnoreCase)) return name + "（Direct3D 视频引擎）";
+                if (rest.StartsWith("High Priority", StringComparison.OrdinalIgnoreCase)) return name + "（Direct3D 高优先级引擎）";
+                if (rest.StartsWith("Timer", StringComparison.OrdinalIgnoreCase)) return name + "（Direct3D 计时器）";
+                if (rest.StartsWith("Security", StringComparison.OrdinalIgnoreCase)) return name + "（Direct3D 安全引擎）";
+                if (rest.StartsWith("True Audio", StringComparison.OrdinalIgnoreCase)) return name + "（Direct3D 音频引擎）";
+                return name + "（Direct3D 引擎）";
+            }
+            if (name.StartsWith("Temperature #", StringComparison.OrdinalIgnoreCase)) return name + "（温度传感器 " + name.Substring(13) + "）";
+            if (name.StartsWith("Fan #", StringComparison.OrdinalIgnoreCase)) return name + "（风扇 " + name.Substring(5) + "）";
+            if (name.StartsWith("Voltage #", StringComparison.OrdinalIgnoreCase)) return name + "（电压 " + name.Substring(9) + "）";
+            if (name.StartsWith("Thread #", StringComparison.OrdinalIgnoreCase)) return name + "（线程 " + name.Substring(8) + "）";
+        }
+        catch { }
+        return name;
     }
 
     // ── 显示器 ───────────────────────────────────────────
@@ -798,11 +1002,6 @@ public sealed class ProWindow : Window
     private void UpdateDisplayLive(bool record)
     {
         var fps = Metrics.FpsAvg;
-        if (record && fps > 0)
-        {
-            AppendHist("disp:fps", fps);
-            AppendHist("disp:frame", 1000.0 / fps);
-        }
         UpdateChartStat("disp:fps", "0.0 FPS");
         UpdateChartStat("disp:frame", "0.0 ms");
         if (_sumVals.TryGetValue("disp:fps", out var fpsVal) && fps > 0)
@@ -827,7 +1026,7 @@ public sealed class ProWindow : Window
         var status = InputMonitor.Installed ? "已安装（全局监听）" : "未安装（可能被安全软件拦截）";
         var info = new StackPanel { Spacing = 2 };
         info.Children.Add(InputValue("监听状态", status));
-        info.Children.Add(InputValue("系统语言", System.Globalization.CultureInfo.CurrentCulture.Name));
+        info.Children.Add(InputValue("系统语言", InputMonitorLanguage()));
         info.Children.Add(InputValue("最近按键", InputMonitor.LastKey));
         info.Children.Add(InputValue("按键总数", InputMonitor.Keys.ToString()));
         info.Children.Add(InputValue("鼠标点击总数", InputMonitor.Clicks.ToString()));
@@ -849,36 +1048,43 @@ public sealed class ProWindow : Window
 
     private void UpdateInputLive(bool record)
     {
-        var now = _inClock.Elapsed.TotalSeconds;
-        var dt = Math.Max(0.2, now - _inLastSec);
-        _inLastSec = now;
-        var keys = InputMonitor.Keys;
-        var clicks = InputMonitor.Clicks;
-        var wheel = InputMonitor.WheelSteps;
-        var move = InputMonitor.MovePxTotal;
-        var kps = (keys - _inKeys) / dt;
-        var cps = (clicks - _inClicks) / dt;
-        var wps = (wheel - _inWheel) / dt;
-        var mps = (move - _inMove) / dt;
-        _inKeys = keys; _inClicks = clicks; _inWheel = wheel; _inMove = move;
-        if (record)
-        {
-            AppendHist("in:kps", kps);
-            AppendHist("in:cps", cps);
-            AppendHist("in:mps", mps);
-            AppendHist("in:wps", wps);
-        }
         UpdateChartStat("in:kps", "0.0 /s");
         UpdateChartStat("in:cps", "0.0 /s");
         UpdateChartStat("in:wps", "0.0 /s");
         UpdateChartStat("in:mps", "0.0 px/s");
+        var keys = InputMonitor.Keys;
+        var clicks = InputMonitor.Clicks;
+        var wheel = InputMonitor.WheelSteps;
+        var move = InputMonitor.MovePxTotal;
         if (_inputVals.TryGetValue("监听状态", out var st)) st.Text = InputMonitor.Installed ? "已安装（全局监听）" : "未安装（可能被安全软件拦截）";
+        if (_inputVals.TryGetValue("系统语言", out var lang)) lang.Text = InputMonitorLanguage();
         if (_inputVals.TryGetValue("最近按键", out var lk)) lk.Text = InputMonitor.LastKey;
         if (_inputVals.TryGetValue("按键总数", out var kt)) kt.Text = keys.ToString();
         if (_inputVals.TryGetValue("鼠标点击总数", out var ct)) ct.Text = clicks.ToString();
         if (_inputVals.TryGetValue("左键 / 右键 / 中键", out var bt)) bt.Text = InputMonitor.LeftClicks + " / " + InputMonitor.RightClicks + " / " + InputMonitor.MiddleClicks;
         if (_inputVals.TryGetValue("滚轮次数", out var wt)) wt.Text = wheel.ToString();
         if (_inputVals.TryGetValue("鼠标移动累计", out var mt)) mt.Text = move.ToString("0") + " 像素";
+        if (_inputVals.TryGetValue("按键 / 秒", out var kps)) kps.Text = _inKps.ToString("0.0") + " /s";
+        if (_inputVals.TryGetValue("点击 / 秒", out var cps)) cps.Text = _inCps.ToString("0.0") + " /s";
+    }
+
+    private static string InputMonitorLanguage()
+    {
+        try
+        {
+            var c = System.Globalization.CultureInfo.CurrentCulture;
+            var cn = c.Name.ToLowerInvariant() switch
+            {
+                "zh-cn" => "简体中文",
+                "zh-tw" => "繁體中文",
+                "en-us" => "英语（美国）",
+                "en-gb" => "英语（英国）",
+                "ja-jp" => "日语",
+                _ => c.DisplayName,
+            };
+            return cn + "（" + c.Name + "）";
+        }
+        catch { return System.Globalization.CultureInfo.CurrentCulture.Name; }
     }
 
     private void AppendHist(string key, double value)
@@ -901,49 +1107,15 @@ public sealed class ProWindow : Window
     private void UpdateCpuLive(bool record)
     {
         var cpu = _sensors.Where(s => s.HardwareType.Contains("Cpu", StringComparison.OrdinalIgnoreCase)).ToList();
-
-        // 汇总指标
-        double temp = -1, power = -1, load = -1, freq = -1;
-        if (cpu.Count > 0)
-        {
-            var temps = cpu.Where(s => s.SensorType == "Temperature" && s.Value > 0 && s.Value < 125).Select(s => s.Value).ToList();
-            var powers = cpu.Where(s => s.SensorType == "Power" && s.Value > 0).Select(s => s.Value).ToList();
-            var loads = cpu.Where(s => s.SensorType == "Load" && s.Value >= 0 && s.Value <= 100).Select(s => s.Value).ToList();
-            var clocks = cpu.Where(s => s.SensorType == "Clock" && s.Value > 0).Select(s => s.Value).ToList();
-            if (temps.Count > 0) temp = temps.Max();
-            if (powers.Count > 0) power = powers.Max();
-            var totalLoad = cpu.FirstOrDefault(s => s.SensorType == "Load" && s.Name.Equals("CPU Total", StringComparison.OrdinalIgnoreCase));
-            if (totalLoad is not null && totalLoad.Value >= 0 && totalLoad.Value <= 100) load = totalLoad.Value;
-            else if (loads.Count > 0) load = loads.Max();
-            if (clocks.Count > 0) freq = clocks.Average() / 1000.0;
-        }
-        if (record)
-        {
-            if (temp > 0) AppendHist("sum:temp", temp);
-            if (power > 0) AppendHist("sum:power", power);
-            if (load >= 0) AppendHist("sum:load", load);
-            if (freq > 0) AppendHist("sum:freq", freq);
-        }
-
-        void UpdStat(string key, string fmt, double? fixedMin = null, double? fixedMax = null)
-        {
-            var data = Snapshot(key);
-            if (_sumCharts.TryGetValue(key, out var chart)) SetTight(chart, data);
-            if (_sumVals.TryGetValue(key, out var val))
-                val.Text = data.Count > 0 ? data[^1].ToString(fmt) : "—";
-        }
-        UpdStat("sum:temp", "0.0 °C");
-        UpdStat("sum:power", "0.0 W");
-        UpdStat("sum:load", "0.0' %'", 0, 100);
-        UpdStat("sum:freq", "0.00 GHz");
-
-        // 所有 CPU 传感器历史始终记录（打开「详细」时立刻有曲线）
-        var readings = cpu.GroupBy(s => s.SensorType + "|" + s.Name).Select(g => (g.First().SensorType, g.First().Name, g.First().Value)).ToList();
-        if (record)
-            foreach (var r in readings) AppendHist("cpu:" + r.SensorType + "|" + r.Name, r.Value);
+        UpdateChartStat("sum:temp", "0.0 °C");
+        UpdateChartStat("sum:power", "0.0 W");
+        UpdateChartStat("sum:load", "0.0' %'");
+        UpdateChartStat("sum:freq", "0.00 GHz");
 
         if (!_cpuDetail) return;
 
+        var readings = cpu.GroupBy(s => s.SensorType + "|" + s.Name)
+            .Select(g => (g.First().SensorType, g.First().Name, g.First().Value)).ToList();
         var sig = string.Join(";", readings.Select(r => r.SensorType + "|" + r.Name).OrderBy(x => x));
         if (sig != _detailSig)
         {
@@ -964,30 +1136,25 @@ public sealed class ProWindow : Window
                 });
                 foreach (var r in g.OrderBy(x => x.Name))
                 {
-                    var row = new Grid { ColumnDefinitions = new ColumnDefinitions("210,80,*"), Height = 30 };
-                    var name = new TextBlock { Text = r.Name, FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse(CText)), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+                    var row = new Grid { ColumnDefinitions = new ColumnDefinitions("260,80,*"), Height = 30 };
+                    var name = new TextBlock { Text = TranslateSensorName(r.Name), FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse(CText)), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
                     var val = new TextBlock { Text = FormatSensor(new SensorReading { SensorType = r.SensorType, Value = r.Value }), FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse(CText)), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 6, 0) };
                     var chart = new Sparkline { Height = 22, Stroke = Color.Parse(TypeColor(r.SensorType)), VerticalAlignment = VerticalAlignment.Center };
                     Grid.SetColumn(val, 1);
                     Grid.SetColumn(chart, 2);
                     row.Children.Add(name); row.Children.Add(val); row.Children.Add(chart);
                     _detailHost.Children.Add(row);
-                    _detailRows[r.SensorType + "|" + r.Name] = (val, chart);
+                    _detailRows[r.SensorType + "|" + r.Name] = (val, chart, r.SensorType);
                 }
             }
         }
 
-        // 每 tick 更新详细曲线与数值
         foreach (var kv in _detailRows)
         {
             var key = "cpu:" + kv.Key;
             SetTight(kv.Value.Chart, Snapshot(key));
             if (_hist.TryGetValue(key, out var l) && l.Count > 0)
-            {
-                var parts = kv.Key.Split('|', 2);
-                var type = parts[0];
-                kv.Value.Val.Text = FormatSensor(new SensorReading { SensorType = type, Value = l[^1] });
-            }
+                kv.Value.Val.Text = FormatSensor(new SensorReading { SensorType = kv.Value.Type, Value = l[^1] });
         }
     }
 
@@ -1004,6 +1171,17 @@ public sealed class ProWindow : Window
         "Voltage" => "电压 V",
         "Power" => "功耗 W",
         "Fan" => "风扇 RPM",
+        "SmallData" => "扩展数据",
+        "Factor" => "系数",
+        "Level" => "等级",
+        "Control" => "控制",
+        "Data" => "数据",
+        "Throughput" => "吞吐量",
+        "TimeSpan" => "时间",
+        "Frequency" => "频率",
+        "Energy" => "能量",
+        "Noise" => "噪声",
+        "Current" => "电流",
         _ => t,
     };
 
