@@ -198,6 +198,12 @@ public partial class App : Application
         foreach (var w in app._pets) w.ApplyLook();
     }
 
+    public static void RefreshPetsPersonal()
+    {
+        if (Application.Current is not App app) return;
+        foreach (var w in app._pets) w.ApplyPersonalOnly();
+    }
+
     public void RefreshTray()
     {
         try

@@ -70,11 +70,11 @@ public sealed class PetSettingsWindow : Window
         _root.Children.Add(SectionTitle("大小"));
         _root.Children.Add(SliderRow("AI最大大小",
             SizeLevel(_cfg.GetPetSize(petId)), 1, 20, 1, "级",
-            v => { _cfg.SetPetSize(_id, LevelSize((int)Math.Round(v))); _cfg.Save(); App.RefreshPetsLook(); }));
+            v => { _cfg.SetPetSize(_id, LevelSize((int)Math.Round(v))); _cfg.Save(); App.RefreshPetsPersonal(); }));
 
         _root.Children.Add(SliderRow("文本框大小",
             TextLevel(_cfg.GetPetTextScale(petId)), 1, 20, 1, "级",
-            v => { _cfg.SetPetTextScale(_id, LevelText((int)Math.Round(v))); _cfg.Save(); App.RefreshPetsLook(); }));
+            v => { _cfg.SetPetTextScale(_id, LevelText((int)Math.Round(v))); _cfg.Save(); App.RefreshPetsPersonal(); }));
 
         // ── 音效设置 ──
         _root.Children.Add(SectionTitle("音效设置"));
@@ -161,7 +161,7 @@ public sealed class PetSettingsWindow : Window
 
         _root.Children.Add(SliderRow("等待时间",
             _cfg.GetPetMutterWait(petId), 10, 600, 10, "s",
-            v => { _cfg.SetPetMutterWait(_id, v); _cfg.Save(); App.RefreshPetsLook(); }));
+            v => { _cfg.SetPetMutterWait(_id, v); _cfg.Save(); App.RefreshPetsPersonal(); }));
 
         var fontRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
         fontRow.Children.Add(Header("字体", 12, "#43536A"));
@@ -176,7 +176,7 @@ public sealed class PetSettingsWindow : Window
             if (i < 0 || i >= Fonts.Length) return;
             _cfg.SetPetMutterFont(_id, Fonts[i].Family);
             _cfg.Save();
-            App.RefreshPetsLook();
+            App.RefreshPetsPersonal();
         };
         fontRow.Children.Add(fontCombo);
         _root.Children.Add(fontRow);
@@ -229,7 +229,7 @@ public sealed class PetSettingsWindow : Window
         };
 
         // 窗口打开时立即把保存的个性设置套到桌宠上
-        App.RefreshPetsLook();
+        App.RefreshPetsPersonal();
     }
 
     private static string ClipLabel(string pick, ConfigStore cfg, string petId)
@@ -312,7 +312,7 @@ public sealed class PetSettingsWindow : Window
         };
         slider.PropertyChanged += (_, e) =>
         {
-            if (e.Property != RangeBase.ValueProperty) return;
+            if (e.Property is null || e.Property.Name != "Value") return;
             var v = slider.Value;
             val.Text = v.ToString("0.#") + unit;
             onChange(v);

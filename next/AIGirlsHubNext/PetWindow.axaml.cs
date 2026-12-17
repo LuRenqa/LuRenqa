@@ -121,6 +121,9 @@ public partial class PetWindow : Window
     }
 
 
+    /// <summary>只刷新大小/字体/节奏，不重载立绘（滑块拖动时用这个，避免卡顿）。</summary>
+    public void ApplyPersonalOnly() => ApplyPersonal();
+
     /// <summary>每只角色的个性外观：大小、气泡字号/字体、自动碎碎念节奏。</summary>
     private void ApplyPersonal()
     {

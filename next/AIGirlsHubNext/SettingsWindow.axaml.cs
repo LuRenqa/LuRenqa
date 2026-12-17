@@ -127,6 +127,11 @@ public partial class SettingsWindow : Window
             try { Motion.Stagger(Sections.Children.OfType<Control>().ToList(), 0.06, Motion.Base, 12); } catch { }
         };
         Closed += (_, _) => StopLens();
+        Opened += (_, _) =>
+        {
+            if (Environment.GetEnvironmentVariable("F0_SETTINGS_SCROLL") == "bottom")
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => { try { Scroll.ScrollToEnd(); } catch { } }, Avalonia.Threading.DispatcherPriority.Background);
+        };
     }
 
     private void RefreshGlass()
@@ -455,7 +460,7 @@ public partial class SettingsWindow : Window
             listPanel.Children.Clear();
             foreach (var id in PetAssets.PetIds)
             {
-                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("52,*,110,64,120"), Height = 56 };
+                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("52,*,Auto,Auto,Auto"), Height = 56 };
                 var img = new Image { Source = PetAssets.LoadIcon(id), Width = 44, Height = 44, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center };
                 row.Children.Add(img);
                 var name = Text($"{PetNames[id]}   v1.0.0", 13.5, "#FF1C2433");
@@ -471,10 +476,11 @@ public partial class SettingsWindow : Window
                     RefreshPets();
                 });
                 chk.Content = T("enable");
+                chk.Margin = new Thickness(0, 0, 10, 0);
                 Grid.SetColumn(chk, 2);
                 chk.VerticalAlignment = VerticalAlignment.Center;
                 row.Children.Add(chk);
-                var setBtn = new Button { Content = T("petSettings"), Height = 26, MinWidth = 56 };
+                var setBtn = new Button { Content = T("petSettings"), Height = 26, MinWidth = 52, Margin = new Thickness(0, 0, 6, 0) };
                 Grid.SetColumn(setBtn, 3);
                 setBtn.VerticalAlignment = VerticalAlignment.Center;
                 setBtn.HorizontalAlignment = HorizontalAlignment.Center;
@@ -485,8 +491,9 @@ public partial class SettingsWindow : Window
                 };
                 row.Children.Add(setBtn);
                 var isBg = _cfg.UiBackground == id;
-                var bgBtn = new Button { Content = isBg ? T("currentBg") : T("setAsBg"), Height = 26, IsEnabled = !isBg };
+                var bgBtn = new Button { Content = isBg ? T("currentBg") : T("setAsBg"), Height = 26, MinWidth = 78, IsEnabled = !isBg };
                 Grid.SetColumn(bgBtn, 4);
+                bgBtn.HorizontalAlignment = HorizontalAlignment.Right;
                 bgBtn.VerticalAlignment = VerticalAlignment.Center;
                 bgBtn.Click += (_, _) =>
                 {
